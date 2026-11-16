@@ -10,6 +10,7 @@ import type {
 import {
   SESSION_STORAGE_KEY,
   authorizedRequest,
+  changePassword,
   clearSession,
   getStoredSession,
   loginWithPassword,
@@ -19,6 +20,7 @@ import {
   restoreSession,
   sendVerificationCode,
   sessionQueryKey,
+  updateProfile,
 } from './session'
 import { VERIFICATION_PURPOSE_RESET_PASSWORD } from './types'
 
@@ -528,6 +530,70 @@ describe('auth endpoints', () => {
       email: 'ada@example.com',
       code: '123456',
       newPassword: 'new-password',
+    })
+  })
+
+  it('posts the change password request with the bearer token', async () => {
+    store(tokenPair('1'))
+    const fetchMock = mockFetch()
+    fetchMock.mockResolvedValueOnce(json({}))
+
+    await changePassword({
+      oldPassword: 'old-password',
+      newPassword: 'new-password',
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('/v1/auth/change-password')
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('Authorization')).toBe(
+      `Bearer ${tokenPair('1').accessToken}`,
+    )
+    expect(JSON.parse(String(init?.body))).toEqual({
+      oldPassword: 'old-password',
+      newPassword: 'new-password',
+    })
+  })
+
+  it('patches profile fields with a camelCase field mask', async () => {
+    store(tokenPair('1'))
+    const fetchMock = mockFetch()
+    fetchMock.mockResolvedValueOnce(
+      json({
+        ...wireProfile,
+        nickname: 'Ada Lovelace',
+        avatarUrl: 'https://example.com/ada.png',
+      }),
+    )
+
+    const updated = await updateProfile({
+      nickname: 'Ada Lovelace',
+      avatarUrl: 'https://example.com/ada.png',
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('/v1/users/me')
+    expect(init?.method).toBe('PATCH')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      updateMask: 'nickname,avatarUrl',
+      nickname: 'Ada Lovelace',
+      avatarUrl: 'https://example.com/ada.png',
+    })
+    expect(updated.nickname).toBe('Ada Lovelace')
+    expect(updated.avatarUrl).toBe('https://example.com/ada.png')
+  })
+
+  it('masks only the profile fields being updated', async () => {
+    store(tokenPair('1'))
+    const fetchMock = mockFetch()
+    fetchMock.mockResolvedValueOnce(json(wireProfile))
+
+    await updateProfile({ nickname: 'Ada' })
+
+    const [, init] = fetchMock.mock.calls[0] ?? []
+    expect(JSON.parse(String(init?.body))).toEqual({
+      updateMask: 'nickname',
+      nickname: 'Ada',
     })
   })
 

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import {
   RouterProvider,
   createMemoryHistory,
@@ -13,6 +13,7 @@ import type {
   UserProfileResponse,
 } from '../features/auth/types'
 import { SESSION_STORAGE_KEY } from '../features/auth/session'
+import { queryClient } from '../lib/query-client'
 
 const tokens: TokenPairResponse = {
   accessToken: 'access-token',
@@ -37,12 +38,9 @@ function json(body: unknown, status = 200) {
 }
 
 function renderApp(path = '/login') {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-      mutations: { retry: false },
-    },
-  })
+  // The app uses this singleton in session.ts, the route guards, and the
+  // provider. A per-test client would hide sign-out cache interactions.
+  queryClient.clear()
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -111,6 +109,76 @@ describe('login flow', () => {
     expect(screen.getAllByText('ada@example.com').length).toBeGreaterThan(0)
     expect(await screen.findByText('已登录')).toBeInTheDocument()
     expect(window.localStorage.length).toBe(1)
+  })
+
+  it('edits the profile and changes the password from the account page', async () => {
+    window.localStorage.setItem(
+      SESSION_STORAGE_KEY,
+      JSON.stringify({
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
+        accessExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      }),
+    )
+    const updated = {
+      ...profile,
+      nickname: 'Ada Lovelace',
+      avatarUrl: 'https://example.com/ada.png',
+    }
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url === '/v1/users/me' && method === 'GET') return json(profile)
+        if (url === '/v1/users/me' && method === 'PATCH') {
+          expect(JSON.parse(String(init?.body))).toEqual({
+            updateMask: 'nickname,avatarUrl',
+            nickname: 'Ada Lovelace',
+            avatarUrl: 'https://example.com/ada.png',
+          })
+          return json(updated)
+        }
+        if (url === '/v1/auth/change-password') {
+          expect(JSON.parse(String(init?.body))).toEqual({
+            oldPassword: 'old-password',
+            newPassword: 'new-password',
+          })
+          return json({})
+        }
+        throw new Error(`unexpected request: ${method} ${url}`)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp('/')
+    const user = userEvent.setup()
+    expect(
+      await screen.findByRole('heading', { name: '你好，Ada' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '编辑资料' }))
+    await user.clear(screen.getByLabelText('昵称'))
+    await user.type(screen.getByLabelText('昵称'), 'Ada Lovelace')
+    await user.type(
+      screen.getByLabelText('头像地址'),
+      'https://example.com/ada.png',
+    )
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '你好，Ada Lovelace' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('资料已更新')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('当前密码'), 'old-password')
+    await user.type(screen.getByLabelText('新密码'), 'new-password')
+    await user.type(screen.getByLabelText('确认新密码'), 'new-password')
+    await user.click(screen.getByRole('button', { name: '更新密码' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '登录 LeetGo' }),
+    ).toBeInTheDocument()
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
 
   it('lists public problems and links to their details and the next page', async () => {

@@ -1,3 +1,4 @@
+import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import {
   Check,
@@ -6,29 +7,44 @@ import {
   KeyRound,
   LogOut,
   MonitorSmartphone,
+  Pencil,
   RefreshCw,
+  Save,
+  ShieldCheck,
+  X,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Brand } from '../../components/brand'
 import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
+import { Field, FormAlert } from '../../components/ui/field'
+import { Input } from '../../components/ui/input'
+import { PasswordInput } from '../../components/ui/password-input'
 import { cn, displayName, formatDateTime, initialOf } from '../../lib/utils'
-import { useLogout, useSession } from '../auth/queries'
+import { describeAuthError } from '../auth/errors'
+import {
+  useChangePassword,
+  useLogout,
+  useSession,
+  useUpdateProfile,
+} from '../auth/queries'
+import { clearSession } from '../auth/session'
+import type { UserProfile } from '../auth/types'
+import {
+  changePasswordSchema,
+  profileSchema,
+  type ChangePasswordValues,
+  type ProfileValues,
+} from '../auth/validation'
 
 export function AccountPage() {
   const session = useSession()
   const logout = useLogout()
   const navigate = useNavigate()
-  const [copied, setCopied] = useState(false)
 
   const user = session.data
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), 1600)
-    return () => window.clearTimeout(timer)
-  }, [copied])
 
   if (!user) {
     return <Navigate to="/login" replace />
@@ -40,16 +56,6 @@ export function AccountPage() {
     await logout.mutateAsync()
     toast.success('已退出登录')
     await navigate({ to: '/login', replace: true })
-  }
-
-  const copyId = async () => {
-    try {
-      await navigator.clipboard.writeText(user.id)
-      setCopied(true)
-      toast.success('用户 ID 已复制')
-    } catch {
-      toast.error('复制失败，请手动选择用户 ID')
-    }
   }
 
   return (
@@ -116,58 +122,7 @@ export function AccountPage() {
 
         <div className="mt-9 grid gap-5 lg:grid-cols-5">
           <Card className="p-6 sm:p-7 lg:col-span-3">
-            <div className="flex items-center gap-4">
-              <Avatar
-                name={name}
-                src={user.avatarUrl}
-                className="size-14 rounded-2xl text-lg"
-              />
-              <div className="min-w-0">
-                <h2 className="truncate text-lg font-medium tracking-[-0.01em] text-ink">
-                  {name}
-                </h2>
-                <p className="truncate text-[13px] text-muted">{user.email}</p>
-              </div>
-            </div>
-
-            <dl className="mt-7 divide-y divide-line border-t border-line">
-              <DetailRow label="昵称">
-                <span className="font-mono text-xs text-ink/80">
-                  {user.nickname || '—'}
-                </span>
-              </DetailRow>
-              <DetailRow label="邮箱">{user.email}</DetailRow>
-              <DetailRow label="用户 ID">
-                <button
-                  type="button"
-                  onClick={copyId}
-                  title="复制用户 ID"
-                  className="group inline-flex max-w-full items-center gap-2 rounded-md text-left font-mono text-xs text-muted transition-colors hover:text-ink"
-                >
-                  <span className="truncate">{user.id}</span>
-                  {copied ? (
-                    <Check
-                      className="size-3.5 shrink-0 text-accent"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Copy
-                      className="size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="sr-only">
-                    {copied ? '已复制用户 ID' : '复制用户 ID'}
-                  </span>
-                </button>
-              </DetailRow>
-              <DetailRow label="注册时间">
-                {formatDateTime(user.createdAt)}
-              </DetailRow>
-              <DetailRow label="最近更新">
-                {formatDateTime(user.updatedAt)}
-              </DetailRow>
-            </dl>
+            <ProfileSection user={user} />
           </Card>
 
           <Card className="flex flex-col p-6 lg:col-span-2">
@@ -212,17 +167,306 @@ export function AccountPage() {
           </Card>
         </div>
 
+        <div className="mt-5">
+          <PasswordSection />
+        </div>
+
         <footer className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-line pt-5 text-[11px] text-muted/50 sm:flex-row sm:items-center sm:gap-3">
           <span className="font-mono uppercase tracking-[0.18em]">
             LeetGo · Account
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Construction className="size-3.5" aria-hidden="true" />
-            题库、提交与排行榜尚未开放
+            提交与排行榜尚未开放
           </span>
         </footer>
       </main>
     </div>
+  )
+}
+
+function ProfileSection({ user }: { user: UserProfile }) {
+  const update = useUpdateProfile()
+  const [editing, setEditing] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<ProfileValues>({
+    resolver: zodResolver(profileSchema),
+    defaultValues: {
+      nickname: user.nickname,
+      avatarUrl: user.avatarUrl ?? '',
+    },
+  })
+  const name = displayName(user.nickname, user.email)
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1600)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+
+  const copyId = async () => {
+    try {
+      await navigator.clipboard.writeText(user.id)
+      setCopied(true)
+      toast.success('用户 ID 已复制')
+    } catch {
+      toast.error('复制失败，请手动选择用户 ID')
+    }
+  }
+
+  const startEditing = () => {
+    setFormError(null)
+    reset({ nickname: user.nickname, avatarUrl: user.avatarUrl ?? '' })
+    setEditing(true)
+  }
+
+  const onSubmit = handleSubmit(async (values) => {
+    setFormError(null)
+    try {
+      await update.mutateAsync({
+        nickname: values.nickname,
+        avatarUrl: values.avatarUrl,
+      })
+      setEditing(false)
+      toast.success('资料已更新')
+    } catch (error) {
+      setFormError(describeAuthError(error, 'session'))
+    }
+  })
+
+  return (
+    <>
+      <div className="flex items-center gap-4">
+        <Avatar
+          name={name}
+          src={user.avatarUrl}
+          className="size-14 rounded-2xl text-lg"
+        />
+        <div className="min-w-0">
+          <h2 className="truncate text-lg font-medium tracking-[-0.01em] text-ink">
+            {name}
+          </h2>
+          <p className="truncate text-[13px] text-muted">{user.email}</p>
+        </div>
+        {editing ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto shrink-0"
+            onClick={startEditing}
+          >
+            <Pencil className="size-4" aria-hidden="true" />
+            编辑资料
+          </Button>
+        )}
+      </div>
+
+      {editing ? (
+        <form
+          className="mt-6 space-y-4"
+          onSubmit={onSubmit}
+          noValidate
+          aria-label="编辑资料表单"
+        >
+          {formError ? <FormAlert>{formError}</FormAlert> : null}
+
+          <Field
+            label="昵称"
+            htmlFor="profile-nickname"
+            error={errors.nickname?.message}
+          >
+            <Input
+              id="profile-nickname"
+              autoComplete="nickname"
+              maxLength={100}
+              {...register('nickname')}
+            />
+          </Field>
+
+          <Field
+            label="头像地址"
+            htmlFor="profile-avatar"
+            error={errors.avatarUrl?.message}
+            hint="http(s) 图片地址；留空则使用昵称首字母。"
+          >
+            <Input
+              id="profile-avatar"
+              type="url"
+              placeholder="https://example.com/avatar.png"
+              {...register('avatarUrl')}
+            />
+          </Field>
+
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" loading={update.isPending}>
+              <Save className="size-4" aria-hidden="true" />
+              保存
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setEditing(false)}
+              disabled={update.isPending}
+            >
+              <X className="size-4" aria-hidden="true" />
+              取消
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <dl className="mt-7 divide-y divide-line border-t border-line">
+          <DetailRow label="昵称">
+            <span className="font-mono text-xs text-ink/80">
+              {user.nickname || '—'}
+            </span>
+          </DetailRow>
+          <DetailRow label="邮箱">{user.email}</DetailRow>
+          <DetailRow label="用户 ID">
+            <button
+              type="button"
+              onClick={copyId}
+              title="复制用户 ID"
+              className="group inline-flex max-w-full items-center gap-2 rounded-md text-left font-mono text-xs text-muted transition-colors hover:text-ink"
+            >
+              <span className="truncate">{user.id}</span>
+              {copied ? (
+                <Check
+                  className="size-3.5 shrink-0 text-accent"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Copy
+                  className="size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="sr-only">
+                {copied ? '已复制用户 ID' : '复制用户 ID'}
+              </span>
+            </button>
+          </DetailRow>
+          <DetailRow label="注册时间">
+            {formatDateTime(user.createdAt)}
+          </DetailRow>
+          <DetailRow label="最近更新">
+            {formatDateTime(user.updatedAt)}
+          </DetailRow>
+        </dl>
+      )}
+    </>
+  )
+}
+
+function PasswordSection() {
+  const changePassword = useChangePassword()
+  const navigate = useNavigate()
+  const [formError, setFormError] = useState<string | null>(null)
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<ChangePasswordValues>({
+    resolver: zodResolver(changePasswordSchema),
+    defaultValues: {
+      oldPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+    },
+  })
+
+  const onSubmit = handleSubmit(async (values) => {
+    setFormError(null)
+    try {
+      await changePassword.mutateAsync({
+        oldPassword: values.oldPassword,
+        newPassword: values.newPassword,
+      })
+      // The server revokes every refresh session; drop this tab as well rather
+      // than leaving a UI that cannot refresh its token.
+      clearSession()
+      toast.success('密码已更新', { description: '请使用新密码重新登录。' })
+      await navigate({ to: '/login', replace: true })
+    } catch (error) {
+      setFormError(describeAuthError(error, 'changePassword'))
+    }
+  })
+
+  return (
+    <Card className="p-6 sm:p-7">
+      <div className="flex items-center gap-2.5">
+        <ShieldCheck className="size-4 text-accent" aria-hidden="true" />
+        <h2 className="text-lg font-medium tracking-[-0.01em] text-ink">
+          修改密码
+        </h2>
+      </div>
+      <p className="mt-2 text-sm leading-6 text-muted">
+        更新密码后，其他设备需要重新登录，当前会话也会退出。
+      </p>
+
+      <form
+        className="mt-5 grid gap-4 sm:grid-cols-3"
+        onSubmit={onSubmit}
+        noValidate
+        aria-label="修改密码表单"
+      >
+        {formError ? (
+          <div className="sm:col-span-3">
+            <FormAlert>{formError}</FormAlert>
+          </div>
+        ) : null}
+
+        <Field
+          label="当前密码"
+          htmlFor="change-old-password"
+          error={errors.oldPassword?.message}
+        >
+          <PasswordInput
+            id="change-old-password"
+            autoComplete="current-password"
+            placeholder="当前密码"
+            {...register('oldPassword')}
+          />
+        </Field>
+
+        <Field
+          label="新密码"
+          htmlFor="change-new-password"
+          error={errors.newPassword?.message}
+        >
+          <PasswordInput
+            id="change-new-password"
+            autoComplete="new-password"
+            placeholder="至少 8 位"
+            {...register('newPassword')}
+          />
+        </Field>
+
+        <Field
+          label="确认新密码"
+          htmlFor="change-confirm-password"
+          error={errors.confirmPassword?.message}
+        >
+          <PasswordInput
+            id="change-confirm-password"
+            autoComplete="new-password"
+            placeholder="再次输入新密码"
+            {...register('confirmPassword')}
+          />
+        </Field>
+
+        <div className="sm:col-span-3">
+          <Button type="submit" loading={changePassword.isPending}>
+            <ShieldCheck className="size-4" aria-hidden="true" />
+            更新密码
+          </Button>
+        </div>
+      </form>
+    </Card>
   )
 }
 

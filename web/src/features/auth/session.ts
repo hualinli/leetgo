@@ -1,7 +1,9 @@
 import { ApiError, NetworkError, apiRequest, type RequestOptions } from '../../lib/http'
 import { queryClient } from '../../lib/query-client'
 import type {
+  ChangePasswordInput,
   LoginInput,
+  ProfileUpdate,
   RegisterInput,
   ResetPasswordInput,
   TokenPair,
@@ -423,6 +425,49 @@ async function fetchProfile(): Promise<UserProfile> {
   const response = await authorizedRequest<UserProfileResponse>(
     '/v1/users/me',
   )
+  const profile = toUserProfile(response)
+  if (!profile) {
+    throw new ApiError(500, { message: '服务器返回了无效的用户信息' })
+  }
+  return profile
+}
+
+/** Change the password; the server revokes every refresh session on success. */
+export async function changePassword(input: ChangePasswordInput): Promise<void> {
+  await authorizedRequest<void>('/v1/auth/change-password', {
+    method: 'POST',
+    body: {
+      oldPassword: input.oldPassword,
+      newPassword: input.newPassword,
+    },
+  })
+}
+
+/**
+ * Update the fields present in `update` via a PATCH with a FieldMask. The mask
+ * is protojson's comma-separated lowerCamelCase form; the server sees the
+ * snake_case proto names after decoding.
+ */
+export async function updateProfile(update: ProfileUpdate): Promise<UserProfile> {
+  const body: Record<string, unknown> = {}
+  const paths: string[] = []
+  if (update.nickname !== undefined) {
+    paths.push('nickname')
+    body.nickname = update.nickname
+  }
+  if (update.avatarUrl !== undefined) {
+    paths.push('avatarUrl')
+    body.avatarUrl = update.avatarUrl
+  }
+  if (paths.length === 0) {
+    throw new ApiError(400, { message: '没有需要更新的资料' })
+  }
+  body.updateMask = paths.join(',')
+
+  const response = await authorizedRequest<UserProfileResponse>('/v1/users/me', {
+    method: 'PATCH',
+    body,
+  })
   const profile = toUserProfile(response)
   if (!profile) {
     throw new ApiError(500, { message: '服务器返回了无效的用户信息' })

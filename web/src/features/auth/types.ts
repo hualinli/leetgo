@@ -55,6 +55,16 @@ export type ResetPasswordInput = {
   password: string
 }
 
+export type ChangePasswordInput = {
+  oldPassword: string
+  newPassword: string
+}
+
+export type ProfileUpdate = {
+  nickname?: string
+  avatarUrl?: string
+}
+
 /** Proto enum values for auth.v1.VerificationPurpose. */
 export const VERIFICATION_PURPOSE_REGISTER = 1
 export const VERIFICATION_PURPOSE_RESET_PASSWORD = 2

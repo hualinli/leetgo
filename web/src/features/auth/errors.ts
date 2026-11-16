@@ -5,6 +5,7 @@ export type AuthErrorScope =
   | 'register'
   | 'sendCode'
   | 'resetPassword'
+  | 'changePassword'
   | 'session'
 
 export function describeAuthError(
@@ -35,6 +36,7 @@ export function describeAuthError(
           return '验证码无效或已过期，或该邮箱已被注册。'
         }
         if (scope === 'resetPassword') return '验证码无效或已过期。'
+        if (scope === 'changePassword') return '当前密码不正确。'
         if (scope === 'sendCode') return '邮箱地址无效。'
         return '登录状态已失效，请重新登录。'
       default:

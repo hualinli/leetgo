@@ -6,12 +6,14 @@ import {
 } from '@tanstack/react-query'
 import {
   sessionQueryKey,
+  changePassword,
   loginWithPassword,
   logoutSession,
   registerAccount,
   resetPassword,
   restoreSession,
   sendVerificationCode,
+  updateProfile,
 } from './session'
 import type { VerificationPurpose } from './types'
 
@@ -62,6 +64,22 @@ export function useSendVerificationCode() {
 
 export function useResetPassword() {
   return useMutation({ mutationFn: resetPassword })
+}
+
+export function useUpdateProfile() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: updateProfile,
+    onSuccess: (profile) => {
+      // The account page and route guards read this cache; update it in place
+      // so the new nickname/avatar render without a refetch.
+      queryClient.setQueryData(authKeys.session, profile)
+    },
+  })
+}
+
+export function useChangePassword() {
+  return useMutation({ mutationFn: changePassword })
 }
 
 export function useLogout() {
