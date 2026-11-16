@@ -1,0 +1,10 @@
+server:
+  grpc:
+    addr: 127.0.0.1:9001
+    timeout: 5s
+data:
+  database:
+    driver: postgres
+    source: ${DATABASE_SOURCE:postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}
+    debug: false
+    auto_migrate: false

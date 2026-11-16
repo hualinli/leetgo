@@ -1,0 +1,257 @@
+# Generated with protoc-gen-openapi
+# https://github.com/google/gnostic/tree/master/cmd/protoc-gen-openapi
+
+openapi: 3.0.3
+info:
+    title: AuthService API
+    version: 0.0.1
+paths:
+    /v1/auth/change-password:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_ChangePassword
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.ChangePasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /v1/auth/login:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_Login
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.LoginRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/auth.v1.TokenPair'
+    /v1/auth/logout:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_Logout
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.LogoutRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /v1/auth/refresh:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_Refresh
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.RefreshRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/auth.v1.TokenPair'
+    /v1/auth/register:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_Register
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.RegisterRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/auth.v1.TokenPair'
+    /v1/auth/reset-password:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_ResetPassword
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.ResetPasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /v1/auth/verification-code:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_SendVerificationCode
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.SendVerificationCodeRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/auth.v1.SendVerificationCodeResponse'
+    /v1/users/me:
+        get:
+            tags:
+                - AuthService
+            operationId: AuthService_GetMe
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/auth.v1.UserProfile'
+        patch:
+            tags:
+                - AuthService
+            operationId: AuthService_UpdateMe
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/auth.v1.UpdateMeRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/auth.v1.UserProfile'
+components:
+    schemas:
+        auth.v1.ChangePasswordRequest:
+            type: object
+            properties:
+                oldPassword:
+                    type: string
+                newPassword:
+                    type: string
+        auth.v1.LoginRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+        auth.v1.LogoutRequest:
+            type: object
+            properties:
+                refreshToken:
+                    type: string
+        auth.v1.RefreshRequest:
+            type: object
+            properties:
+                refreshToken:
+                    type: string
+                nextSecret:
+                    type: string
+            description: |-
+                next_secret is the 32-byte base64url secret the client rotates to. Sending
+                 it up front makes rotation idempotent: a retry with the same pair is not a
+                 replay, so a lost response or a second tab cannot strand the session.
+        auth.v1.RegisterRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+                code:
+                    type: string
+                nickname:
+                    type: string
+        auth.v1.ResetPasswordRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+                code:
+                    type: string
+                newPassword:
+                    type: string
+        auth.v1.SendVerificationCodeRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+                purpose:
+                    type: integer
+                    format: enum
+        auth.v1.SendVerificationCodeResponse:
+            type: object
+            properties: {}
+            description: Sending a code is asynchronous; the response never contains the code.
+        auth.v1.TokenPair:
+            type: object
+            properties:
+                accessToken:
+                    type: string
+                refreshToken:
+                    type: string
+                accessExpiresAt:
+                    type: string
+                    format: date-time
+        auth.v1.UpdateMeRequest:
+            type: object
+            properties:
+                nickname:
+                    type: string
+                avatarUrl:
+                    type: string
+                updateMask:
+                    type: string
+                    format: field-mask
+        auth.v1.UserProfile:
+            type: object
+            properties:
+                id:
+                    type: string
+                email:
+                    type: string
+                nickname:
+                    type: string
+                avatarUrl:
+                    type: string
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+tags:
+    - name: AuthService

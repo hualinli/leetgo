@@ -1,0 +1,206 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRouter,
+} from '@tanstack/react-router'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { routeTree } from '../router'
+import type {
+  TokenPairResponse,
+  UserProfileResponse,
+} from '../features/auth/types'
+import { SESSION_STORAGE_KEY } from '../features/auth/session'
+
+const tokens: TokenPairResponse = {
+  accessToken: 'access-token',
+  refreshToken: 'refresh-token',
+  accessExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+}
+
+const profile: UserProfileResponse = {
+  id: 'user-1',
+  email: 'ada@example.com',
+  nickname: 'Ada',
+  avatarUrl: '',
+  createdAt: '2026-01-02T03:04:05Z',
+  updatedAt: '2026-01-02T03:04:05Z',
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function renderApp(path = '/login') {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: [path] }),
+  })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return { queryClient, router }
+}
+
+describe('login flow', () => {
+  it('submits a verification request without displaying a returned code', async () => {
+    const fetchMock = vi.fn(async () => json({ simulatedCode: '004219' }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/register')
+
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: '创建 LeetGo 账号' })
+    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    expect(await screen.findByText('验证码发送请求已提交')).toBeInTheDocument()
+    expect(screen.queryByText(/004219/)).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('signs in, loads the profile, and renders the account page', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/v1/auth/login') {
+          expect(init?.method).toBe('POST')
+          expect(JSON.parse(String(init?.body))).toEqual({
+            email: 'ada@example.com',
+            password: 'correct horse',
+          })
+          return json(tokens)
+        }
+        if (url === '/v1/users/me') {
+          expect(new Headers(init?.headers).get('Authorization')).toBe(
+            'Bearer access-token',
+          )
+          return json(profile)
+        }
+        throw new Error(`unexpected request: ${url}`)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp()
+    const user = userEvent.setup()
+
+    await screen.findByRole('heading', { name: '登录 LeetGo' })
+    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
+    await user.type(screen.getByLabelText('密码'), 'correct horse')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '你好，Ada' }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('ada@example.com').length).toBeGreaterThan(0)
+    expect(await screen.findByText('已登录')).toBeInTheDocument()
+    expect(window.localStorage.length).toBe(1)
+  })
+
+  it('shows a friendly error for invalid credentials', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        json(
+          {
+            code: 401,
+            reason: 'AUTH_UNAUTHENTICATED',
+            message: 'invalid credentials',
+          },
+          401,
+        ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp()
+    const user = userEvent.setup()
+
+    await screen.findByRole('heading', { name: '登录 LeetGo' })
+    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
+    await user.type(screen.getByLabelText('密码'), 'wrong password')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '邮箱或密码不正确。',
+    )
+    expect(window.localStorage.length).toBe(0)
+  })
+
+  it('redirects anonymous visitors to login and returns to the target after sign-in', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/v1/auth/login') {
+          expect(init?.method).toBe('POST')
+          return json(tokens)
+        }
+        if (url === '/v1/users/me') return json(profile)
+        throw new Error(`unexpected request: ${url}`)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { router } = renderApp('/')
+
+    expect(
+      await screen.findByRole('heading', { name: '登录 LeetGo' }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.search).toMatchObject({ redirect: '/' })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
+    await user.type(screen.getByLabelText('密码'), 'correct horse')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '你好，Ada' }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('restores a persisted session without visiting the login page', async () => {
+    window.localStorage.setItem(
+      SESSION_STORAGE_KEY,
+      JSON.stringify({
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
+        accessExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      }),
+    )
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(input)).toBe('/v1/users/me')
+        expect(new Headers(init?.headers).get('Authorization')).toBe(
+          'Bearer access-token',
+        )
+        return json(profile)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp('/')
+
+    expect(
+      await screen.findByRole('heading', { name: '你好，Ada' }),
+    ).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})

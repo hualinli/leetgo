@@ -1,0 +1,9 @@
+syntax = "proto3";
+package user.v1;
+option go_package = "github.com/hualinli/leetgo/api/user/v1;v1";
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  USER_NOT_FOUND = 1;
+  USER_INVALID_ARGUMENT = 2;
+  USER_EMAIL_EXISTS = 3;
+}

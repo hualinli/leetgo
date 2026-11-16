@@ -1,0 +1,63 @@
+package main
+
+import (
+	"flag"
+	"log/slog"
+	"os"
+	"strconv"
+
+	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/config"
+	"github.com/go-kratos/kratos/v3/config/env"
+	"github.com/go-kratos/kratos/v3/config/file"
+	"github.com/go-kratos/kratos/v3/transport/grpc"
+	"github.com/hualinli/leetgo/internal/conf"
+)
+
+func newApp(gs *grpc.Server) *kratos.App {
+	return kratos.New(kratos.Name("leetgo.core"), kratos.Server(gs))
+}
+func main() {
+	path := flag.String("conf", "configs/core/config.yaml", "config file")
+	flag.Parse()
+	c := config.New(config.WithSource(file.NewSource(*path), env.NewSource("KRATOS")))
+	defer c.Close()
+	if err := c.Load(); err != nil {
+		slog.Error("load config", "err", err)
+		os.Exit(1)
+	}
+	var cfg conf.Bootstrap
+	if err := c.Scan(&cfg); err != nil {
+		slog.Error("scan config", "err", err)
+		os.Exit(1)
+	}
+	if source, ok := os.LookupEnv("DATABASE_SOURCE"); ok {
+		if cfg.Data == nil || cfg.Data.Database == nil {
+			slog.Error("database config required")
+			os.Exit(1)
+		}
+		cfg.Data.Database.Source = source
+	}
+	if value, ok := os.LookupEnv("CORE_AUTO_MIGRATE"); ok {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			slog.Error("invalid CORE_AUTO_MIGRATE")
+			os.Exit(1)
+		}
+		if cfg.Data == nil || cfg.Data.Database == nil {
+			slog.Error("database config required")
+			os.Exit(1)
+		}
+		cfg.Data.Database.AutoMigrate = enabled
+	}
+	app, cleanup, err := wireApp(cfg.Server, cfg.Data)
+	if err != nil {
+		slog.Error("initialize core", "err", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+	if err = app.Run(); err != nil {
+		slog.Error("run core", "err", err)
+		os.Exit(1)
+	}
+}
