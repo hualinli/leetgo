@@ -84,6 +84,9 @@ func (p *Runner) rpcContext(ctx context.Context) context.Context {
 }
 
 func (p *Runner) exec(ctx context.Context, cmd *judgepb.Command) (*judgepb.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var response judgepb.Response
 	if err := p.client.Invoke(p.rpcContext(ctx), execMethod, &judgepb.Request{Cmd: []*judgepb.Command{cmd}}, &response, grpc.MaxCallRecvMsgSize(512<<10)); err != nil {
 		return nil, fmt.Errorf("go-judge exec: %w", err)

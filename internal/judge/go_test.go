@@ -80,3 +80,47 @@ func TestRunGoReturnsCompileDiagnostic(t *testing.T) {
 		t.Fatalf("build = %+v, samples = %+v, error = %v", build, results, err)
 	}
 }
+
+func TestCanceledGoRunKeepsSlotUntilCleanup(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var runner *Runner
+	executions := 0
+	cleaned := false
+	runner = NewRunner(fakeExecutor(func(ctx context.Context, method string, req, reply any) error {
+		if method == "/pb.Executor/FileDelete" {
+			cleaned = true
+			if ctx.Err() != nil || req.(*judgepb.FileID).GetFileId() != "compiled-id" {
+				t.Errorf("unexpected cleanup: %v, %v", req, ctx.Err())
+			}
+			if _, err := runner.Execute(context.Background(), "print(1)", "", time.Second, 64<<20); !errors.Is(err, ErrBusy) {
+				t.Errorf("expected slot to remain occupied during cleanup, got %v", err)
+			}
+			return nil
+		}
+		cmd := req.(*judgepb.Request).GetCmd()[0]
+		if len(cmd.GetCopyOutCached()) != 0 {
+			reply.(*judgepb.Response).Results = []*judgepb.Result{{
+				Status: judgepb.Result_STATUS_ACCEPTED, FileIds: map[string]string{"main": "compiled-id"},
+			}}
+			return nil
+		}
+		executions++
+		if _, err := runner.Execute(ctx, "print(1)", "", time.Second, 64<<20); !errors.Is(err, ErrBusy) {
+			t.Errorf("expected slot to remain occupied during execution, got %v", err)
+		}
+		cancel()
+		<-ctx.Done()
+		return ctx.Err()
+	}), "", "/usr/bin/python3")
+
+	// One slot is occupied by another request. The Go run must hold the other
+	// until artifact cleanup returns.
+	runner.slots <- struct{}{}
+	defer func() { <-runner.slots }()
+	_, _, _, err := runner.RunGo(ctx, "package main", []Sample{{}, {}}, time.Second, 64<<20)
+	if !errors.Is(err, context.Canceled) || executions != 1 || !cleaned || len(runner.slots) != 1 {
+		t.Fatalf("err = %v, executions = %d, cleaned = %t, slots held = %d", err, executions, cleaned, len(runner.slots))
+	}
+}

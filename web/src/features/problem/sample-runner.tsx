@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/button'
 import { authorizedRequest } from '../auth/session'
 
@@ -37,9 +37,24 @@ export function SampleRunner({ defaultSource, goSource, sampleSlug, sampleCount 
   const [pending, setPending] = useState(false)
   const [result, setResult] = useState<RunResult>()
   const [error, setError] = useState('')
+  const activeRun = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const abortRun = () => activeRun.current?.abort()
+    window.addEventListener('pagehide', abortRun)
+    return () => {
+      window.removeEventListener('pagehide', abortRun)
+      const controller = activeRun.current
+      activeRun.current = null
+      controller?.abort()
+    }
+  }, [])
 
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (activeRun.current) return
+    const controller = new AbortController()
+    activeRun.current = controller
     const body = language === 'go'
       ? goMode === 'all' && sampleSlug
         ? { source, language, slug: sampleSlug }
@@ -54,12 +69,18 @@ export function SampleRunner({ defaultSource, goSource, sampleSlug, sampleCount 
       const response = await authorizedRequest<RunResult>('/v1/runs', {
         method: 'POST',
         body,
+        signal: controller.signal,
       })
-      setResult(response)
+      if (!controller.signal.aborted) setResult(response)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '试跑失败，请重试')
+      if (!controller.signal.aborted) {
+        setError(cause instanceof Error ? cause.message : '试跑失败，请重试')
+      }
     } finally {
-      setPending(false)
+      if (activeRun.current === controller) {
+        activeRun.current = null
+        setPending(false)
+      }
     }
   }
 

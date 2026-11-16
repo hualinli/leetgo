@@ -381,8 +381,10 @@ export async function authorizedRequest<T>(
   // Identity when the call starts. Getting the token may wait for a refresh, and
   // another tab can sign in meanwhile: a request made for one account must not
   // go out under another one.
+  options.signal?.throwIfAborted()
   const initial = storedSubject()
   const token = await accessToken()
+  options.signal?.throwIfAborted()
   if (!token) throw new SessionError()
   const subject = accessTokenSubject(token)
   if (initial && initial !== subject) throw new SessionError()
@@ -391,7 +393,9 @@ export async function authorizedRequest<T>(
     return await apiRequest<T>(path, { ...options, accessToken: token })
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 401)) throw error
+    options.signal?.throwIfAborted()
     const refreshed = await refreshSession(token)
+    options.signal?.throwIfAborted()
     if (!refreshed) throw new SessionError()
     // Retry only as the account that made the original request: another tab may
     // have signed in as somebody else while this 401 was being handled.

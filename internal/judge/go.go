@@ -17,6 +17,13 @@ type Sample struct {
 
 // RunGo compiles once and runs each sample with the resulting executable.
 func (p *Runner) RunGo(ctx context.Context, source string, samples []Sample, cpu time.Duration, memory int64) (Result, []Result, time.Duration, error) {
+	select {
+	case p.slots <- struct{}{}:
+		defer func() { <-p.slots }()
+	default:
+		return Result{}, nil, 0, ErrBusy
+	}
+
 	build, id, elapsed, err := p.compileGo(ctx, source)
 	if err != nil || build.Verdict != "OK" {
 		return build, nil, elapsed, err
@@ -37,6 +44,13 @@ func (p *Runner) RunGo(ctx context.Context, source string, samples []Sample, cpu
 // RunGoOnce compiles source and executes the resulting binary once with input.
 // It backs free execution without samples, so the verdict is never compared.
 func (p *Runner) RunGoOnce(ctx context.Context, source, input string, cpu time.Duration, memory int64) (Result, time.Duration, error) {
+	select {
+	case p.slots <- struct{}{}:
+		defer func() { <-p.slots }()
+	default:
+		return Result{}, 0, ErrBusy
+	}
+
 	build, id, elapsed, err := p.compileGo(ctx, source)
 	if err != nil || build.Verdict != "OK" {
 		return build, elapsed, err
@@ -53,13 +67,6 @@ func (p *Runner) RunGoOnce(ctx context.Context, source, input string, cpu time.D
 // compileGo builds source with the sandbox Go toolchain. The caller owns the
 // cached executable and must delete it, unless compilation failed.
 func (p *Runner) compileGo(ctx context.Context, source string) (Result, string, time.Duration, error) {
-	select {
-	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
-	default:
-		return Result{}, "", 0, ErrBusy
-	}
-
 	started := time.Now()
 	compileCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	compiled, err := p.exec(compileCtx, &judgepb.Command{

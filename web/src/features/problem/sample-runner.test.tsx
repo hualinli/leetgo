@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { authorizedRequest } from '../auth/session'
@@ -16,6 +16,7 @@ it('runs Python source alone and displays stdout', async () => {
   await userEvent.setup().click(screen.getByRole('button', { name: '运行' }))
 
   expect(authorizedRequest).toHaveBeenCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
     method: 'POST',
     body: { source: 'print(123)' },
   })
@@ -33,6 +34,7 @@ it('runs Go against all samples and renders the expected and actual output', asy
   await user.click(screen.getByRole('button', { name: '运行全部样例' }))
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
     method: 'POST', body: { source: 'package main', language: 'go', slug: 'first-occurrence' },
   })
   expect(await screen.findByText('编译耗时 321 ms')).toBeInTheDocument()
@@ -49,6 +51,7 @@ it('runs Go freely without samples', async () => {
   await user.click(screen.getByRole('button', { name: '运行' }))
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
     method: 'POST', body: { source: 'package main', language: 'go' },
   })
   expect(await screen.findByText('运行成功')).toBeInTheDocument()
@@ -66,10 +69,32 @@ it.each([
   await user.click(screen.getByRole('button', { name: '运行样例' }))
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
     method: 'POST',
     body: { source: 'print(123)', slug: 'first-occurrence', sampleNumber: 2 },
   })
   expect(await screen.findByText(label)).toBeInTheDocument()
   expect(screen.getByText('实际输出').nextElementSibling).toHaveTextContent(stdout)
   expect(screen.getByText('期望输出').nextElementSibling).toHaveTextContent('1')
+})
+
+it.each(['unmount', 'pagehide'] as const)('cancels an in-flight run on %s', async (event) => {
+  vi.mocked(authorizedRequest).mockImplementationOnce((_path, options) =>
+    new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true })
+    }),
+  )
+  const { unmount } = render(<SampleRunner />)
+  await userEvent.setup().click(screen.getByRole('button', { name: '运行' }))
+  const signal = vi.mocked(authorizedRequest).mock.lastCall?.[1]?.signal
+  expect(signal?.aborted).toBe(false)
+
+  if (event === 'unmount') {
+    unmount()
+  } else {
+    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
+    expect(screen.getByRole('button', { name: '运行' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  }
+  expect(signal?.aborted).toBe(true)
 })
