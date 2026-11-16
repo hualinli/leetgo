@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NetworkError } from '../../lib/http'
+import { queryClient } from '../../lib/query-client'
 import type {
   TokenPair,
   TokenPairResponse,
@@ -16,6 +17,7 @@ import {
   refreshSession,
   restoreSession,
   sendVerificationCode,
+  sessionQueryKey,
 } from './session'
 
 const EXPIRES_AT = '2030-01-01T00:00:00.000Z'
@@ -110,6 +112,17 @@ describe('session storage', () => {
 
     await expect(restoreSession()).resolves.toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('drops the cached profile so route guards see a signed-out user', () => {
+    queryClient.setQueryData(sessionQueryKey, {
+      id: 'user-1',
+      email: 'ada@example.com',
+    })
+
+    clearSession()
+
+    expect(queryClient.getQueryData(sessionQueryKey)).toBeNull()
   })
 })
 

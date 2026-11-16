@@ -44,7 +44,7 @@ func (s *AuthService) SendVerificationCode(ctx context.Context, r *v1.SendVerifi
 	default:
 		return nil, biz.ErrInvalid
 	}
-	if err := s.uc.SendCode(ctx, r.GetEmail(), purpose); err != nil {
+	if err := s.uc.SendCode(biz.WithLoginSource(ctx, s.loginPeer(ctx)), r.GetEmail(), purpose); err != nil {
 		return nil, err
 	}
 	return &v1.SendVerificationCodeResponse{}, nil
@@ -80,7 +80,8 @@ func (s *AuthService) Logout(ctx context.Context, r *v1.LogoutRequest) (*emptypb
 	return &emptypb.Empty{}, nil
 }
 func (s *AuthService) ResetPassword(ctx context.Context, r *v1.ResetPasswordRequest) (*emptypb.Empty, error) {
-	if err := s.uc.ResetPassword(ctx, r.GetEmail(), r.GetCode(), r.GetNewPassword()); err != nil {
+	source := biz.WithLoginSource(ctx, s.loginPeer(ctx))
+	if err := s.uc.ResetPassword(source, r.GetEmail(), r.GetCode(), r.GetNewPassword()); err != nil {
 		return nil, err
 	}
 	return &emptypb.Empty{}, nil
@@ -205,24 +206,44 @@ func clientIP(remoteAddr string, forwarded []string, policy ProxyPolicy) string 
 	if peer == nil {
 		return "unknown"
 	}
-	hops := parseHops(forwarded)
-	if policy.Hops <= 0 || len(hops) < policy.Hops || !containsIP(policy.Trusted, peer) {
+	hops, ok := parseHops(forwarded)
+	if !ok || policy.Hops <= 0 || len(hops) < policy.Hops || !containsIP(policy.Trusted, peer) {
 		return peer.String()
 	}
 	return hops[len(hops)-policy.Hops].String()
 }
 
-func parseHops(values []string) []net.IP {
+// parseHops parses X-Forwarded-For entries in order. It reports false when any
+// entry is malformed: silently dropping one would shift the trusted position
+// and let the caller pick which entry becomes the rate-limit key.
+func parseHops(values []string) ([]net.IP, bool) {
 	var hops []net.IP
 	for _, value := range values {
 		for _, part := range strings.Split(value, ",") {
-			// Ignore ports and unknown tokens; only bare IPs are meaningful here.
-			if ip := parseIP(part); ip != nil {
-				hops = append(hops, ip)
+			ip := parseHop(part)
+			if ip == nil {
+				return nil, false
 			}
+			hops = append(hops, ip)
 		}
 	}
-	return hops
+	return hops, true
+}
+
+// parseHop accepts the bare address proxies usually append and the ip:port
+// form some write; anything else makes the arc untrustworthy.
+func parseHop(raw string) net.IP {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if ip := parseIP(raw); ip != nil {
+		return ip
+	}
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		return parseIP(host)
+	}
+	return nil
 }
 
 // parseIP normalises mapped IPv6 forms (::ffff:127.0.0.1) so CIDR checks and

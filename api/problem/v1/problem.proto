@@ -55,15 +55,23 @@ message RunCaseResult {
 }
 
 message ListProblemsRequest {
-  // Slug returned by the previous page. Omit for the first page.
-  string after = 1;
+  // Field 1 was the slug cursor. It is reserved so an older client or server
+  // never misreads the new numeric cursor as that field.
+  reserved 1;
+  reserved "after";
   // Match one tag exactly. Omit to list all published problems.
   string tag = 2;
+  // Display number of the last problem on the previous page. Omit for the first page.
+  int32 after_no = 3;
 }
 
 message ListProblemsResponse {
   repeated ProblemSummary problems = 1;
-  string next_after = 2;
+  // Field 2 was the slug cursor; see ListProblemsRequest.
+  reserved 2;
+  reserved "next_after";
+  // Display number of the last problem on this page. Zero when there is no next page.
+  int32 next_after_no = 3;
 }
 
 message ProblemSummary {
@@ -71,6 +79,8 @@ message ProblemSummary {
   string title = 2;
   Difficulty difficulty = 3;
   repeated string tags = 4;
+  // Display number, assigned on first publish.
+  int32 no = 5;
 }
 
 message GetProblemRequest {
@@ -88,6 +98,8 @@ message Problem {
   string mode = 8;
   // Starter code templates keyed by language (e.g. "python").
   map<string, string> templates = 9;
+  // Display number, assigned on first publish.
+  int32 no = 10;
 }
 
 enum Difficulty {

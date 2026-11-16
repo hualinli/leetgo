@@ -11,6 +11,7 @@ export type Problem = {
   mode?: string
   timeLimitMs: number
   memoryLimitKb: number
+  no: number
   samples?: { input?: string; expectedOutput?: string }[]
   templates?: Record<string, string>
 }
@@ -29,6 +30,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
           {problem.title}
         </h1>
         <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted">
+          <div className="flex gap-2"><dt>题号</dt><dd>{problem.no}</dd></div>
           <div className="flex gap-2"><dt>难度</dt><dd className="text-accent">{difficultyLabels[problem.difficulty]}</dd></div>
           <div className="flex gap-2"><dt>时间限制</dt><dd>{problem.timeLimitMs} ms</dd></div>
           <div className="flex gap-2"><dt>内存限制</dt><dd>{problem.memoryLimitKb} KB</dd></div>

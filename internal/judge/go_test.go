@@ -124,3 +124,41 @@ func TestCanceledGoRunKeepsSlotUntilCleanup(t *testing.T) {
 		t.Fatalf("err = %v, executions = %d, cleaned = %t, slots held = %d", err, executions, cleaned, len(runner.slots))
 	}
 }
+
+func TestCompileVerdictPreservesSandboxLimits(t *testing.T) {
+	for _, verdict := range []string{"TLE", "MLE", "OLE"} {
+		if got := compileVerdict(verdict); got != verdict {
+			t.Fatalf("compileVerdict(%q) = %q", verdict, got)
+		}
+	}
+	if got := compileVerdict("RE"); got != "CE" {
+		t.Fatalf("compileVerdict(RE) = %q, want CE", got)
+	}
+}
+
+func TestRunGoKeepsFinishedSamplesWhenExecutionFails(t *testing.T) {
+	executions := 0
+	runner := NewRunner(fakeExecutor(func(_ context.Context, method string, req, reply any) error {
+		if method == "/pb.Executor/FileDelete" {
+			return nil
+		}
+		cmd := req.(*judgepb.Request).GetCmd()[0]
+		if len(cmd.GetCopyOutCached()) > 0 {
+			reply.(*judgepb.Response).Results = []*judgepb.Result{{
+				Status: judgepb.Result_STATUS_ACCEPTED, FileIds: map[string]string{"main": "compiled-id"},
+			}}
+			return nil
+		}
+		executions++
+		if executions == 2 {
+			return errors.New("executor went away")
+		}
+		reply.(*judgepb.Response).Results = []*judgepb.Result{{Status: judgepb.Result_STATUS_ACCEPTED}}
+		return nil
+	}), "", "/usr/bin/python3")
+
+	build, results, _, err := runner.RunGo(t.Context(), "package main", []Sample{{}, {}}, time.Second, 64<<20)
+	if err == nil || build.Verdict != "OK" || len(results) != 1 || results[0].Verdict != "AC" {
+		t.Fatalf("build = %+v, samples = %+v, error = %v", build, results, err)
+	}
+}

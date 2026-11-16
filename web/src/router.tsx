@@ -61,14 +61,16 @@ const accountRoute = createRoute({
 const problemListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/problems',
-  validateSearch: (search: Record<string, unknown>): { after?: string; tag?: string } => ({
-    after: typeof search.after === 'string' ? search.after : undefined,
+  // TanStack 默认用 JSON 序列化 search，纯数字会还原为 number（字符串 "2" 会被引号包裹），
+  // 所以这里接受两种类型，传给 Link 时保持 number，拼 API query 时再转字符串。
+  validateSearch: (search: Record<string, unknown>): { afterNo?: string | number; tag?: string } => ({
+    afterNo: typeof search.afterNo === 'string' || typeof search.afterNo === 'number' ? search.afterNo : undefined,
     tag: typeof search.tag === 'string' ? search.tag.trim() || undefined : undefined,
   }),
   loaderDeps: ({ search }) => search,
-  loader: ({ deps: { after, tag }, abortController }) => {
+  loader: ({ deps: { afterNo, tag }, abortController }) => {
     const query = new URLSearchParams()
-    if (after) query.set('after', after)
+    if (afterNo !== undefined) query.set('afterNo', String(afterNo))
     if (tag) query.set('tag', tag)
     return apiRequest<ProblemList>(
       query.size ? `/v1/problems?${query}` : '/v1/problems',
@@ -76,8 +78,8 @@ const problemListRoute = createRoute({
     )
   },
   component: function ProblemListRoute() {
-    const { after, tag } = problemListRoute.useSearch()
-    return <ProblemListPage page={problemListRoute.useLoaderData()} after={after} tag={tag} />
+    const { afterNo, tag } = problemListRoute.useSearch()
+    return <ProblemListPage page={problemListRoute.useLoaderData()} afterNo={afterNo} tag={tag} />
   },
 })
 

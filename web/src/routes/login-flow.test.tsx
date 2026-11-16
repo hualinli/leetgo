@@ -120,8 +120,9 @@ describe('login flow', () => {
         title: '区间和查询',
         difficulty: 'DIFFICULTY_EASY',
         tags: ['数组', '前缀和'],
+        no: 2,
       }],
-      nextAfter: 'range-sum-queries',
+      nextAfterNo: 2,
     }))
     vi.stubGlobal('fetch', fetchMock)
     renderApp('/problems')
@@ -129,7 +130,8 @@ describe('login flow', () => {
     expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /区间和查询/ })).toHaveAttribute('href', '/problems/range-sum-queries')
     expect(screen.getByRole('link', { name: '前缀和' })).toHaveAttribute('href', '/problems?tag=%E5%89%8D%E7%BC%80%E5%92%8C')
-    expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute('href', '/problems?after=range-sum-queries')
+    expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute('href', '/problems?afterNo=2')
+    expect(screen.getByText('2', { selector: 'span' })).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('link', { name: '前缀和' }))
     expect(await screen.findByText('标签：前缀和')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/v1/problems?tag=%E5%89%8D%E7%BC%80%E5%92%8C', expect.anything())
@@ -138,6 +140,7 @@ describe('login flow', () => {
 
   it('shows the public problem and prompts anonymous visitors to sign in before running', async () => {
     const fetchMock = vi.fn(async () => json({
+      no: 1,
       slug: 'first-occurrence',
       title: '有序数组中目标值的第一个下标',
       difficulty: 'DIFFICULTY_EASY',
@@ -150,6 +153,7 @@ describe('login flow', () => {
     renderApp('/problems/first-occurrence')
 
     expect(await screen.findByRole('heading', { name: '有序数组中目标值的第一个下标' })).toBeInTheDocument()
+    expect(screen.getByText('1', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText('返回目标值第一次出现的下标。')).toBeInTheDocument()
     expect(screen.getByText('1', { selector: 'pre' })).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: '登录后运行代码' })).toHaveAttribute(

@@ -308,10 +308,10 @@ func (x *RunCaseResult) GetExpectedOutput() string {
 
 type ListProblemsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Slug returned by the previous page. Omit for the first page.
-	After string `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
 	// Match one tag exactly. Omit to list all published problems.
-	Tag           string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
+	Tag string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
+	// Display number of the last problem on the previous page. Omit for the first page.
+	AfterNo       int32 `protobuf:"varint,3,opt,name=after_no,json=afterNo,proto3" json:"after_no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -346,13 +346,6 @@ func (*ListProblemsRequest) Descriptor() ([]byte, []int) {
 	return file_problem_v1_problem_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *ListProblemsRequest) GetAfter() string {
-	if x != nil {
-		return x.After
-	}
-	return ""
-}
-
 func (x *ListProblemsRequest) GetTag() string {
 	if x != nil {
 		return x.Tag
@@ -360,10 +353,18 @@ func (x *ListProblemsRequest) GetTag() string {
 	return ""
 }
 
+func (x *ListProblemsRequest) GetAfterNo() int32 {
+	if x != nil {
+		return x.AfterNo
+	}
+	return 0
+}
+
 type ListProblemsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Problems      []*ProblemSummary      `protobuf:"bytes,1,rep,name=problems,proto3" json:"problems,omitempty"`
-	NextAfter     string                 `protobuf:"bytes,2,opt,name=next_after,json=nextAfter,proto3" json:"next_after,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Problems []*ProblemSummary      `protobuf:"bytes,1,rep,name=problems,proto3" json:"problems,omitempty"`
+	// Display number of the last problem on this page. Zero when there is no next page.
+	NextAfterNo   int32 `protobuf:"varint,3,opt,name=next_after_no,json=nextAfterNo,proto3" json:"next_after_no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -405,19 +406,21 @@ func (x *ListProblemsResponse) GetProblems() []*ProblemSummary {
 	return nil
 }
 
-func (x *ListProblemsResponse) GetNextAfter() string {
+func (x *ListProblemsResponse) GetNextAfterNo() int32 {
 	if x != nil {
-		return x.NextAfter
+		return x.NextAfterNo
 	}
-	return ""
+	return 0
 }
 
 type ProblemSummary struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Difficulty    Difficulty             `protobuf:"varint,3,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
-	Tags          []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Slug       string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	Title      string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Difficulty Difficulty             `protobuf:"varint,3,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	Tags       []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
+	// Display number, assigned on first publish.
+	No            int32 `protobuf:"varint,5,opt,name=no,proto3" json:"no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -480,6 +483,13 @@ func (x *ProblemSummary) GetTags() []string {
 	return nil
 }
 
+func (x *ProblemSummary) GetNo() int32 {
+	if x != nil {
+		return x.No
+	}
+	return 0
+}
+
 type GetProblemRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
@@ -535,7 +545,9 @@ type Problem struct {
 	Samples       []*Sample              `protobuf:"bytes,7,rep,name=samples,proto3" json:"samples,omitempty"`
 	Mode          string                 `protobuf:"bytes,8,opt,name=mode,proto3" json:"mode,omitempty"`
 	// Starter code templates keyed by language (e.g. "python").
-	Templates     map[string]string `protobuf:"bytes,9,rep,name=templates,proto3" json:"templates,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Templates map[string]string `protobuf:"bytes,9,rep,name=templates,proto3" json:"templates,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Display number, assigned on first publish.
+	No            int32 `protobuf:"varint,10,opt,name=no,proto3" json:"no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -633,6 +645,13 @@ func (x *Problem) GetTemplates() map[string]string {
 	return nil
 }
 
+func (x *Problem) GetNo() int32 {
+	if x != nil {
+		return x.No
+	}
+	return 0
+}
+
 type Sample struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Input          string                 `protobuf:"bytes,1,opt,name=input,proto3" json:"input,omitempty"`
@@ -709,23 +728,24 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\averdict\x18\x02 \x01(\tR\averdict\x12\x16\n" +
 	"\x06stdout\x18\x03 \x01(\tR\x06stdout\x12\x16\n" +
 	"\x06stderr\x18\x04 \x01(\tR\x06stderr\x12'\n" +
-	"\x0fexpected_output\x18\x05 \x01(\tR\x0eexpectedOutput\"=\n" +
-	"\x13ListProblemsRequest\x12\x14\n" +
-	"\x05after\x18\x01 \x01(\tR\x05after\x12\x10\n" +
-	"\x03tag\x18\x02 \x01(\tR\x03tag\"m\n" +
+	"\x0fexpected_output\x18\x05 \x01(\tR\x0eexpectedOutput\"O\n" +
+	"\x13ListProblemsRequest\x12\x10\n" +
+	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x19\n" +
+	"\bafter_no\x18\x03 \x01(\x05R\aafterNoJ\x04\b\x01\x10\x02R\x05after\"\x84\x01\n" +
 	"\x14ListProblemsResponse\x126\n" +
-	"\bproblems\x18\x01 \x03(\v2\x1a.problem.v1.ProblemSummaryR\bproblems\x12\x1d\n" +
-	"\n" +
-	"next_after\x18\x02 \x01(\tR\tnextAfter\"\x86\x01\n" +
+	"\bproblems\x18\x01 \x03(\v2\x1a.problem.v1.ProblemSummaryR\bproblems\x12\"\n" +
+	"\rnext_after_no\x18\x03 \x01(\x05R\vnextAfterNoJ\x04\b\x02\x10\x03R\n" +
+	"next_after\"\x96\x01\n" +
 	"\x0eProblemSummary\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
 	"\n" +
 	"difficulty\x18\x03 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
 	"difficulty\x12\x12\n" +
-	"\x04tags\x18\x04 \x03(\tR\x04tags\"'\n" +
+	"\x04tags\x18\x04 \x03(\tR\x04tags\x12\x0e\n" +
+	"\x02no\x18\x05 \x01(\x05R\x02no\"'\n" +
 	"\x11GetProblemRequest\x12\x12\n" +
-	"\x04slug\x18\x01 \x01(\tR\x04slug\"\x9c\x03\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xac\x03\n" +
 	"\aProblem\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
@@ -737,7 +757,9 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\x0fmemory_limit_kb\x18\x06 \x01(\x05R\rmemoryLimitKb\x12,\n" +
 	"\asamples\x18\a \x03(\v2\x12.problem.v1.SampleR\asamples\x12\x12\n" +
 	"\x04mode\x18\b \x01(\tR\x04mode\x12@\n" +
-	"\ttemplates\x18\t \x03(\v2\".problem.v1.Problem.TemplatesEntryR\ttemplates\x1a<\n" +
+	"\ttemplates\x18\t \x03(\v2\".problem.v1.Problem.TemplatesEntryR\ttemplates\x12\x0e\n" +
+	"\x02no\x18\n" +
+	" \x01(\x05R\x02no\x1a<\n" +
 	"\x0eTemplatesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"G\n" +

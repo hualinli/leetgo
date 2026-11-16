@@ -1,4 +1,7 @@
 -- Optional starter bank for local development. Existing problems are preserved.
+-- Run with: psql "$DATABASE_SOURCE" -f db/seed/problems.sql
+-- Display numbers are taken from the sequence on first publish, so the seed can
+-- be imported next to existing problems without colliding on problem.no.
 BEGIN;
 
 CREATE TEMP TABLE seed_problems (

@@ -20,6 +20,7 @@ type Problem struct {
 	CurrentVersionID pgtype.Text `db:"current_version_id" json:"current_version_id"`
 	Status           string      `db:"status" json:"status"`
 	CreatedAt        time.Time   `db:"created_at" json:"created_at"`
+	No               pgtype.Int4 `db:"no" json:"no"`
 }
 
 type ProblemVersion struct {

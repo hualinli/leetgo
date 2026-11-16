@@ -100,8 +100,8 @@ pnpm dev
 
 ## 题库
 
-网页 `/problems` 和公开接口 `GET /v1/problems` 仅列出已发布的题目。接口按 slug
-分页，下一页传上一个响应的 `nextAfter` 作为 `after` 参数。点击题库标签可筛选，
+网页 `/problems` 和公开接口 `GET /v1/problems` 仅列出已发布的题目。接口按题号
+分页，下一页传上一个响应的 `nextAfterNo` 作为 `afterNo` 参数。点击题库标签可筛选，
 接口用 `tag` 指定单个标签，翻页时保留该参数。
 
 应用数据库迁移后，可选导入三道入门 ACM 题及公开样例：

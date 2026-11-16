@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,6 +102,13 @@ func (s *testSessions) PutCode(context.Context, string, string, time.Duration) e
 func (s *testSessions) ConsumeCode(context.Context, string, string) (bool, error)    { return s.code, nil }
 func (s *testSessions) Allow(context.Context, string, int, time.Duration) (bool, error) {
 	return s.allow, nil
+}
+func (s *testSessions) RefundAllow(context.Context, string) error { return nil }
+func (s *testSessions) ClearLoginFailures(_ context.Context, source, account string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.failures, "account:"+source+"|"+account)
+	return nil
 }
 func loginKeys(source, account string) (string, string) {
 	return "source:" + source, "account:" + source + "|" + account
@@ -502,5 +510,146 @@ func TestUserSentinelErrorCodes(t *testing.T) {
 	}
 	if !ke.IsConflict(ErrConflict) {
 		t.Fatal("conflict must use conflict code")
+	}
+}
+
+// quotaSessions models the fixed-window counters behind Allow/RefundAllow.
+type quotaSessions struct {
+	*testSessions
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func newQuotaSessions() *quotaSessions {
+	return &quotaSessions{testSessions: newTestSessions(), counts: map[string]int{}}
+}
+
+func (s *quotaSessions) Allow(_ context.Context, key string, max int, _ time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.counts[key]++
+	return s.counts[key] <= max, nil
+}
+
+func (s *quotaSessions) RefundAllow(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.counts[key]--; s.counts[key] <= 0 {
+		delete(s.counts, key)
+	}
+	return nil
+}
+
+func (s *quotaSessions) count(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.counts[key]
+}
+
+func TestLoginRefundsAttemptWhenDirectoryFails(t *testing.T) {
+	users := &testUsers{err: errors.New("postgres down")}
+	uc := New(users, newTestSessions(), nil, testTokens{})
+	ctx := WithLoginSource(context.Background(), "10.0.0.1")
+	for i := 0; i < loginAccountMax; i++ {
+		if _, err := uc.Login(ctx, "a@example.com", "correct-password"); err == nil {
+			t.Fatalf("attempt %d: expected directory error", i)
+		}
+	}
+	// The directory recovers before the window ends: a correct password must
+	// still be admitted instead of inheriting the reserved attempts.
+	users.err = nil
+	users.user = &User{ID: "u1", Email: "a@example.com", PasswordHash: password(t, "correct-password")}
+	if _, err := uc.Login(ctx, "a@example.com", "correct-password"); err != nil {
+		t.Fatalf("login after directory recovery: %v", err)
+	}
+}
+
+func TestResetPasswordClearsLoginFailures(t *testing.T) {
+	sessions := newTestSessions()
+	users := &testUsers{user: &User{ID: "u1", Email: "a@example.com", PasswordHash: password(t, "old-password")}}
+	uc := New(users, sessions, nil, testTokens{})
+	ctx := WithLoginSource(context.Background(), "10.0.0.1")
+	for i := 0; i < loginAccountMax; i++ {
+		if _, err := uc.Login(ctx, "a@example.com", "wrong-password"); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	sessions.code = true
+	if err := uc.ResetPassword(ctx, "a@example.com", "123456", "new-password"); err != nil {
+		t.Fatal(err)
+	}
+	users.user.PasswordHash = password(t, "new-password")
+	if _, err := uc.Login(ctx, "a@example.com", "new-password"); err != nil {
+		t.Fatalf("login after password reset: %v", err)
+	}
+}
+
+func TestSendCodeRefundsQuotaWhenDeliveryFails(t *testing.T) {
+	sessions := newQuotaSessions()
+	mailer := &capturedMail{err: errors.New("rabbitmq down")}
+	uc := New(&testUsers{}, sessions, mailer, testTokens{})
+	uc.verificationCode = func() (string, error) { return "123456", nil }
+	ctx := WithLoginSource(context.Background(), "10.0.0.1")
+	if err := uc.SendCode(ctx, "a@example.com", "register"); err == nil {
+		t.Fatal("expected delivery error")
+	}
+	if got := sessions.count("send:a@example.com"); got != 0 {
+		t.Fatalf("address quota spent on failed delivery: %d", got)
+	}
+	if got := sessions.count("send-source:10.0.0.1"); got != 0 {
+		t.Fatalf("source quota spent on failed delivery: %d", got)
+	}
+}
+
+func TestSendCodeLimitsVerificationMailPerSource(t *testing.T) {
+	sessions := newQuotaSessions()
+	uc := New(&testUsers{}, sessions, &capturedMail{}, testTokens{})
+	uc.verificationCode = func() (string, error) { return "123456", nil }
+	ctx := WithLoginSource(context.Background(), "10.0.0.1")
+	for i := 0; i < sendSourceMax; i++ {
+		if err := uc.SendCode(ctx, fmt.Sprintf("user%d@example.com", i), "register"); err != nil {
+			t.Fatalf("send %d: %v", i, err)
+		}
+	}
+	if err := uc.SendCode(ctx, "another@example.com", "register"); !errors.Is(err, ErrLimited) {
+		t.Fatalf("want ErrLimited once the source cap is reached, got %v", err)
+	}
+}
+
+func TestRegisterRestoresCodeWhenCreateFails(t *testing.T) {
+	sessions := &codeSessions{testSessions: newTestSessions(), codes: map[string]string{}}
+	users := &testUsers{err: errors.New("postgres down")}
+	uc := New(users, sessions, &capturedMail{}, testTokens{})
+	uc.verificationCode = func() (string, error) { return "654321", nil }
+	ctx := context.Background()
+	if err := uc.SendCode(ctx, "a@example.com", "register"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.Register(ctx, "a@example.com", "password123", "654321", "Test"); err == nil {
+		t.Fatal("expected create error")
+	}
+	users.err = nil
+	users.user = &User{ID: "u1", Email: "a@example.com"}
+	if _, err := uc.Register(ctx, "a@example.com", "password123", "654321", "Test"); err != nil {
+		t.Fatalf("retry with restored code: %v", err)
+	}
+}
+
+func TestResetPasswordRestoresCodeWhenWriteFails(t *testing.T) {
+	sessions := &codeSessions{testSessions: newTestSessions(), codes: map[string]string{}}
+	users := &testUsers{user: &User{ID: "u1", Email: "a@example.com"}, err: errors.New("postgres down")}
+	uc := New(users, sessions, &capturedMail{}, testTokens{})
+	uc.verificationCode = func() (string, error) { return "654321", nil }
+	uc.hashPassword = func(string) (string, error) { return "hash", nil }
+	ctx := context.Background()
+	if err := uc.SendCode(ctx, "a@example.com", "reset"); err != nil {
+		t.Fatal(err)
+	}
+	if err := uc.ResetPassword(ctx, "a@example.com", "654321", "new-password"); err == nil {
+		t.Fatal("expected directory error")
+	}
+	users.err = nil
+	if err := uc.ResetPassword(ctx, "a@example.com", "654321", "new-password"); err != nil {
+		t.Fatalf("retry with restored code: %v", err)
 	}
 }

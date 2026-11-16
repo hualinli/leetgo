@@ -37,23 +37,23 @@ func (s *ProblemService) GetProblem(ctx context.Context, req *v1.GetProblemReque
 	return &v1.Problem{
 		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
 		StatementMd: problem.StatementMD, Mode: problem.Mode, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
-		Samples: samples, Templates: problem.Templates,
+		Samples: samples, Templates: problem.Templates, No: problem.No,
 	}, nil
 }
 
 func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
-	after := req.GetAfter()
-	if after != "" && (len(after) > 64 || !problemSlugPattern.MatchString(after)) {
-		return nil, biz.ErrProblemInvalidSlug
+	afterNo := req.GetAfterNo()
+	if afterNo < 0 {
+		return nil, biz.ErrProblemInvalidCursor
 	}
-	problems, next, err := s.usecase.ListPublished(ctx, after, strings.TrimSpace(req.GetTag()))
+	problems, next, err := s.usecase.ListPublished(ctx, afterNo, strings.TrimSpace(req.GetTag()))
 	if err != nil {
 		return nil, err
 	}
-	response := &v1.ListProblemsResponse{NextAfter: next}
+	response := &v1.ListProblemsResponse{NextAfterNo: next}
 	for _, problem := range problems {
 		response.Problems = append(response.Problems, &v1.ProblemSummary{
-			Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty), Tags: problem.Tags,
+			Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty), Tags: problem.Tags, No: problem.No,
 		})
 	}
 	return response, nil

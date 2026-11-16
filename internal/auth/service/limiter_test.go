@@ -40,6 +40,13 @@ func (s *limiterStore) ConsumeCode(context.Context, string, string) (bool, error
 func (s *limiterStore) Allow(context.Context, string, int, time.Duration) (bool, error) {
 	return true, nil
 }
+func (s *limiterStore) RefundAllow(context.Context, string) error { return nil }
+func (s *limiterStore) ClearLoginFailures(_ context.Context, source, account string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.failures, "account:"+source+"|"+account)
+	return nil
+}
 func (s *limiterStore) ReserveLogin(_ context.Context, source, account string, sourceMax, accountMax int, _ time.Duration) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

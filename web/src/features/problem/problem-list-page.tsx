@@ -7,11 +7,12 @@ export type ProblemList = {
     title: string
     difficulty: keyof typeof difficultyLabels
     tags?: string[]
+    no: number
   }[]
-  nextAfter?: string
+  nextAfterNo?: number
 }
 
-export function ProblemListPage({ page, after, tag }: { page: ProblemList; after?: string; tag?: string }) {
+export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; afterNo?: string | number; tag?: string }) {
   return (
     <main className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
       <Link to="/" className="text-sm text-muted hover:text-ink">
@@ -36,6 +37,7 @@ export function ProblemListPage({ page, after, tag }: { page: ProblemList; after
                   params={{ slug: problem.slug }}
                   className="font-medium hover:text-accent"
                 >
+                  <span className="mr-2 text-sm text-muted">{problem.no}</span>
                   {problem.title}
                 </Link>
                 <span className="shrink-0 text-sm text-muted">{difficultyLabels[problem.difficulty]}</span>
@@ -58,12 +60,12 @@ export function ProblemListPage({ page, after, tag }: { page: ProblemList; after
           ))}
         </ul>
       ) : (
-        <p className="mt-7 text-sm text-muted">{after ? '这一页没有题目。' : tag ? '此标签下暂无已发布的题目。' : '暂无已发布的题目。'}</p>
+        <p className="mt-7 text-sm text-muted">{afterNo ? '这一页没有题目。' : tag ? '此标签下暂无已发布的题目。' : '暂无已发布的题目。'}</p>
       )}
-      {(after || page.nextAfter) && (
+      {(afterNo || page.nextAfterNo) && (
         <nav aria-label="题库分页" className="mt-6 flex gap-6 text-sm font-medium text-accent">
-          {after && <Link to="/problems" search={{ tag }}>回到第一页</Link>}
-          {page.nextAfter && <Link to="/problems" search={{ after: page.nextAfter, tag }}>下一页</Link>}
+          {afterNo && <Link to="/problems" search={{ tag }}>回到第一页</Link>}
+          {page.nextAfterNo ? <Link to="/problems" search={{ afterNo: page.nextAfterNo, tag }}>下一页</Link> : null}
         </nav>
       )}
     </main>

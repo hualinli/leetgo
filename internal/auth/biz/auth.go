@@ -48,8 +48,10 @@ type Sessions interface {
 	PutCode(context.Context, string, string, time.Duration) error
 	ConsumeCode(context.Context, string, string) (bool, error)
 	Allow(context.Context, string, int, time.Duration) (bool, error)
+	RefundAllow(context.Context, string) error
 	ReserveLogin(context.Context, string, string, int, int, time.Duration) (bool, error)
 	RefundLogin(context.Context, string, string) error
+	ClearLoginFailures(context.Context, string, string) error
 }
 type Mailer interface {
 	Enqueue(context.Context, string, string, string) error
@@ -84,6 +86,13 @@ const (
 	// loginAccountMax caps attempts per peer and target account; a successful
 	// login refunds the account's budget because those failures were its own.
 	loginAccountMax = 5
+	// sendSourceMax caps verification emails per source per hour. The
+	// per-address cap below protects an individual inbox; this one stops a
+	// script from making the platform mail an unlimited number of different
+	// addresses. It is high enough for shared NAT and repeated test runs.
+	sendSourceMax = 60
+	// codeTTL is how long a verification code stays valid.
+	codeTTL = 10 * time.Minute
 )
 
 func New(users Users, sessions Sessions, mailer Mailer, tokens Tokens) *Usecase {
@@ -132,6 +141,20 @@ func (u *Usecase) limited(ctx context.Context, key string, max int, ttl time.Dur
 	return nil
 }
 
+// refundAllow gives back one unit of a fixed-window quota after work charged up
+// front failed for a reason unrelated to the caller.
+func (u *Usecase) refundAllow(ctx context.Context, keys ...string) {
+	for _, key := range keys {
+		_ = u.sessions.RefundAllow(ctx, key)
+	}
+}
+
+// restoreCode returns a consumed verification code after a transient failure
+// stopped the operation it authorized, so a retry does not require a new email.
+func (u *Usecase) restoreCode(ctx context.Context, key, code string) {
+	_ = u.sessions.PutCode(ctx, key, code, codeTTL)
+}
+
 // SendCode stores a verification code and queues an email for delivery.
 func (u *Usecase) SendCode(ctx context.Context, email, purpose string) error {
 	email, err := emailAddress(email)
@@ -141,31 +164,43 @@ func (u *Usecase) SendCode(ctx context.Context, email, purpose string) error {
 	if purpose != "register" && purpose != "reset" {
 		return ErrInvalid
 	}
+	source := loginSource(ctx)
+	if err = u.limited(ctx, "send-source:"+source, sendSourceMax, time.Hour); err != nil {
+		return err
+	}
 	if err = u.limited(ctx, "send:"+email, 5, time.Hour); err != nil {
 		return err
 	}
 	code, err := u.verificationCode()
 	if err != nil {
+		u.refundAllow(ctx, "send-source:"+source, "send:"+email)
 		return err
 	}
-	if err = u.sessions.PutCode(ctx, purpose+":"+email, code, 10*time.Minute); err != nil {
+	if err = u.sessions.PutCode(ctx, purpose+":"+email, code, codeTTL); err != nil {
+		u.refundAllow(ctx, "send-source:"+source, "send:"+email)
 		return err
 	}
-	return u.mailer.Enqueue(ctx, email, purpose, code)
+	if err = u.mailer.Enqueue(ctx, email, purpose, code); err != nil {
+		// Nothing was delivered, so the caller did not spend a send.
+		u.refundAllow(ctx, "send-source:"+source, "send:"+email)
+		return err
+	}
+	return nil
 }
 func (u *Usecase) Register(ctx context.Context, email, password, code, nickname string) (*TokenPair, error) {
 	email, err := emailAddress(email)
 	if err != nil {
 		return nil, err
 	}
-	if err = u.limited(ctx, "register:"+email, 10, 15*time.Minute); err != nil {
-		return nil, err
-	}
 	if len(password) < 8 || len(password) > 72 {
 		return nil, ErrInvalid
 	}
+	if err = u.limited(ctx, "register:"+email, 10, 15*time.Minute); err != nil {
+		return nil, err
+	}
 	ok, err := u.sessions.ConsumeCode(ctx, "register:"+email, code)
 	if err != nil {
+		u.refundAllow(ctx, "register:"+email)
 		return nil, err
 	}
 	if !ok {
@@ -173,6 +208,8 @@ func (u *Usecase) Register(ctx context.Context, email, password, code, nickname 
 	}
 	hash, err := u.hashPassword(password)
 	if err != nil {
+		u.restoreCode(ctx, "register:"+email, code)
+		u.refundAllow(ctx, "register:"+email)
 		return nil, err
 	}
 	user, err := u.users.Create(ctx, User{Email: email, Nickname: nickname, PasswordHash: hash})
@@ -180,9 +217,18 @@ func (u *Usecase) Register(ctx context.Context, email, password, code, nickname 
 		return nil, ErrUnauthorized
 	}
 	if err != nil {
+		// The directory was unavailable, not the caller: keep the code usable
+		// and give the attempt back.
+		u.restoreCode(ctx, "register:"+email, code)
+		u.refundAllow(ctx, "register:"+email)
 		return nil, err
 	}
-	return u.newSession(ctx, user)
+	pair, err := u.newSession(ctx, user)
+	if err != nil {
+		u.refundAllow(ctx, "register:"+email)
+		return nil, err
+	}
+	return pair, nil
 }
 
 type loginSourceKey struct{}
@@ -223,6 +269,9 @@ func (u *Usecase) Login(ctx context.Context, email, password string) (*TokenPair
 		return nil, ErrUnauthorized
 	}
 	if err != nil {
+		// The directory failed, not the credential: return the reserved attempt
+		// so a recovered backend does not leave a correct login rate-limited.
+		_ = u.sessions.RefundLogin(ctx, source, email)
 		return nil, err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
@@ -347,6 +396,7 @@ func (u *Usecase) ResetPassword(ctx context.Context, email, code, password strin
 	}
 	ok, err := u.sessions.ConsumeCode(ctx, "reset:"+email, code)
 	if err != nil {
+		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
 	if !ok {
@@ -357,15 +407,24 @@ func (u *Usecase) ResetPassword(ctx context.Context, email, code, password strin
 		return ErrUnauthorized
 	}
 	if err != nil {
+		u.restoreCode(ctx, "reset:"+email, code)
+		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
 	hash, err := u.hashPassword(password)
 	if err != nil {
+		u.restoreCode(ctx, "reset:"+email, code)
+		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
 	if err = u.users.SetPassword(ctx, user.ID, hash); err != nil {
+		u.restoreCode(ctx, "reset:"+email, code)
+		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
+	// The mailbox owner just proved control and chose a new password; failures
+	// against the old one must not keep this source locked out.
+	_ = u.sessions.ClearLoginFailures(ctx, loginSource(ctx), email)
 	return u.sessions.RevokeAll(ctx, user.ID)
 }
 func (u *Usecase) ChangePassword(ctx context.Context, id, old, password string) error {

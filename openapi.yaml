@@ -129,16 +129,17 @@ paths:
                 - ProblemService
             operationId: ProblemService_ListProblems
             parameters:
-                - name: after
-                  in: query
-                  description: Slug returned by the previous page. Omit for the first page.
-                  schema:
-                    type: string
                 - name: tag
                   in: query
                   description: Match one tag exactly. Omit to list all published problems.
                   schema:
                     type: string
+                - name: afterNo
+                  in: query
+                  description: Display number of the last problem on the previous page. Omit for the first page.
+                  schema:
+                    type: integer
+                    format: int32
             responses:
                 "200":
                     description: OK
@@ -325,8 +326,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/problem.v1.ProblemSummary'
-                nextAfter:
-                    type: string
+                nextAfterNo:
+                    type: integer
+                    description: Display number of the last problem on this page. Zero when there is no next page.
+                    format: int32
         problem.v1.Problem:
             type: object
             properties:
@@ -356,6 +359,10 @@ components:
                     additionalProperties:
                         type: string
                     description: Starter code templates keyed by language (e.g. "python").
+                no:
+                    type: integer
+                    description: Display number, assigned on first publish.
+                    format: int32
         problem.v1.ProblemSummary:
             type: object
             properties:
@@ -370,6 +377,10 @@ components:
                     type: array
                     items:
                         type: string
+                no:
+                    type: integer
+                    description: Display number, assigned on first publish.
+                    format: int32
         problem.v1.RunCaseResult:
             type: object
             properties:

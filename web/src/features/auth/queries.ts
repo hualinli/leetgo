@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import {
+  sessionQueryKey,
   loginWithPassword,
   logoutSession,
   registerAccount,
@@ -14,7 +15,7 @@ import {
 
 export const authKeys = {
   all: ['auth'] as const,
-  session: ['auth', 'session'] as const,
+  session: sessionQueryKey,
 }
 
 export const sessionQueryOptions = queryOptions({

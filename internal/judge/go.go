@@ -34,7 +34,9 @@ func (p *Runner) RunGo(ctx context.Context, source string, samples []Sample, cpu
 	for _, sample := range samples {
 		result, err := p.runGoBinary(ctx, id, sample.Input, cpu, memory)
 		if err != nil {
-			return Result{}, nil, elapsed, err
+			// Keep the samples that already finished: the caller reports them
+			// instead of discarding the whole run when the shared budget expires.
+			return build, results, elapsed, err
 		}
 		results = append(results, compareOutput(result, sample.Expected))
 	}
@@ -96,7 +98,7 @@ func (p *Runner) compileGo(ctx context.Context, source string) (Result, string, 
 		return Result{}, "", elapsed, err
 	}
 	if buildResult.Verdict != "OK" {
-		buildResult.Verdict = "CE"
+		buildResult.Verdict = compileVerdict(buildResult.Verdict)
 		if id != "" {
 			p.deleteFile(ctx, id)
 		}
@@ -106,6 +108,19 @@ func (p *Runner) compileGo(ctx context.Context, source string) (Result, string, 
 		return Result{}, "", elapsed, fmt.Errorf("go-judge did not return the compiled executable")
 	}
 	return buildResult, id, elapsed, nil
+}
+
+// compileVerdict maps the sandbox result of a build to the verdict users see.
+// Non-zero exits and crashes are compile errors, but a compiler that exceeded
+// its CPU, memory, or output budget must keep that verdict so the failure is
+// diagnosable instead of looking like a syntax error with empty stderr.
+func compileVerdict(verdict string) string {
+	switch verdict {
+	case "TLE", "MLE", "OLE":
+		return verdict
+	default:
+		return "CE"
+	}
 }
 
 // runGoBinary executes a previously compiled cached executable once.

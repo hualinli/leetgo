@@ -1,4 +1,5 @@
 import { ApiError, NetworkError, apiRequest, type RequestOptions } from '../../lib/http'
+import { queryClient } from '../../lib/query-client'
 import type {
   LoginInput,
   RegisterInput,
@@ -10,6 +11,8 @@ import type {
 import { toTokenPair, toUserProfile } from './wire'
 
 export const SESSION_STORAGE_KEY = 'leetgo.auth.session.v1'
+/** Query key for the profile restored from the stored tokens. */
+export const sessionQueryKey = ['auth', 'session'] as const
 const REFRESH_LOCK = 'leetgo.auth.refresh'
 /**
  * The rotation record lives in IndexedDB because its read-write transactions are
@@ -90,6 +93,10 @@ function persistSession(pair: TokenPair | null) {
 export function clearSession() {
   persistSession(null)
   void forgetRotation()
+  // Route guards read this cache through ensureQueryData. Clearing only the
+  // tokens would let /login redirect a signed-out user back to the account
+  // page (and keep showing the previous profile on a shared machine).
+  queryClient.setQueryData(sessionQueryKey, null)
 }
 
 /**

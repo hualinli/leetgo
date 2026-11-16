@@ -116,6 +116,12 @@ func (s *Store) Allow(ctx context.Context, key string, max int, ttl time.Duratio
 	n, err := script.Run(ctx, s.client, []string{"auth:limit:" + key}, strconv.FormatInt(ttl.Milliseconds(), 10)).Int()
 	return n <= max, err
 }
+
+// RefundAllow returns quota spent by Allow when the work it paid for failed.
+func (s *Store) RefundAllow(ctx context.Context, key string) error {
+	script := redis.NewScript(`local n=redis.call('DECR',KEYS[1]);if n<=0 then redis.call('DEL',KEYS[1]) end;return 1`)
+	return script.Run(ctx, s.client, []string{"auth:limit:" + key}).Err()
+}
 func NewRedis(addr string) *redis.Client {
 	return redis.NewClient(&redis.Options{Addr: strings.TrimSpace(addr)})
 }
@@ -147,4 +153,13 @@ func (s *Store) RefundLogin(ctx context.Context, source, account string) error {
 	script := redis.NewScript(`local n=redis.call('DECR',KEYS[1]);if n<=0 then redis.call('DEL',KEYS[1]) end
 redis.call('DEL',KEYS[2]);return 1`)
 	return script.Run(ctx, s.client, loginFailureKeys(source, account)).Err()
+}
+
+// ClearLoginFailures drops this source's failed attempts for an account. It is
+// used after a password reset: the mailbox owner proved control, so the old
+// password's failures no longer describe the credential on offer. Other
+// sources keep their counters, which expire with the window anyway.
+func (s *Store) ClearLoginFailures(ctx context.Context, source, account string) error {
+	_, err := s.client.Del(ctx, loginFailureKeys(source, account)[1]).Result()
+	return err
 }

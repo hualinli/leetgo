@@ -27,19 +27,49 @@ const (
 	ErrorReason_ERROR_REASON_UNSPECIFIED ErrorReason = 0
 	ErrorReason_PROBLEM_NOT_FOUND        ErrorReason = 1
 	ErrorReason_PROBLEM_INVALID_SLUG     ErrorReason = 2
+	ErrorReason_PROBLEM_INVALID_CURSOR   ErrorReason = 3
+	ErrorReason_RUN_INVALID_SOURCE       ErrorReason = 4
+	ErrorReason_RUN_UNSUPPORTED_LANGUAGE ErrorReason = 5
+	ErrorReason_RUN_UNSUPPORTED_RUN_MODE ErrorReason = 6
+	ErrorReason_RUN_INVALID_SAMPLE       ErrorReason = 7
+	ErrorReason_RUN_RATE_LIMITED         ErrorReason = 8
+	ErrorReason_RUN_BUSY                 ErrorReason = 9
+	ErrorReason_RUN_LIMIT_UNAVAILABLE    ErrorReason = 10
+	ErrorReason_RUN_FILE_ERROR           ErrorReason = 11
+	ErrorReason_RUN_UNAVAILABLE          ErrorReason = 12
 )
 
 // Enum value maps for ErrorReason.
 var (
 	ErrorReason_name = map[int32]string{
-		0: "ERROR_REASON_UNSPECIFIED",
-		1: "PROBLEM_NOT_FOUND",
-		2: "PROBLEM_INVALID_SLUG",
+		0:  "ERROR_REASON_UNSPECIFIED",
+		1:  "PROBLEM_NOT_FOUND",
+		2:  "PROBLEM_INVALID_SLUG",
+		3:  "PROBLEM_INVALID_CURSOR",
+		4:  "RUN_INVALID_SOURCE",
+		5:  "RUN_UNSUPPORTED_LANGUAGE",
+		6:  "RUN_UNSUPPORTED_RUN_MODE",
+		7:  "RUN_INVALID_SAMPLE",
+		8:  "RUN_RATE_LIMITED",
+		9:  "RUN_BUSY",
+		10: "RUN_LIMIT_UNAVAILABLE",
+		11: "RUN_FILE_ERROR",
+		12: "RUN_UNAVAILABLE",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED": 0,
 		"PROBLEM_NOT_FOUND":        1,
 		"PROBLEM_INVALID_SLUG":     2,
+		"PROBLEM_INVALID_CURSOR":   3,
+		"RUN_INVALID_SOURCE":       4,
+		"RUN_UNSUPPORTED_LANGUAGE": 5,
+		"RUN_UNSUPPORTED_RUN_MODE": 6,
+		"RUN_INVALID_SAMPLE":       7,
+		"RUN_RATE_LIMITED":         8,
+		"RUN_BUSY":                 9,
+		"RUN_LIMIT_UNAVAILABLE":    10,
+		"RUN_FILE_ERROR":           11,
+		"RUN_UNAVAILABLE":          12,
 	}
 )
 
@@ -75,11 +105,22 @@ var File_problem_v1_error_reason_proto protoreflect.FileDescriptor
 const file_problem_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
 	"\x1dproblem/v1/error_reason.proto\x12\n" +
-	"problem.v1*\\\n" +
+	"problem.v1*\xcc\x02\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PROBLEM_NOT_FOUND\x10\x01\x12\x18\n" +
-	"\x14PROBLEM_INVALID_SLUG\x10\x02B.Z,github.com/hualinli/leetgo/api/problem/v1;v1b\x06proto3"
+	"\x14PROBLEM_INVALID_SLUG\x10\x02\x12\x1a\n" +
+	"\x16PROBLEM_INVALID_CURSOR\x10\x03\x12\x16\n" +
+	"\x12RUN_INVALID_SOURCE\x10\x04\x12\x1c\n" +
+	"\x18RUN_UNSUPPORTED_LANGUAGE\x10\x05\x12\x1c\n" +
+	"\x18RUN_UNSUPPORTED_RUN_MODE\x10\x06\x12\x16\n" +
+	"\x12RUN_INVALID_SAMPLE\x10\a\x12\x14\n" +
+	"\x10RUN_RATE_LIMITED\x10\b\x12\f\n" +
+	"\bRUN_BUSY\x10\t\x12\x19\n" +
+	"\x15RUN_LIMIT_UNAVAILABLE\x10\n" +
+	"\x12\x12\n" +
+	"\x0eRUN_FILE_ERROR\x10\v\x12\x13\n" +
+	"\x0fRUN_UNAVAILABLE\x10\fB.Z,github.com/hualinli/leetgo/api/problem/v1;v1b\x06proto3"
 
 var (
 	file_problem_v1_error_reason_proto_rawDescOnce sync.Once

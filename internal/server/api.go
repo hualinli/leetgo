@@ -28,6 +28,7 @@ func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *g
 func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(recovery.Recovery()),
+		http.Filter(limitBody(maxRequestBodyBytes)),
 	}
 	if c.GetHttp().GetAddr() != "" {
 		opts = append(opts, http.Address(c.GetHttp().GetAddr()))

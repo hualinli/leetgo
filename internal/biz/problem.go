@@ -8,8 +8,9 @@ import (
 )
 
 var (
-	ErrProblemNotFound    = errors.NotFound(v1.ErrorReason_PROBLEM_NOT_FOUND.String(), "problem not found")
-	ErrProblemInvalidSlug = errors.BadRequest(v1.ErrorReason_PROBLEM_INVALID_SLUG.String(), "invalid problem slug")
+	ErrProblemNotFound      = errors.NotFound(v1.ErrorReason_PROBLEM_NOT_FOUND.String(), "problem not found")
+	ErrProblemInvalidSlug   = errors.BadRequest(v1.ErrorReason_PROBLEM_INVALID_SLUG.String(), "invalid problem slug")
+	ErrProblemInvalidCursor = errors.BadRequest(v1.ErrorReason_PROBLEM_INVALID_CURSOR.String(), "invalid problem cursor")
 )
 
 type Problem struct {
@@ -22,6 +23,7 @@ type Problem struct {
 	MemoryLimitKB int32
 	Samples       []ProblemSample
 	Templates     map[string]string
+	No            int32
 }
 
 type ProblemSample struct {
@@ -34,10 +36,11 @@ type ProblemSummary struct {
 	Title      string
 	Difficulty int16
 	Tags       []string
+	No         int32
 }
 
 type ProblemRepo interface {
-	ListPublished(context.Context, string, string, int32) ([]ProblemSummary, error)
+	ListPublished(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
 }
 
@@ -55,15 +58,15 @@ func (uc *ProblemUsecase) GetPublished(ctx context.Context, slug string) (*Probl
 
 const problemPageSize = 30
 
-func (uc *ProblemUsecase) ListPublished(ctx context.Context, after, tag string) ([]ProblemSummary, string, error) {
-	problems, err := uc.repo.ListPublished(ctx, after, tag, problemPageSize+1)
+func (uc *ProblemUsecase) ListPublished(ctx context.Context, afterNo int32, tag string) ([]ProblemSummary, int32, error) {
+	problems, err := uc.repo.ListPublished(ctx, afterNo, tag, problemPageSize+1)
 	if err != nil {
-		return nil, "", err
+		return nil, 0, err
 	}
-	next := ""
+	var next int32
 	if len(problems) > problemPageSize {
 		problems = problems[:problemPageSize]
-		next = problems[len(problems)-1].Slug
+		next = problems[len(problems)-1].No
 	}
 	return problems, next, nil
 }

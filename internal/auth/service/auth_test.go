@@ -73,6 +73,15 @@ func TestClientIPResolvesForwardedClientBehindProxy(t *testing.T) {
 	if got := clientIP("127.0.0.1:51234", []string{"not-an-ip"}, policy); got != "127.0.0.1" {
 		t.Fatalf("garbage: %q", got)
 	}
+	// A malformed right-most hop must fail closed: skipping it would hand the
+	// caller-controlled left entry to the rate limiter.
+	if got := clientIP("127.0.0.1:51234", []string{"1.2.3.4, not-an-ip"}, policy); got != "127.0.0.1" {
+		t.Fatalf("malformed appended hop: %q", got)
+	}
+	// Proxies that append ip:port are still understood.
+	if got := clientIP("127.0.0.1:51234", []string{"1.2.3.4, 198.51.100.7:1234"}, policy); got != "198.51.100.7" {
+		t.Fatalf("host:port hop: %q", got)
+	}
 	if got := clientIP("127.0.0.1:51234", []string{"::ffff:198.51.100.7"}, policy); got != "198.51.100.7" {
 		t.Fatalf("mapped v4: %q", got)
 	}

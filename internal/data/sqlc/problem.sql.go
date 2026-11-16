@@ -7,10 +7,12 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getPublishedProblem = `-- name: GetPublishedProblem :one
-SELECT p.slug, p.title, p.difficulty, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
+SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.sample_input, 'expected_output', c.sample_expected)
@@ -24,15 +26,16 @@ WHERE p.slug = $1 AND p.status = 'published'
 `
 
 type GetPublishedProblemRow struct {
-	Slug          string `db:"slug" json:"slug"`
-	Title         string `db:"title" json:"title"`
-	Difficulty    int16  `db:"difficulty" json:"difficulty"`
-	StatementMd   string `db:"statement_md" json:"statement_md"`
-	TimeLimitMs   int32  `db:"time_limit_ms" json:"time_limit_ms"`
-	MemoryLimitKb int32  `db:"memory_limit_kb" json:"memory_limit_kb"`
-	Templates     []byte `db:"templates" json:"templates"`
-	Mode          string `db:"mode" json:"mode"`
-	Samples       []byte `db:"samples" json:"samples"`
+	Slug          string      `db:"slug" json:"slug"`
+	Title         string      `db:"title" json:"title"`
+	Difficulty    int16       `db:"difficulty" json:"difficulty"`
+	No            pgtype.Int4 `db:"no" json:"no"`
+	StatementMd   string      `db:"statement_md" json:"statement_md"`
+	TimeLimitMs   int32       `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb int32       `db:"memory_limit_kb" json:"memory_limit_kb"`
+	Templates     []byte      `db:"templates" json:"templates"`
+	Mode          string      `db:"mode" json:"mode"`
+	Samples       []byte      `db:"samples" json:"samples"`
 }
 
 func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPublishedProblemRow, error) {
@@ -42,6 +45,7 @@ func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPubl
 		&i.Slug,
 		&i.Title,
 		&i.Difficulty,
+		&i.No,
 		&i.StatementMd,
 		&i.TimeLimitMs,
 		&i.MemoryLimitKb,
@@ -53,29 +57,30 @@ func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPubl
 }
 
 const listPublishedProblems = `-- name: ListPublishedProblems :many
-SELECT slug, title, difficulty, tags
+SELECT slug, title, difficulty, tags, no
 FROM problem
-WHERE status = 'published' AND slug > $1::varchar
+WHERE status = 'published' AND no > $1::integer
   AND ($2::text = '' OR tags ? $2::text)
-ORDER BY slug
+ORDER BY no
 LIMIT $3::integer
 `
 
 type ListPublishedProblemsParams struct {
-	AfterSlug string `db:"after_slug" json:"after_slug"`
+	AfterNo   int32  `db:"after_no" json:"after_no"`
 	Tag       string `db:"tag" json:"tag"`
 	PageLimit int32  `db:"page_limit" json:"page_limit"`
 }
 
 type ListPublishedProblemsRow struct {
-	Slug       string `db:"slug" json:"slug"`
-	Title      string `db:"title" json:"title"`
-	Difficulty int16  `db:"difficulty" json:"difficulty"`
-	Tags       []byte `db:"tags" json:"tags"`
+	Slug       string      `db:"slug" json:"slug"`
+	Title      string      `db:"title" json:"title"`
+	Difficulty int16       `db:"difficulty" json:"difficulty"`
+	Tags       []byte      `db:"tags" json:"tags"`
+	No         pgtype.Int4 `db:"no" json:"no"`
 }
 
 func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedProblemsParams) ([]ListPublishedProblemsRow, error) {
-	rows, err := q.db.Query(ctx, listPublishedProblems, arg.AfterSlug, arg.Tag, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listPublishedProblems, arg.AfterNo, arg.Tag, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +93,7 @@ func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedPr
 			&i.Title,
 			&i.Difficulty,
 			&i.Tags,
+			&i.No,
 		); err != nil {
 			return nil, err
 		}

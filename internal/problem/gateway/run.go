@@ -17,6 +17,10 @@ import (
 const (
 	freeRunCPUTime     = time.Second
 	freeRunMemoryBytes = 64 << 20
+	// goRunTimeout bounds compile plus every sample for one request. It stays
+	// below the 25s transport timeout; when it expires mid-run the gateway
+	// returns the samples that already finished instead of a 503.
+	goRunTimeout = 22 * time.Second
 )
 
 type Runs struct {
@@ -38,19 +42,19 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	}
 	source := req.GetSource()
 	if len(source) > 64<<10 || strings.TrimSpace(source) == "" {
-		return nil, kerrors.BadRequest("INVALID_SOURCE", "code must contain between 1 and 65536 bytes")
+		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SOURCE.String(), "code must contain between 1 and 65536 bytes")
 	}
 	language := req.GetLanguage()
 	if language != "" && language != "python" && language != "go" {
-		return nil, kerrors.BadRequest("UNSUPPORTED_LANGUAGE", "supported languages are python and go")
+		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
 	}
 	allowed, err := g.limit.allow(ctx, userID)
 	if err != nil {
 		log.Warn("check trial run rate limit", "err", err)
-		return nil, kerrors.ServiceUnavailable("RUN_LIMIT_UNAVAILABLE", "trial run rate limit unavailable")
+		return nil, kerrors.ServiceUnavailable(v1.ErrorReason_RUN_LIMIT_UNAVAILABLE.String(), "trial run rate limit unavailable")
 	}
 	if !allowed {
-		return nil, kerrors.New(429, "RUN_RATE_LIMITED", "运行次数过多，请稍后再试")
+		return nil, kerrors.New(429, v1.ErrorReason_RUN_RATE_LIMITED.String(), "运行次数过多，请稍后再试")
 	}
 	if req.GetSlug() == "" && req.GetSampleNumber() == 0 {
 		if language == "go" {
@@ -64,7 +68,7 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 		return nil, err
 	}
 	if problem.GetMode() != "stdin_stdout" {
-		return nil, kerrors.BadRequest("UNSUPPORTED_RUN_MODE", "this problem does not support ACM sample runs")
+		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "this problem does not support ACM sample runs")
 	}
 	number := int(req.GetSampleNumber())
 	cpu := min(time.Duration(problem.GetTimeLimitMs())*time.Millisecond, 2*time.Second)
@@ -73,7 +77,7 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 		return g.runGo(ctx, source, problem.GetSamples(), number, cpu, memory)
 	}
 	if number < 1 || number > len(problem.GetSamples()) {
-		return nil, kerrors.BadRequest("INVALID_SAMPLE", "sample number is out of range")
+		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "sample number is out of range")
 	}
 	sample := problem.GetSamples()[number-1]
 	result, err := g.runner.Run(ctx, source, sample.GetInput(), sample.GetExpectedOutput(), cpu, memory)
@@ -82,7 +86,7 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 
 // runGoFree compiles source and executes it once with empty stdin.
 func (g *Runs) runGoFree(ctx context.Context, source string) (*v1.RunSampleResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, goRunTimeout)
 	defer cancel()
 	build, elapsed, err := g.runner.RunGoOnce(ctx, source, "", freeRunCPUTime, freeRunMemoryBytes)
 	response, err := runResponse(build, "", err)
@@ -95,7 +99,7 @@ func (g *Runs) runGoFree(ctx context.Context, source string) (*v1.RunSampleResul
 
 func (g *Runs) runGo(ctx context.Context, source string, available []*v1.Sample, number int, cpu time.Duration, memory int64) (*v1.RunSampleResult, error) {
 	if len(available) == 0 || number < 0 || number > len(available) {
-		return nil, kerrors.BadRequest("INVALID_SAMPLE", "sample number is out of range")
+		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "sample number is out of range")
 	}
 	first := 1
 	if number > 0 {
@@ -107,10 +111,18 @@ func (g *Runs) runGo(ctx context.Context, source string, available []*v1.Sample,
 	for _, sample := range available {
 		samples = append(samples, judge.Sample{Input: sample.GetInput(), Expected: sample.GetExpectedOutput()})
 	}
-	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, goRunTimeout)
 	defer cancel()
 	build, results, elapsed, err := g.runner.RunGo(ctx, source, samples, cpu, memory)
-	response, err := runResponse(build, "", err)
+	if err != nil {
+		// The shared budget expired between samples: report what ran instead of
+		// turning completed work into a 503.
+		if build.Verdict == "OK" && len(results) > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return partialGoResponse(results, samples, first, elapsed), nil
+		}
+		return runResponse(build, "", err)
+	}
+	response, err := runResponse(build, "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -131,17 +143,45 @@ func (g *Runs) runGo(ctx context.Context, source string, available []*v1.Sample,
 	return response, nil
 }
 
+// partialGoResponse keeps the results of the samples that finished before the
+// run budget expired. The sample that was still running is reported as TLE and
+// the call succeeds, so the client can show progress instead of an outage.
+func partialGoResponse(results []judge.Result, samples []judge.Sample, first int, elapsed time.Duration) *v1.RunSampleResult {
+	response := &v1.RunSampleResult{
+		Verdict:   "TLE",
+		Stderr:    "运行全部样例超时，仅返回已完成的样例",
+		CompileMs: int32(elapsed.Milliseconds()),
+	}
+	for i, result := range results {
+		response.Cases = append(response.Cases, &v1.RunCaseResult{
+			SampleNumber: int32(first + i), Verdict: result.Verdict, Stdout: result.Stdout,
+			Stderr: result.Stderr, ExpectedOutput: samples[i].Expected,
+		})
+		if response.Verdict == "TLE" && result.Verdict != "AC" {
+			response.Verdict = result.Verdict
+		}
+	}
+	if len(results) < len(samples) {
+		response.Cases = append(response.Cases, &v1.RunCaseResult{
+			SampleNumber: int32(first + len(results)),
+			Verdict:      "TLE",
+			Stderr:       "time limit exceeded",
+		})
+	}
+	return response
+}
+
 func runResponse(result judge.Result, expected string, err error) (*v1.RunSampleResult, error) {
 	if errors.Is(err, judge.ErrBusy) {
-		return nil, kerrors.New(429, "RUN_BUSY", "trial runner is busy")
+		return nil, kerrors.New(429, v1.ErrorReason_RUN_BUSY.String(), "trial runner is busy")
 	}
 	if errors.Is(err, judge.ErrExecutorFile) {
 		log.Warn("prepare trial run files", "err", err)
-		return nil, kerrors.InternalServer("RUN_FILE_ERROR", "判题器准备运行文件失败")
+		return nil, kerrors.InternalServer(v1.ErrorReason_RUN_FILE_ERROR.String(), "判题器准备运行文件失败")
 	}
 	if err != nil {
 		log.Warn("sample run failed", "err", err)
-		return nil, kerrors.ServiceUnavailable("RUN_UNAVAILABLE", "trial runner unavailable")
+		return nil, kerrors.ServiceUnavailable(v1.ErrorReason_RUN_UNAVAILABLE.String(), "trial runner unavailable")
 	}
 	return &v1.RunSampleResult{
 		Verdict: result.Verdict, Stdout: result.Stdout, Stderr: result.Stderr,
