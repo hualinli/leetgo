@@ -113,6 +113,29 @@ describe('login flow', () => {
     expect(window.localStorage.length).toBe(1)
   })
 
+  it('shows the public problem and prompts anonymous visitors to sign in before running', async () => {
+    const fetchMock = vi.fn(async () => json({
+      slug: 'first-occurrence',
+      title: '有序数组中目标值的第一个下标',
+      difficulty: 'DIFFICULTY_EASY',
+      statementMd: '返回目标值第一次出现的下标。',
+      timeLimitMs: 1000,
+      memoryLimitKb: 65536,
+      samples: [{ input: '5 2\n1 2 2 2 4', expectedOutput: '1' }],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/problems/first-occurrence')
+
+    expect(await screen.findByRole('heading', { name: '有序数组中目标值的第一个下标' })).toBeInTheDocument()
+    expect(screen.getByText('返回目标值第一次出现的下标。')).toBeInTheDocument()
+    expect(screen.getByText('1', { selector: 'pre' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '登录后运行代码' })).toHaveAttribute(
+      'href', '/login?redirect=%2Fproblems%2Ffirst-occurrence',
+    )
+    expect(screen.queryByRole('textbox', { name: 'Python 源码' })).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/v1/problems/first-occurrence', expect.anything())
+  })
+
   it('shows a friendly error for invalid credentials', async () => {
     const fetchMock = vi.fn(
       async () =>

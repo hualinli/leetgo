@@ -103,8 +103,15 @@ export function AccountPage() {
             你好，{name}
           </h1>
           <p className="mt-3 max-w-xl text-sm leading-6 text-muted">
-            账号已就绪。题库与在线评测尚未开放，后续的每一次提交都会从这份账号出发。
+            账号已就绪。
           </p>
+          <Link
+            to="/problems/$slug"
+            params={{ slug: 'first-occurrence' }}
+            className="mt-4 inline-block text-sm font-medium text-accent hover:underline"
+          >
+            查看题目 · 有序数组中目标值的第一个下标
+          </Link>
         </section>
 
         <div className="mt-9 grid gap-5 lg:grid-cols-5">
