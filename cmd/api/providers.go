@@ -3,20 +3,23 @@ package main
 import (
 	"context"
 	"fmt"
+	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	v1 "github.com/hualinli/leetgo/api/user/v1"
 	authdata "github.com/hualinli/leetgo/internal/auth/data"
 	authservice "github.com/hualinli/leetgo/internal/auth/service"
 	"github.com/hualinli/leetgo/internal/conf"
+	"github.com/hualinli/leetgo/internal/judge"
 	"github.com/hualinli/leetgo/internal/mail"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"net"
+	"os"
 	"strings"
 	"time"
 )
 
-func newCoreClient(c *conf.Auth) (v1.UserServiceClient, func(), error) {
+func newCoreClient(c *conf.Auth) (*grpc.ClientConn, func(), error) {
 	if c.GetCoreAddr() == "" {
 		return nil, nil, fmt.Errorf("core address required")
 	}
@@ -24,8 +27,16 @@ func newCoreClient(c *conf.Auth) (v1.UserServiceClient, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return v1.NewUserServiceClient(conn), func() { conn.Close() }, nil
+	return conn, func() { conn.Close() }, nil
 }
+func newUserClient(conn *grpc.ClientConn) v1.UserServiceClient {
+	return v1.NewUserServiceClient(conn)
+}
+
+func newProblemClient(conn *grpc.ClientConn) problemv1.ProblemServiceClient {
+	return problemv1.NewProblemServiceClient(conn)
+}
+
 func newRedis(c *conf.Auth) (*redis.Client, func(), error) {
 	if c.GetRedisAddr() == "" {
 		return nil, nil, fmt.Errorf("redis address required")
@@ -84,4 +95,20 @@ func newTrustedProxies(c *conf.Server) ([]*net.IPNet, error) {
 		networks = append(networks, network)
 	}
 	return networks, nil
+}
+
+func newJudgeRunner() (*judge.Runner, func(), error) {
+	path := os.Getenv("GO_JUDGE_PYTHON")
+	if path == "" {
+		path = "/usr/bin/python3"
+	}
+	addr := strings.TrimSpace(os.Getenv("GO_JUDGE_ADDR"))
+	if addr == "" {
+		addr = "127.0.0.1:5051"
+	}
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, nil, fmt.Errorf("configure go-judge client: %w", err)
+	}
+	return judge.NewRunner(conn, os.Getenv("GO_JUDGE_TOKEN"), path), func() { conn.Close() }, nil
 }

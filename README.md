@@ -98,6 +98,32 @@ pnpm dev
 
 在 Go API 监听 `http://127.0.0.1:8000` 期间打开 <http://localhost:5173>；Vite 会把 `/v1` 代理到该地址。获取验证码后，请等待模拟邮件出现在 mail-worker 终端，再输入其中的随机验证码。技术栈、脚本与鉴权设计说明见 [`web/README.md`](web/README.md)。
 
+## 代码试跑
+
+本地 Docker 启动带 Python 3 和 Go 工具链的 go-judge。gRPC 端口默认绑定本机 `127.0.0.1:5051`。
+
+```bash
+docker compose up -d --build go-judge
+GO_JUDGE_ADDR=127.0.0.1:5051 go run ./cmd/api -conf configs/api/config.yaml
+```
+
+保留平时启动 API 所用的鉴权等环境配置。如果执行器设置了 `-auth-token`，通过
+`GO_JUDGE_TOKEN` 提供相同令牌。沙箱里的 Python 路径默认是 `/usr/bin/python3`，
+可通过 `GO_JUDGE_PYTHON` 指定。
+
+登录后打开题目页。含样例的 ACM 题默认选择样例 1，运行 Python 后会显示判定、
+实际输出和期望输出。选择「自由运行」后，可以输入 `print(123)` 验证 stdout。
+`POST /v1/runs` 只传 `source` 时以空 stdin 执行，默认限制为 1 秒 CPU 时间和 64 MiB 内存。
+成功通过鉴权及基础参数校验的请求按用户计数，每 60 秒最多 10 次，由 Redis 在 API 实例间共享。
+
+在有样例的 ACM 题目页切换到 Go，可以一次运行全部样例。API 使用 `language: "go"`
+和题目 `slug`，编译一次，再用同一执行器返回的文件 ID 运行各样例，最后清理产物。
+页面展示编译耗时、每条样例的实际和期望输出，以及编译诊断。
+
+镜像构建时预热常用 Go 标准库。编译脚本从镜像的只读缓存复制一份到本次沙箱的
+`GOCACHE`，使不同请求共享同一份预热成果。各请求产生的新缓存条目随沙箱工作目录清理。
+
+
 ## 项目结构
 
 ```text

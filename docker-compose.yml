@@ -32,5 +32,14 @@ services:
       RABBITMQ_DEFAULT_USER: leetgo
       RABBITMQ_DEFAULT_PASS: leetgo
 
+  go-judge:
+    profiles: ["judge"]
+    build: ./docker/go-judge
+    privileged: true
+    shm_size: 256m
+    ports:
+      - "127.0.0.1:5051:5051"
+    command: ["-enable-grpc", "-grpc-addr=0.0.0.0:5051", "-no-fallback", "-parallelism=2", "-file-timeout=2m"]
+
 volumes:
   pgdata:

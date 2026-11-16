@@ -86,7 +86,7 @@ func (s *AuthService) ResetPassword(ctx context.Context, r *v1.ResetPasswordRequ
 	return &emptypb.Empty{}, nil
 }
 func (s *AuthService) ChangePassword(ctx context.Context, r *v1.ChangePasswordRequest) (*emptypb.Empty, error) {
-	id, err := s.subject(ctx)
+	id, err := s.Subject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, r *v1.ChangePasswordRe
 	return &emptypb.Empty{}, nil
 }
 func (s *AuthService) GetMe(ctx context.Context, _ *emptypb.Empty) (*v1.UserProfile, error) {
-	id, err := s.subject(ctx)
+	id, err := s.Subject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (s *AuthService) GetMe(ctx context.Context, _ *emptypb.Empty) (*v1.UserProf
 	return &v1.UserProfile{Id: u.ID, Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
 }
 func (s *AuthService) UpdateMe(ctx context.Context, r *v1.UpdateMeRequest) (*v1.UserProfile, error) {
-	id, err := s.subject(ctx)
+	id, err := s.Subject(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,9 @@ func (s *AuthService) UpdateMe(ctx context.Context, r *v1.UpdateMeRequest) (*v1.
 	}
 	return &v1.UserProfile{Id: u.ID, Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
 }
-func (s *AuthService) subject(ctx context.Context) (string, error) {
+
+// Subject verifies the bearer token on the current request.
+func (s *AuthService) Subject(ctx context.Context) (string, error) {
 	tr, ok := transport.FromServerContext(ctx)
 	if !ok {
 		return "", biz.ErrUnauthorized

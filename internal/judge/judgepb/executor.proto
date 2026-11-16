@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package leetgo.judge.upstream;
+
+option go_package = "github.com/hualinli/leetgo/internal/judge/judgepb";
+
+// Wire-compatible subset of go-judge's /pb.Executor/Exec messages.
+// Upstream: https://github.com/criyle/go-judge/tree/master/pb
+// Field numbers match the upstream schema, including gaps for unused fields.
+message Request {
+  repeated Command cmd = 2;
+}
+
+message Command {
+  repeated string args = 1;
+  repeated string env = 2;
+  repeated File files = 3;
+  uint64 cpu_time_limit = 4;
+  uint64 clock_time_limit = 5;
+  uint64 memory_limit = 6;
+  uint64 proc_limit = 7;
+  map<string, File> copy_in = 8;
+  repeated CopyOutFile copy_out_cached = 10;
+  uint64 copy_out_max = 14;
+}
+
+message CopyOutFile {
+  string name = 1;
+  bool optional = 2;
+}
+
+message FileID {
+  string file_id = 1;
+}
+
+message File {
+  oneof file {
+    MemoryFile memory = 2;
+    FileID cached = 3;
+    PipeCollector pipe = 4;
+  }
+}
+
+message MemoryFile {
+  bytes content = 1;
+}
+
+message PipeCollector {
+  string name = 1;
+  int64 max = 2;
+  bool pipe = 3;
+}
+
+message Response {
+  repeated Result results = 2;
+  string error = 3;
+}
+
+message Result {
+  enum Status {
+    STATUS_INVALID = 0;
+    STATUS_ACCEPTED = 1;
+    STATUS_MEMORY_LIMIT_EXCEEDED = 4;
+    STATUS_TIME_LIMIT_EXCEEDED = 5;
+    STATUS_OUTPUT_LIMIT_EXCEEDED = 6;
+    STATUS_FILE_ERROR = 7;
+    STATUS_NON_ZERO_EXIT = 8;
+    STATUS_SIGNALLED = 9;
+    STATUS_DANGEROUS_SYSCALL = 10;
+    STATUS_INTERNAL_ERROR = 13;
+  }
+
+  Status status = 1;
+  map<string, bytes> files = 6;
+  map<string, string> file_ids = 7;
+}

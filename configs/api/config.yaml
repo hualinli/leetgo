@@ -1,7 +1,7 @@
 server:
   http:
     addr: 0.0.0.0:8000
-    timeout: 5s
+    timeout: 25s
     # Only connections from these addresses may report the client IP through
     # X-Forwarded-For. The Vite dev/preview server (and the loopback port
     # forward in a local deployment) proxies /v1 from loopback; add the real
@@ -16,7 +16,7 @@ server:
     trusted_proxy_hops: 1
   grpc:
     addr: 0.0.0.0:9000
-    timeout: 5s
+    timeout: 25s
 auth:
   core_addr: ${CORE_ADDR:127.0.0.1:9001}
   redis_addr: ${REDIS_ADDR:127.0.0.1:6379}

@@ -13,16 +13,18 @@ import (
 	"github.com/hualinli/leetgo/internal/auth/gateway"
 	"github.com/hualinli/leetgo/internal/auth/service"
 	"github.com/hualinli/leetgo/internal/conf"
+	gateway2 "github.com/hualinli/leetgo/internal/problem/gateway"
 	"github.com/hualinli/leetgo/internal/server"
 )
 
 // Injectors from wire.go:
 
 func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), error) {
-	userServiceClient, cleanup, err := newCoreClient(auth)
+	clientConn, cleanup, err := newCoreClient(auth)
 	if err != nil {
 		return nil, nil, err
 	}
+	userServiceClient := newUserClient(clientConn)
 	users := gateway.NewUsers(userServiceClient)
 	client, cleanup2, err := newRedis(auth)
 	if err != nil {
@@ -52,10 +54,22 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 		return nil, nil, err
 	}
 	authService := service.NewAuthService(usecase, proxyPolicy)
-	grpcServer := server.NewAPIGRPCServer(confServer, authService)
-	httpServer := server.NewAPIHTTPServer(confServer, authService)
+	problemServiceClient := newProblemClient(clientConn)
+	problems := gateway2.NewProblems(problemServiceClient)
+	runner, cleanup4, err := newJudgeRunner()
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	runLimiter := gateway2.NewRunLimiter(client)
+	runs := gateway2.NewRuns(problemServiceClient, authService, runner, runLimiter)
+	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs)
+	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs)
 	app := newApp(grpcServer, httpServer)
 	return app, func() {
+		cleanup4()
 		cleanup3()
 		cleanup2()
 		cleanup()
