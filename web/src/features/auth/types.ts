@@ -49,6 +49,16 @@ export type RegisterInput = LoginInput & {
   nickname: string
 }
 
+export type ResetPasswordInput = {
+  email: string
+  code: string
+  password: string
+}
+
+/** Proto enum values for auth.v1.VerificationPurpose. */
+export const VERIFICATION_PURPOSE_REGISTER = 1
+export const VERIFICATION_PURPOSE_RESET_PASSWORD = 2
+
 export type VerificationPurpose =
-  | 'VERIFICATION_PURPOSE_REGISTER'
-  | 'VERIFICATION_PURPOSE_RESET_PASSWORD'
+  | typeof VERIFICATION_PURPOSE_REGISTER
+  | typeof VERIFICATION_PURPOSE_RESET_PASSWORD

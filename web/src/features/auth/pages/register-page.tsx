@@ -11,6 +11,7 @@ import { PasswordInput } from '../../../components/ui/password-input'
 import { AuthLayout } from '../components/auth-layout'
 import { describeAuthError } from '../errors'
 import { useRegister, useSendVerificationCode } from '../queries'
+import { VERIFICATION_PURPOSE_REGISTER } from '../types'
 import { useCountdown } from '../use-countdown'
 import { registerSchema, type RegisterValues } from '../validation'
 
@@ -44,7 +45,10 @@ export function RegisterPage() {
     if (!(await trigger('email'))) return
 
     try {
-      await sendCode.mutateAsync(getValues('email'))
+      await sendCode.mutateAsync({
+        email: getValues('email'),
+        purpose: VERIFICATION_PURPOSE_REGISTER,
+      })
       start()
       toast.success('验证码发送请求已提交', {
         description: '请查收邮箱，验证码 10 分钟内有效。',

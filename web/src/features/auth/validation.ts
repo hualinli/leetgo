@@ -46,5 +46,18 @@ export const registerSchema = z
     message: '两次输入的密码不一致',
   })
 
+export const resetPasswordSchema = z
+  .object({
+    email: emailField,
+    code: codeField,
+    password: passwordField,
+    confirmPassword: z.string().min(1, '请再次输入密码'),
+  })
+  .refine((values) => values.password === values.confirmPassword, {
+    path: ['confirmPassword'],
+    message: '两次输入的密码不一致',
+  })
+
 export type LoginValues = z.infer<typeof loginSchema>
 export type RegisterValues = z.infer<typeof registerSchema>
+export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>

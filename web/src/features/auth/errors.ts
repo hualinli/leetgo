@@ -1,6 +1,11 @@
 import { ApiError, NetworkError } from '../../lib/http'
 
-export type AuthErrorScope = 'login' | 'register' | 'sendCode' | 'session'
+export type AuthErrorScope =
+  | 'login'
+  | 'register'
+  | 'sendCode'
+  | 'resetPassword'
+  | 'session'
 
 export function describeAuthError(
   error: unknown,
@@ -29,6 +34,7 @@ export function describeAuthError(
         if (scope === 'register') {
           return '验证码无效或已过期，或该邮箱已被注册。'
         }
+        if (scope === 'resetPassword') return '验证码无效或已过期。'
         if (scope === 'sendCode') return '邮箱地址无效。'
         return '登录状态已失效，请重新登录。'
       default:

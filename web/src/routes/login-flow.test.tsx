@@ -191,6 +191,55 @@ describe('login flow', () => {
     expect(window.localStorage.length).toBe(0)
   })
 
+  it('resets a password with the reset verification purpose', async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/v1/auth/verification-code') {
+          expect(init?.method).toBe('POST')
+          expect(JSON.parse(String(init?.body))).toEqual({
+            email: 'ada@example.com',
+            purpose: 2,
+          })
+          return json({})
+        }
+        if (url === '/v1/auth/reset-password') {
+          expect(init?.method).toBe('POST')
+          expect(JSON.parse(String(init?.body))).toEqual({
+            email: 'ada@example.com',
+            code: '123456',
+            newPassword: 'new-password',
+          })
+          return json({})
+        }
+        throw new Error(`unexpected request: ${url}`)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp('/forgot-password')
+    const user = userEvent.setup()
+
+    await screen.findByRole('heading', { name: '重置密码' })
+    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+    // The countdown starts only after the send succeeds; using it instead of
+    // the toast keeps this test independent of toasts left by earlier cases.
+    expect(
+      await screen.findByRole('button', { name: /后重发/ }),
+    ).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('验证码'), '123456')
+    await user.type(screen.getByLabelText('新密码'), 'new-password')
+    await user.type(screen.getByLabelText('确认新密码'), 'new-password')
+    await user.click(screen.getByRole('button', { name: '重置密码' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '登录 LeetGo' }),
+    ).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('redirects anonymous visitors to login and returns to the target after sign-in', async () => {
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {

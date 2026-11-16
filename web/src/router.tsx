@@ -146,10 +146,28 @@ const registerRoute = createRoute({
   ),
 })
 
+const forgotPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/forgot-password',
+  beforeLoad: async ({ context }) => {
+    const session = await context.queryClient.ensureQueryData(
+      sessionQueryOptions,
+    )
+    if (session) {
+      throw redirect({ to: '/', replace: true })
+    }
+  },
+  component: lazyRouteComponent(
+    () => import('./features/auth/pages/reset-password-page'),
+    'ResetPasswordPage',
+  ),
+})
+
 const routeTree = rootRoute.addChildren([
   authedRoute.addChildren([accountRoute]),
   loginRoute,
   registerRoute,
+  forgotPasswordRoute,
   problemListRoute,
   problemRoute,
 ])

@@ -15,10 +15,12 @@ import {
   loginWithPassword,
   logoutSession,
   refreshSession,
+  resetPassword,
   restoreSession,
   sendVerificationCode,
   sessionQueryKey,
 } from './session'
+import { VERIFICATION_PURPOSE_RESET_PASSWORD } from './types'
 
 const EXPIRES_AT = '2030-01-01T00:00:00.000Z'
 const PAST = '2020-01-01T00:00:00.000Z'
@@ -492,6 +494,40 @@ describe('auth endpoints', () => {
     expect(JSON.parse(String(init?.body))).toEqual({
       email: 'ada@example.com',
       purpose: 1,
+    })
+  })
+
+  it('sends the reset verification purpose', async () => {
+    const fetchMock = mockFetch()
+    fetchMock.mockResolvedValueOnce(json({}))
+
+    await sendVerificationCode('ada@example.com', VERIFICATION_PURPOSE_RESET_PASSWORD)
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('/v1/auth/verification-code')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      email: 'ada@example.com',
+      purpose: 2,
+    })
+  })
+
+  it('posts the reset password request', async () => {
+    const fetchMock = mockFetch()
+    fetchMock.mockResolvedValueOnce(json({}))
+
+    await resetPassword({
+      email: 'ada@example.com',
+      code: '123456',
+      password: 'new-password',
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('/v1/auth/reset-password')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      email: 'ada@example.com',
+      code: '123456',
+      newPassword: 'new-password',
     })
   })
 

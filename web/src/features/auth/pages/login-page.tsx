@@ -87,6 +87,14 @@ export function LoginPage() {
           label="密码"
           htmlFor="login-password"
           error={errors.password?.message}
+          action={
+            <Link
+              to="/forgot-password"
+              className="text-xs font-medium text-muted transition-colors hover:text-accent"
+            >
+              忘记密码？
+            </Link>
+          }
         >
           <div className="relative">
             <LockKeyhole

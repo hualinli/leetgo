@@ -3,11 +3,14 @@ import { queryClient } from '../../lib/query-client'
 import type {
   LoginInput,
   RegisterInput,
+  ResetPasswordInput,
   TokenPair,
   TokenPairResponse,
   UserProfile,
   UserProfileResponse,
+  VerificationPurpose,
 } from './types'
+import { VERIFICATION_PURPOSE_REGISTER } from './types'
 import { toTokenPair, toUserProfile } from './wire'
 
 export const SESSION_STORAGE_KEY = 'leetgo.auth.session.v1'
@@ -484,15 +487,26 @@ export async function registerAccount(input: RegisterInput) {
   )
 }
 
-export async function sendVerificationCode(email: string): Promise<void> {
-  await apiRequest<void>(
-    '/v1/auth/verification-code',
-    {
-      method: 'POST',
-      // auth.v1.VerificationPurpose_VERIFICATION_PURPOSE_REGISTER
-      body: { email, purpose: 1 },
+export async function sendVerificationCode(
+  email: string,
+  purpose: VerificationPurpose = VERIFICATION_PURPOSE_REGISTER,
+): Promise<void> {
+  await apiRequest<void>('/v1/auth/verification-code', {
+    method: 'POST',
+    // Numbers are the proto enum values: register = 1, reset = 2.
+    body: { email, purpose },
+  })
+}
+
+export async function resetPassword(input: ResetPasswordInput): Promise<void> {
+  await apiRequest<void>('/v1/auth/reset-password', {
+    method: 'POST',
+    body: {
+      email: input.email,
+      code: input.code,
+      newPassword: input.password,
     },
-  )
+  })
 }
 
 /** Best effort: drop the session this tab ended, even if the API is unreachable. */

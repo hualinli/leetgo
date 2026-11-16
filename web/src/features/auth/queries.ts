@@ -9,9 +9,11 @@ import {
   loginWithPassword,
   logoutSession,
   registerAccount,
+  resetPassword,
   restoreSession,
   sendVerificationCode,
 } from './session'
+import type { VerificationPurpose } from './types'
 
 export const authKeys = {
   all: ['auth'] as const,
@@ -52,7 +54,14 @@ export function useRegister() {
 }
 
 export function useSendVerificationCode() {
-  return useMutation({ mutationFn: sendVerificationCode })
+  return useMutation({
+    mutationFn: (input: { email: string; purpose?: VerificationPurpose }) =>
+      sendVerificationCode(input.email, input.purpose),
+  })
+}
+
+export function useResetPassword() {
+  return useMutation({ mutationFn: resetPassword })
 }
 
 export function useLogout() {
