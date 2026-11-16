@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package problem.v1;
+
+option go_package = "github.com/hualinli/leetgo/api/problem/v1;v1";
+
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  PROBLEM_NOT_FOUND = 1;
+  PROBLEM_INVALID_SLUG = 2;
+}

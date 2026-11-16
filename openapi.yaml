@@ -3,7 +3,7 @@
 
 openapi: 3.0.3
 info:
-    title: AuthService API
+    title: LeetGo API
     version: 0.0.1
 paths:
     /v1/auth/change-password:
@@ -123,6 +123,48 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/auth.v1.SendVerificationCodeResponse'
+    /v1/problems/{slug}:
+        get:
+            tags:
+                - ProblemService
+            description: |-
+                buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 Resource-oriented name, matching the auth/user domains in this repo.
+            operationId: ProblemService_GetProblem
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.Problem'
+    /v1/runs:
+        post:
+            tags:
+                - RunService
+            description: |-
+                buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 Resource-oriented name, matching the auth/user domains in this repo.
+            operationId: RunService_RunSample
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/problem.v1.RunSampleRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.RunSampleResult'
     /v1/users/me:
         get:
             tags:
@@ -253,5 +295,92 @@ components:
                 updatedAt:
                     type: string
                     format: date-time
+        problem.v1.Problem:
+            type: object
+            properties:
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                statementMd:
+                    type: string
+                timeLimitMs:
+                    type: integer
+                    format: int32
+                memoryLimitKb:
+                    type: integer
+                    format: int32
+                samples:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                mode:
+                    type: string
+                templates:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: Starter code templates keyed by language (e.g. "python").
+        problem.v1.RunCaseResult:
+            type: object
+            properties:
+                sampleNumber:
+                    type: integer
+                    format: int32
+                verdict:
+                    type: string
+                stdout:
+                    type: string
+                stderr:
+                    type: string
+                expectedOutput:
+                    type: string
+        problem.v1.RunSampleRequest:
+            type: object
+            properties:
+                slug:
+                    type: string
+                    description: Omit slug and sample_number to execute with empty stdin.
+                source:
+                    type: string
+                sampleNumber:
+                    type: integer
+                    description: One-based index into the published sample list.
+                    format: int32
+                language:
+                    type: string
+                    description: |-
+                        Empty defaults to Python. Go with a slug and sample_number=0 runs all samples;
+                         Go without a slug runs once with empty stdin.
+        problem.v1.RunSampleResult:
+            type: object
+            properties:
+                verdict:
+                    type: string
+                stdout:
+                    type: string
+                stderr:
+                    type: string
+                expectedOutput:
+                    type: string
+                cases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.RunCaseResult'
+                compileMs:
+                    type: integer
+                    format: int32
+        problem.v1.Sample:
+            type: object
+            properties:
+                input:
+                    type: string
+                expectedOutput:
+                    type: string
 tags:
     - name: AuthService
+    - name: ProblemService
+    - name: RunService

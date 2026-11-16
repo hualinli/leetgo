@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package problem.v1;
+
+import "google/api/annotations.proto";
+
+option go_package = "github.com/hualinli/leetgo/api/problem/v1;v1";
+
+service ProblemService {
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // Resource-oriented name, matching the auth/user domains in this repo.
+  rpc GetProblem(GetProblemRequest) returns (Problem) {
+    option (google.api.http) = {get: "/v1/problems/{slug}"};
+  }
+}
+
+service RunService {
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // Resource-oriented name, matching the auth/user domains in this repo.
+  rpc RunSample(RunSampleRequest) returns (RunSampleResult) {
+    option (google.api.http) = {post: "/v1/runs" body: "*"};
+  }
+}
+
+message RunSampleRequest {
+  // Omit slug and sample_number to execute with empty stdin.
+  string slug = 1;
+  string source = 2;
+  // One-based index into the published sample list.
+  int32 sample_number = 3;
+  // Empty defaults to Python. Go with a slug and sample_number=0 runs all samples;
+  // Go without a slug runs once with empty stdin.
+  string language = 4;
+}
+
+message RunSampleResult {
+  string verdict = 1;
+  string stdout = 2;
+  string stderr = 3;
+  string expected_output = 4;
+  repeated RunCaseResult cases = 5;
+  int32 compile_ms = 6;
+}
+
+message RunCaseResult {
+  int32 sample_number = 1;
+  string verdict = 2;
+  string stdout = 3;
+  string stderr = 4;
+  string expected_output = 5;
+}
+
+message GetProblemRequest {
+  string slug = 1;
+}
+
+message Problem {
+  string slug = 1;
+  string title = 2;
+  Difficulty difficulty = 3;
+  string statement_md = 4;
+  int32 time_limit_ms = 5;
+  int32 memory_limit_kb = 6;
+  repeated Sample samples = 7;
+  string mode = 8;
+  // Starter code templates keyed by language (e.g. "python").
+  map<string, string> templates = 9;
+}
+
+enum Difficulty {
+  DIFFICULTY_UNSPECIFIED = 0;
+  DIFFICULTY_EASY = 1;
+  DIFFICULTY_MEDIUM = 2;
+  DIFFICULTY_HARD = 3;
+}
+
+message Sample {
+  string input = 1;
+  string expected_output = 2;
+}

@@ -1,0 +1,59 @@
+package data
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/hualinli/leetgo/internal/biz"
+	"github.com/hualinli/leetgo/internal/data/sqlc"
+	"github.com/jackc/pgx/v5"
+)
+
+type problemRepo struct {
+	data *Data
+}
+
+func NewProblemRepo(data *Data) biz.ProblemRepo {
+	return &problemRepo{data: data}
+}
+
+type problemSample struct {
+	Input          string `json:"input"`
+	ExpectedOutput string `json:"expected_output"`
+}
+
+func (r *problemRepo) GetPublished(ctx context.Context, slug string) (*biz.Problem, error) {
+	row, err := r.data.queries.GetPublishedProblem(ctx, slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return problemToBiz(row)
+}
+
+func problemToBiz(row sqlc.GetPublishedProblemRow) (*biz.Problem, error) {
+	var samples []problemSample
+	if err := json.Unmarshal(row.Samples, &samples); err != nil {
+		return nil, fmt.Errorf("decode problem samples: %w", err)
+	}
+	var templates map[string]string
+	if err := json.Unmarshal(row.Templates, &templates); err != nil {
+		return nil, fmt.Errorf("decode problem templates: %w", err)
+	}
+
+	problem := &biz.Problem{
+		Slug: row.Slug, Title: row.Title, Difficulty: row.Difficulty,
+		StatementMD: row.StatementMd, Mode: row.Mode, TimeLimitMS: row.TimeLimitMs, MemoryLimitKB: row.MemoryLimitKb,
+		Samples: make([]biz.ProblemSample, 0, len(samples)), Templates: templates,
+	}
+	for _, sample := range samples {
+		problem.Samples = append(problem.Samples, biz.ProblemSample{
+			Input: sample.Input, ExpectedOutput: sample.ExpectedOutput,
+		})
+	}
+	return problem, nil
+}

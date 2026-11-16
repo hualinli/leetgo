@@ -3,13 +3,14 @@ package server
 import (
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
+	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	v1 "github.com/hualinli/leetgo/api/user/v1"
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/service"
 )
 
 // NewCoreServer is an internal-only endpoint. Its network must be protected.
-func NewCoreServer(c *conf.Server, users *service.UserService) *grpc.Server {
+func NewCoreServer(c *conf.Server, users *service.UserService, problems *service.ProblemService) *grpc.Server {
 	opts := []grpc.ServerOption{grpc.Middleware(recovery.Recovery())}
 	if c.GetGrpc().GetNetwork() != "" {
 		opts = append(opts, grpc.Network(c.GetGrpc().GetNetwork()))
@@ -22,5 +23,6 @@ func NewCoreServer(c *conf.Server, users *service.UserService) *grpc.Server {
 	}
 	srv := grpc.NewServer(opts...)
 	v1.RegisterUserServiceServer(srv, users)
+	problemv1.RegisterProblemServiceServer(srv, problems)
 	return srv
 }

@@ -8,7 +8,43 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type Problem struct {
+	ID               string      `db:"id" json:"id"`
+	Slug             string      `db:"slug" json:"slug"`
+	Title            string      `db:"title" json:"title"`
+	Difficulty       int16       `db:"difficulty" json:"difficulty"`
+	Tags             []byte      `db:"tags" json:"tags"`
+	CurrentVersionID pgtype.Text `db:"current_version_id" json:"current_version_id"`
+	Status           string      `db:"status" json:"status"`
+	CreatedAt        time.Time   `db:"created_at" json:"created_at"`
+}
+
+type ProblemVersion struct {
+	ID            string    `db:"id" json:"id"`
+	ProblemID     string    `db:"problem_id" json:"problem_id"`
+	Ver           int32     `db:"ver" json:"ver"`
+	StatementMd   string    `db:"statement_md" json:"statement_md"`
+	ContractJson  []byte    `db:"contract_json" json:"contract_json"`
+	TimeLimitMs   int32     `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb int32     `db:"memory_limit_kb" json:"memory_limit_kb"`
+	CreatedAt     time.Time `db:"created_at" json:"created_at"`
+	Templates     []byte    `db:"templates" json:"templates"`
+}
+
+type TestCase struct {
+	ID               string      `db:"id" json:"id"`
+	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
+	Kind             string      `db:"kind" json:"kind"`
+	Ordinal          int32       `db:"ordinal" json:"ordinal"`
+	SampleInput      pgtype.Text `db:"sample_input" json:"sample_input"`
+	SampleExpected   pgtype.Text `db:"sample_expected" json:"sample_expected"`
+	InputRef         pgtype.Text `db:"input_ref" json:"input_ref"`
+	ExpectedRef      pgtype.Text `db:"expected_ref" json:"expected_ref"`
+	CreatedAt        time.Time   `db:"created_at" json:"created_at"`
+}
 
 type User struct {
 	ID                uuid.UUID `db:"id" json:"id"`
