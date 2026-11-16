@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"regexp"
+	"strings"
 
 	v1 "github.com/hualinli/leetgo/api/problem/v1"
 	"github.com/hualinli/leetgo/internal/biz"
@@ -38,4 +39,22 @@ func (s *ProblemService) GetProblem(ctx context.Context, req *v1.GetProblemReque
 		StatementMd: problem.StatementMD, Mode: problem.Mode, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 		Samples: samples, Templates: problem.Templates,
 	}, nil
+}
+
+func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
+	after := req.GetAfter()
+	if after != "" && (len(after) > 64 || !problemSlugPattern.MatchString(after)) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	problems, next, err := s.usecase.ListPublished(ctx, after, strings.TrimSpace(req.GetTag()))
+	if err != nil {
+		return nil, err
+	}
+	response := &v1.ListProblemsResponse{NextAfter: next}
+	for _, problem := range problems {
+		response.Problems = append(response.Problems, &v1.ProblemSummary{
+			Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty), Tags: problem.Tags,
+		})
+	}
+	return response, nil
 }

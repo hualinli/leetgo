@@ -123,6 +123,29 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/auth.v1.SendVerificationCodeResponse'
+    /v1/problems:
+        get:
+            tags:
+                - ProblemService
+            operationId: ProblemService_ListProblems
+            parameters:
+                - name: after
+                  in: query
+                  description: Slug returned by the previous page. Omit for the first page.
+                  schema:
+                    type: string
+                - name: tag
+                  in: query
+                  description: Match one tag exactly. Omit to list all published problems.
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.ListProblemsResponse'
     /v1/problems/{slug}:
         get:
             tags:
@@ -295,6 +318,15 @@ components:
                 updatedAt:
                     type: string
                     format: date-time
+        problem.v1.ListProblemsResponse:
+            type: object
+            properties:
+                problems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.ProblemSummary'
+                nextAfter:
+                    type: string
         problem.v1.Problem:
             type: object
             properties:
@@ -324,6 +356,20 @@ components:
                     additionalProperties:
                         type: string
                     description: Starter code templates keyed by language (e.g. "python").
+        problem.v1.ProblemSummary:
+            type: object
+            properties:
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
         problem.v1.RunCaseResult:
             type: object
             properties:

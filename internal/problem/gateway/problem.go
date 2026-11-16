@@ -19,3 +19,7 @@ func NewProblems(client v1.ProblemServiceClient) *Problems {
 func (g *Problems) GetProblem(ctx context.Context, req *v1.GetProblemRequest) (*v1.Problem, error) {
 	return g.client.GetProblem(ctx, req)
 }
+
+func (g *Problems) ListProblems(ctx context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
+	return g.client.ListProblems(ctx, req)
+}

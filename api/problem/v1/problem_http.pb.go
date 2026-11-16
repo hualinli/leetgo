@@ -18,16 +18,38 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationProblemServiceGetProblem = "/problem.v1.ProblemService/GetProblem"
+const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProblems"
 
 type ProblemServiceHTTPServer interface {
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// Resource-oriented name, matching the auth/user domains in this repo.
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
+	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
 }
 
 func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServer) {
 	r := s.Route("/")
+	r.Handle("GET", "/v1/problems", _ProblemService_ListProblems0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/problems/{slug}", _ProblemService_GetProblem0_HTTP_Handler(srv))
+}
+
+func _ProblemService_ListProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProblemsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceListProblems)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProblems(ctx, req.(*ListProblemsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProblemsResponse)
+		return ctx.Result(200, reply)
+	}
 }
 
 func _ProblemService_GetProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
@@ -56,6 +78,7 @@ type ProblemServiceHTTPClient interface {
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// Resource-oriented name, matching the auth/user domains in this repo.
 	GetProblem(ctx context.Context, req *GetProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
+	ListProblems(ctx context.Context, req *ListProblemsRequest, opts ...http.CallOption) (rsp *ListProblemsResponse, err error)
 }
 
 type ProblemServiceHTTPClientImpl struct {
@@ -75,6 +98,22 @@ func (c *ProblemServiceHTTPClientImpl) GetProblem(ctx context.Context, in *GetPr
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationProblemServiceGetProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *ProblemServiceHTTPClientImpl) ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...http.CallOption) (*ListProblemsResponse, error) {
+	var out ListProblemsResponse
+	pattern := "/v1/problems"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceListProblems),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

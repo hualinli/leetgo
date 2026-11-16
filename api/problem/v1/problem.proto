@@ -7,6 +7,10 @@ import "google/api/annotations.proto";
 option go_package = "github.com/hualinli/leetgo/api/problem/v1;v1";
 
 service ProblemService {
+  rpc ListProblems(ListProblemsRequest) returns (ListProblemsResponse) {
+    option (google.api.http) = {get: "/v1/problems"};
+  }
+
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // Resource-oriented name, matching the auth/user domains in this repo.
   rpc GetProblem(GetProblemRequest) returns (Problem) {
@@ -48,6 +52,25 @@ message RunCaseResult {
   string stdout = 3;
   string stderr = 4;
   string expected_output = 5;
+}
+
+message ListProblemsRequest {
+  // Slug returned by the previous page. Omit for the first page.
+  string after = 1;
+  // Match one tag exactly. Omit to list all published problems.
+  string tag = 2;
+}
+
+message ListProblemsResponse {
+  repeated ProblemSummary problems = 1;
+  string next_after = 2;
+}
+
+message ProblemSummary {
+  string slug = 1;
+  string title = 2;
+  Difficulty difficulty = 3;
+  repeated string tags = 4;
 }
 
 message GetProblemRequest {

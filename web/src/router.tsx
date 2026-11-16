@@ -9,6 +9,7 @@ import {
   Outlet,
 } from '@tanstack/react-router'
 import { sessionQueryOptions } from './features/auth/queries'
+import { ProblemListPage, type ProblemList } from './features/problem/problem-list-page'
 import { ProblemPage, type Problem } from './features/problem/problem-page'
 import { ApiError, apiRequest } from './lib/http'
 import { queryClient } from './lib/query-client'
@@ -55,6 +56,29 @@ const accountRoute = createRoute({
     () => import('./features/account/account-page'),
     'AccountPage',
   ),
+})
+
+const problemListRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/problems',
+  validateSearch: (search: Record<string, unknown>): { after?: string; tag?: string } => ({
+    after: typeof search.after === 'string' ? search.after : undefined,
+    tag: typeof search.tag === 'string' ? search.tag.trim() || undefined : undefined,
+  }),
+  loaderDeps: ({ search }) => search,
+  loader: ({ deps: { after, tag }, abortController }) => {
+    const query = new URLSearchParams()
+    if (after) query.set('after', after)
+    if (tag) query.set('tag', tag)
+    return apiRequest<ProblemList>(
+      query.size ? `/v1/problems?${query}` : '/v1/problems',
+      { signal: abortController.signal },
+    )
+  },
+  component: function ProblemListRoute() {
+    const { after, tag } = problemListRoute.useSearch()
+    return <ProblemListPage page={problemListRoute.useLoaderData()} after={after} tag={tag} />
+  },
 })
 
 const problemRoute = createRoute({
@@ -124,6 +148,7 @@ const routeTree = rootRoute.addChildren([
   authedRoute.addChildren([accountRoute]),
   loginRoute,
   registerRoute,
+  problemListRoute,
   problemRoute,
 ])
 

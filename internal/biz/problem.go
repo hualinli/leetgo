@@ -29,7 +29,15 @@ type ProblemSample struct {
 	ExpectedOutput string
 }
 
+type ProblemSummary struct {
+	Slug       string
+	Title      string
+	Difficulty int16
+	Tags       []string
+}
+
 type ProblemRepo interface {
+	ListPublished(context.Context, string, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
 }
 
@@ -43,4 +51,19 @@ func NewProblemUsecase(repo ProblemRepo) *ProblemUsecase {
 
 func (uc *ProblemUsecase) GetPublished(ctx context.Context, slug string) (*Problem, error) {
 	return uc.repo.GetPublished(ctx, slug)
+}
+
+const problemPageSize = 30
+
+func (uc *ProblemUsecase) ListPublished(ctx context.Context, after, tag string) ([]ProblemSummary, string, error) {
+	problems, err := uc.repo.ListPublished(ctx, after, tag, problemPageSize+1)
+	if err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if len(problems) > problemPageSize {
+		problems = problems[:problemPageSize]
+		next = problems[len(problems)-1].Slug
+	}
+	return problems, next, nil
 }

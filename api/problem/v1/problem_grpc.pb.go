@@ -19,13 +19,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ProblemService_GetProblem_FullMethodName = "/problem.v1.ProblemService/GetProblem"
+	ProblemService_ListProblems_FullMethodName = "/problem.v1.ProblemService/ListProblems"
+	ProblemService_GetProblem_FullMethodName   = "/problem.v1.ProblemService/GetProblem"
 )
 
 // ProblemServiceClient is the client API for ProblemService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ProblemServiceClient interface {
+	ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...grpc.CallOption) (*ListProblemsResponse, error)
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// Resource-oriented name, matching the auth/user domains in this repo.
 	GetProblem(ctx context.Context, in *GetProblemRequest, opts ...grpc.CallOption) (*Problem, error)
@@ -37,6 +39,16 @@ type problemServiceClient struct {
 
 func NewProblemServiceClient(cc grpc.ClientConnInterface) ProblemServiceClient {
 	return &problemServiceClient{cc}
+}
+
+func (c *problemServiceClient) ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...grpc.CallOption) (*ListProblemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListProblemsResponse)
+	err := c.cc.Invoke(ctx, ProblemService_ListProblems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *problemServiceClient) GetProblem(ctx context.Context, in *GetProblemRequest, opts ...grpc.CallOption) (*Problem, error) {
@@ -53,6 +65,7 @@ func (c *problemServiceClient) GetProblem(ctx context.Context, in *GetProblemReq
 // All implementations must embed UnimplementedProblemServiceServer
 // for forward compatibility.
 type ProblemServiceServer interface {
+	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// Resource-oriented name, matching the auth/user domains in this repo.
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
@@ -66,6 +79,9 @@ type ProblemServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedProblemServiceServer struct{}
 
+func (UnimplementedProblemServiceServer) ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListProblems not implemented")
+}
 func (UnimplementedProblemServiceServer) GetProblem(context.Context, *GetProblemRequest) (*Problem, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetProblem not implemented")
 }
@@ -88,6 +104,24 @@ func RegisterProblemServiceServer(s grpc.ServiceRegistrar, srv ProblemServiceSer
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ProblemService_ServiceDesc, srv)
+}
+
+func _ProblemService_ListProblems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListProblemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).ListProblems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_ListProblems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).ListProblems(ctx, req.(*ListProblemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ProblemService_GetProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -115,6 +149,10 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "problem.v1.ProblemService",
 	HandlerType: (*ProblemServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ListProblems",
+			Handler:    _ProblemService_ListProblems_Handler,
+		},
 		{
 			MethodName: "GetProblem",
 			Handler:    _ProblemService_GetProblem_Handler,

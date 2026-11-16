@@ -113,6 +113,29 @@ describe('login flow', () => {
     expect(window.localStorage.length).toBe(1)
   })
 
+  it('lists public problems and links to their details and the next page', async () => {
+    const fetchMock = vi.fn(async () => json({
+      problems: [{
+        slug: 'range-sum-queries',
+        title: '区间和查询',
+        difficulty: 'DIFFICULTY_EASY',
+        tags: ['数组', '前缀和'],
+      }],
+      nextAfter: 'range-sum-queries',
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/problems')
+
+    expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /区间和查询/ })).toHaveAttribute('href', '/problems/range-sum-queries')
+    expect(screen.getByRole('link', { name: '前缀和' })).toHaveAttribute('href', '/problems?tag=%E5%89%8D%E7%BC%80%E5%92%8C')
+    expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute('href', '/problems?after=range-sum-queries')
+    await userEvent.setup().click(screen.getByRole('link', { name: '前缀和' }))
+    expect(await screen.findByText('标签：前缀和')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/v1/problems?tag=%E5%89%8D%E7%BC%80%E5%92%8C', expect.anything())
+    expect(screen.getByRole('link', { name: '下一页' }).getAttribute('href')).toContain('tag=%E5%89%8D%E7%BC%80%E5%92%8C')
+  })
+
   it('shows the public problem and prompts anonymous visitors to sign in before running', async () => {
     const fetchMock = vi.fn(async () => json({
       slug: 'first-occurrence',

@@ -106,11 +106,11 @@ export function AccountPage() {
             账号已就绪。
           </p>
           <Link
-            to="/problems/$slug"
-            params={{ slug: 'first-occurrence' }}
+            to="/problems"
+            search={{}}
             className="mt-4 inline-block text-sm font-medium text-accent hover:underline"
           >
-            查看题目 · 有序数组中目标值的第一个下标
+            浏览题库
           </Link>
         </section>
 

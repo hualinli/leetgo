@@ -51,3 +51,50 @@ func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPubl
 	)
 	return i, err
 }
+
+const listPublishedProblems = `-- name: ListPublishedProblems :many
+SELECT slug, title, difficulty, tags
+FROM problem
+WHERE status = 'published' AND slug > $1::varchar
+  AND ($2::text = '' OR tags ? $2::text)
+ORDER BY slug
+LIMIT $3::integer
+`
+
+type ListPublishedProblemsParams struct {
+	AfterSlug string `db:"after_slug" json:"after_slug"`
+	Tag       string `db:"tag" json:"tag"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListPublishedProblemsRow struct {
+	Slug       string `db:"slug" json:"slug"`
+	Title      string `db:"title" json:"title"`
+	Difficulty int16  `db:"difficulty" json:"difficulty"`
+	Tags       []byte `db:"tags" json:"tags"`
+}
+
+func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedProblemsParams) ([]ListPublishedProblemsRow, error) {
+	rows, err := q.db.Query(ctx, listPublishedProblems, arg.AfterSlug, arg.Tag, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPublishedProblemsRow
+	for rows.Next() {
+		var i ListPublishedProblemsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Title,
+			&i.Difficulty,
+			&i.Tags,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

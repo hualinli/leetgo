@@ -10,3 +10,11 @@ SELECT p.slug, p.title, p.difficulty, v.statement_md, v.time_limit_ms, v.memory_
 FROM problem p
 JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
 WHERE p.slug = $1 AND p.status = 'published';
+
+-- name: ListPublishedProblems :many
+SELECT slug, title, difficulty, tags
+FROM problem
+WHERE status = 'published' AND slug > sqlc.arg(after_slug)::varchar
+  AND (sqlc.arg(tag)::text = '' OR tags ? sqlc.arg(tag)::text)
+ORDER BY slug
+LIMIT sqlc.arg(page_limit)::integer;

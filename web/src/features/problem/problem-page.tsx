@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router'
 import { useSession } from '../auth/queries'
+import { difficultyLabels } from './difficulty'
 import { SampleRunner } from './sample-runner'
 
 export type Problem = {
   slug: string
   title: string
-  difficulty: 'DIFFICULTY_EASY' | 'DIFFICULTY_MEDIUM' | 'DIFFICULTY_HARD' | 'DIFFICULTY_UNSPECIFIED'
+  difficulty: keyof typeof difficultyLabels
   statementMd: string
   mode?: string
   timeLimitMs: number
@@ -14,21 +15,14 @@ export type Problem = {
   templates?: Record<string, string>
 }
 
-const difficultyLabels: Record<Problem['difficulty'], string> = {
-  DIFFICULTY_UNSPECIFIED: '未定级',
-  DIFFICULTY_EASY: '简单',
-  DIFFICULTY_MEDIUM: '中等',
-  DIFFICULTY_HARD: '困难',
-}
-
 export function ProblemPage({ problem }: { problem: Problem }) {
   const session = useSession()
   const sampleCount = problem.mode === 'stdin_stdout' ? (problem.samples?.length ?? 0) : 0
 
   return (
     <main className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
-      <Link to="/" className="text-sm text-muted hover:text-ink">
-        ← 返回首页
+      <Link to="/problems" search={{}} className="text-sm text-muted hover:text-ink">
+        ← 返回题库
       </Link>
       <header className="mt-8 border-b border-line pb-6">
         <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">

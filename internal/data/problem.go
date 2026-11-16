@@ -57,3 +57,23 @@ func problemToBiz(row sqlc.GetPublishedProblemRow) (*biz.Problem, error) {
 	}
 	return problem, nil
 }
+
+func (r *problemRepo) ListPublished(ctx context.Context, after, tag string, limit int32) ([]biz.ProblemSummary, error) {
+	rows, err := r.data.queries.ListPublishedProblems(ctx, sqlc.ListPublishedProblemsParams{
+		AfterSlug: after, Tag: tag, PageLimit: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	problems := make([]biz.ProblemSummary, 0, len(rows))
+	for _, row := range rows {
+		var tags []string
+		if err := json.Unmarshal(row.Tags, &tags); err != nil {
+			return nil, fmt.Errorf("decode tags for problem %s: %w", row.Slug, err)
+		}
+		problems = append(problems, biz.ProblemSummary{
+			Slug: row.Slug, Title: row.Title, Difficulty: row.Difficulty, Tags: tags,
+		})
+	}
+	return problems, nil
+}

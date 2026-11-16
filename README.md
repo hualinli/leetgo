@@ -98,6 +98,21 @@ pnpm dev
 
 在 Go API 监听 `http://127.0.0.1:8000` 期间打开 <http://localhost:5173>；Vite 会把 `/v1` 代理到该地址。获取验证码后，请等待模拟邮件出现在 mail-worker 终端，再输入其中的随机验证码。技术栈、脚本与鉴权设计说明见 [`web/README.md`](web/README.md)。
 
+## 题库
+
+网页 `/problems` 和公开接口 `GET /v1/problems` 仅列出已发布的题目。接口按 slug
+分页，下一页传上一个响应的 `nextAfter` 作为 `after` 参数。点击题库标签可筛选，
+接口用 `tag` 指定单个标签，翻页时保留该参数。
+
+应用数据库迁移后，可选导入三道入门 ACM 题及公开样例：
+
+```bash
+psql "${DATABASE_SOURCE:-postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}" \
+  -v ON_ERROR_STOP=1 -f db/seed/problems.sql
+```
+
+种子数据可以重复导入，也可以连同已有题目一起使用。
+
 ## 代码试跑
 
 本地 Docker 启动带 Python 3 和 Go 工具链的 go-judge。gRPC 端口默认绑定本机 `127.0.0.1:5051`。
