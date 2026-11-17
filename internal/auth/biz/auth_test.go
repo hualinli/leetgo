@@ -15,15 +15,19 @@ import (
 )
 
 type testUsers struct {
-	user *User
-	err  error
+	user             *User
+	err              error
+	setPasswordCalls int
 }
 
 func (u *testUsers) Create(context.Context, User) (*User, error)               { return u.user, u.err }
 func (u *testUsers) ByEmail(context.Context, string) (*User, error)            { return u.user, u.err }
 func (u *testUsers) ByID(context.Context, string) (*User, error)               { return u.user, u.err }
 func (u *testUsers) Update(context.Context, string, UserUpdate) (*User, error) { return u.user, u.err }
-func (u *testUsers) SetPassword(context.Context, string, string) error         { return u.err }
+func (u *testUsers) SetPassword(context.Context, string, string) error {
+	u.setPasswordCalls++
+	return u.err
+}
 
 // testSessions models the Redis store: two atomically reserved login budgets and
 // a rotating session secret with replay revocation.
@@ -33,9 +37,10 @@ type testSessions struct {
 	code     bool
 	allow    bool
 
-	uid     string
-	version int64
-	current map[string]string
+	uid       string
+	version   int64
+	current   map[string]string
+	revokeAll []string
 	// used maps "<sid>:<consumed secret>" to the secret it was rotated to.
 	used    map[string]string
 	revoked map[string]bool
@@ -97,7 +102,10 @@ func (s *testSessions) RevokeSession(_ context.Context, sid, secret string) erro
 	s.revoked[sid] = true
 	return nil
 }
-func (s *testSessions) RevokeAll(context.Context, string) error                      { return nil }
+func (s *testSessions) RevokeAll(_ context.Context, id string) error {
+	s.revokeAll = append(s.revokeAll, id)
+	return nil
+}
 func (s *testSessions) PutCode(context.Context, string, string, time.Duration) error { return nil }
 func (s *testSessions) ConsumeCode(context.Context, string, string) (bool, error)    { return s.code, nil }
 func (s *testSessions) Allow(context.Context, string, int, time.Duration) (bool, error) {
@@ -632,6 +640,56 @@ func TestRegisterRestoresCodeWhenCreateFails(t *testing.T) {
 	users.user = &User{ID: "u1", Email: "a@example.com"}
 	if _, err := uc.Register(ctx, "a@example.com", "password123", "654321", "Test"); err != nil {
 		t.Fatalf("retry with restored code: %v", err)
+	}
+}
+
+func TestChangePasswordRejectsWrongCurrentPassword(t *testing.T) {
+	users := &testUsers{user: &User{ID: "u1", PasswordHash: password(t, "current-password")}}
+	uc := New(users, newTestSessions(), nil, testTokens{})
+
+	err := uc.ChangePassword(context.Background(), "u1", "wrong-password", "new-password")
+	if !errors.Is(err, ErrPasswordMismatch) {
+		t.Fatalf("want ErrPasswordMismatch, got %v", err)
+	}
+	if errors.Is(err, ErrUnauthorized) {
+		t.Fatal("a wrong current password must not look like an expired session")
+	}
+	if users.setPasswordCalls != 0 {
+		t.Fatalf("stored password after a wrong attempt: %d writes", users.setPasswordCalls)
+	}
+}
+
+func TestChangePasswordRejectsUnchangedPassword(t *testing.T) {
+	users := &testUsers{user: &User{ID: "u1", PasswordHash: password(t, "current-password")}}
+	uc := New(users, newTestSessions(), nil, testTokens{})
+
+	err := uc.ChangePassword(context.Background(), "u1", "current-password", "current-password")
+	if !errors.Is(err, ErrPasswordUnchanged) {
+		t.Fatalf("want ErrPasswordUnchanged, got %v", err)
+	}
+	if users.setPasswordCalls != 0 {
+		t.Fatalf("stored password for an unchanged value: %d writes", users.setPasswordCalls)
+	}
+}
+
+func TestChangePasswordWritesAndRevokesSessions(t *testing.T) {
+	users := &testUsers{user: &User{ID: "u1", PasswordHash: password(t, "current-password")}}
+	sessions := newTestSessions()
+	uc := New(users, sessions, nil, testTokens{})
+	var stored string
+	uc.hashPassword = func(p string) (string, error) {
+		stored = p
+		return "new-hash", nil
+	}
+
+	if err := uc.ChangePassword(context.Background(), "u1", "current-password", "new-password"); err != nil {
+		t.Fatal(err)
+	}
+	if stored != "new-password" || users.setPasswordCalls != 1 {
+		t.Fatalf("stored %q with %d writes", stored, users.setPasswordCalls)
+	}
+	if len(sessions.revokeAll) != 1 || sessions.revokeAll[0] != "u1" {
+		t.Fatalf("refresh sessions not revoked: %v", sessions.revokeAll)
 	}
 }
 

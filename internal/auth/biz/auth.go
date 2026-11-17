@@ -17,13 +17,18 @@ import (
 )
 
 var (
-	ErrInvalid        = kerrors.BadRequest(v1.ErrorReason_AUTH_INVALID_ARGUMENT.String(), "invalid request")
-	ErrUnauthorized   = kerrors.Unauthorized(v1.ErrorReason_AUTH_UNAUTHENTICATED.String(), "invalid credentials")
-	ErrLimited        = kerrors.New(429, v1.ErrorReason_AUTH_RATE_LIMITED.String(), "too many requests")
-	ErrEmailExists    = kerrors.Conflict(v1.ErrorReason_AUTH_EMAIL_EXISTS.String(), "email already registered")
-	ErrNotFound       = kerrors.NotFound(v1.ErrorReason_AUTH_USER_NOT_FOUND.String(), "user not found")
-	ErrConflict       = kerrors.Conflict(v1.ErrorReason_AUTH_EMAIL_EXISTS.String(), "user already exists")
-	ErrInvalidSession = errors.New("invalid session")
+	ErrInvalid      = kerrors.BadRequest(v1.ErrorReason_AUTH_INVALID_ARGUMENT.String(), "invalid request")
+	ErrUnauthorized = kerrors.Unauthorized(v1.ErrorReason_AUTH_UNAUTHENTICATED.String(), "invalid credentials")
+	ErrLimited      = kerrors.New(429, v1.ErrorReason_AUTH_RATE_LIMITED.String(), "too many requests")
+	ErrEmailExists  = kerrors.Conflict(v1.ErrorReason_AUTH_EMAIL_EXISTS.String(), "email already registered")
+	ErrNotFound     = kerrors.NotFound(v1.ErrorReason_AUTH_USER_NOT_FOUND.String(), "user not found")
+	ErrConflict     = kerrors.Conflict(v1.ErrorReason_AUTH_EMAIL_EXISTS.String(), "user already exists")
+	// A wrong current password is a rejected input, not an expired session:
+	// keeping it out of 401 stops clients from refreshing and replaying the
+	// request, and lets them show a field-level message.
+	ErrPasswordMismatch  = kerrors.BadRequest(v1.ErrorReason_AUTH_PASSWORD_MISMATCH.String(), "current password is incorrect")
+	ErrPasswordUnchanged = kerrors.BadRequest(v1.ErrorReason_AUTH_PASSWORD_UNCHANGED.String(), "new password must differ from current")
+	ErrInvalidSession    = errors.New("invalid session")
 )
 
 type User struct {
@@ -439,7 +444,12 @@ func (u *Usecase) ChangePassword(ctx context.Context, id, old, password string) 
 		return err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(old)) != nil {
-		return ErrUnauthorized
+		return ErrPasswordMismatch
+	}
+	// old just verified against the stored hash, so comparing the plaintext is
+	// equivalent to comparing against the hash, without a second bcrypt cost.
+	if password == old {
+		return ErrPasswordUnchanged
 	}
 	hash, err := u.hashPassword(password)
 	if err != nil {

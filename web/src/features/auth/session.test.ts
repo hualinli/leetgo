@@ -12,7 +12,10 @@ import {
   authorizedRequest,
   changePassword,
   clearSession,
+  clearSessionIfCurrent,
+  currentSessionSubject,
   getStoredSession,
+  hasStoredSession,
   loginWithPassword,
   logoutSession,
   refreshSession,
@@ -127,6 +130,43 @@ describe('session storage', () => {
     clearSession()
 
     expect(queryClient.getQueryData(sessionQueryKey)).toBeNull()
+  })
+
+  it('reports a stored session even when its token is opaque', () => {
+    store({
+      accessToken: 'opaque-token',
+      refreshToken: 'refresh-opaque',
+      accessExpiresAt: EXPIRES_AT,
+    })
+
+    expect(hasStoredSession()).toBe(true)
+    expect(currentSessionSubject()).toBeUndefined()
+
+    clearSession()
+    expect(hasStoredSession()).toBe(false)
+  })
+})
+
+describe('clearSessionIfCurrent', () => {
+  it('drops the session it started with, even after rotation', () => {
+    const started = tokenPair('1')
+    store(started)
+    store({ ...tokenPair('2'), refreshToken: 'refresh-1.rotated' })
+
+    clearSessionIfCurrent(started)
+
+    expect(getStoredSession()).toBeNull()
+  })
+
+  it('keeps a different account signed in another tab', () => {
+    const started = tokenPair('1')
+    const other = tokenPair('2', 'user-2')
+    store(started)
+    store(other)
+
+    clearSessionIfCurrent(started)
+
+    expect(getStoredSession()).toEqual(other)
   })
 })
 
@@ -553,6 +593,34 @@ describe('auth endpoints', () => {
       oldPassword: 'old-password',
       newPassword: 'new-password',
     })
+  })
+
+  it('does not retry a wrong current password as an expired session', async () => {
+    store(tokenPair('1'))
+    const fetchMock = mockFetch()
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          code: 400,
+          reason: 'AUTH_PASSWORD_MISMATCH',
+          message: 'current password is incorrect',
+        },
+        400,
+      ),
+    )
+
+    await expect(
+      changePassword({
+        oldPassword: 'wrong-password',
+        newPassword: 'new-password',
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      reason: 'AUTH_PASSWORD_MISMATCH',
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(getStoredSession()).toEqual(tokenPair('1'))
   })
 
   it('patches profile fields with a camelCase field mask', async () => {

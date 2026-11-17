@@ -30,6 +30,8 @@ const (
 	ErrorReason_AUTH_RATE_LIMITED        ErrorReason = 3
 	ErrorReason_AUTH_EMAIL_EXISTS        ErrorReason = 4
 	ErrorReason_AUTH_USER_NOT_FOUND      ErrorReason = 5
+	ErrorReason_AUTH_PASSWORD_MISMATCH   ErrorReason = 6
+	ErrorReason_AUTH_PASSWORD_UNCHANGED  ErrorReason = 7
 )
 
 // Enum value maps for ErrorReason.
@@ -41,6 +43,8 @@ var (
 		3: "AUTH_RATE_LIMITED",
 		4: "AUTH_EMAIL_EXISTS",
 		5: "AUTH_USER_NOT_FOUND",
+		6: "AUTH_PASSWORD_MISMATCH",
+		7: "AUTH_PASSWORD_UNCHANGED",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED": 0,
@@ -49,6 +53,8 @@ var (
 		"AUTH_RATE_LIMITED":        3,
 		"AUTH_EMAIL_EXISTS":        4,
 		"AUTH_USER_NOT_FOUND":      5,
+		"AUTH_PASSWORD_MISMATCH":   6,
+		"AUTH_PASSWORD_UNCHANGED":  7,
 	}
 )
 
@@ -83,14 +89,16 @@ var File_auth_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_auth_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1aauth/v1/error_reason.proto\x12\aauth.v1*\xa7\x01\n" +
+	"\x1aauth/v1/error_reason.proto\x12\aauth.v1*\xe0\x01\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15AUTH_INVALID_ARGUMENT\x10\x01\x12\x18\n" +
 	"\x14AUTH_UNAUTHENTICATED\x10\x02\x12\x15\n" +
 	"\x11AUTH_RATE_LIMITED\x10\x03\x12\x15\n" +
 	"\x11AUTH_EMAIL_EXISTS\x10\x04\x12\x17\n" +
-	"\x13AUTH_USER_NOT_FOUND\x10\x05B+Z)github.com/hualinli/leetgo/api/auth/v1;v1b\x06proto3"
+	"\x13AUTH_USER_NOT_FOUND\x10\x05\x12\x1a\n" +
+	"\x16AUTH_PASSWORD_MISMATCH\x10\x06\x12\x1b\n" +
+	"\x17AUTH_PASSWORD_UNCHANGED\x10\aB+Z)github.com/hualinli/leetgo/api/auth/v1;v1b\x06proto3"
 
 var (
 	file_auth_v1_error_reason_proto_rawDescOnce sync.Once

@@ -13,7 +13,7 @@ import type {
   VerificationPurpose,
 } from './types'
 import { VERIFICATION_PURPOSE_REGISTER } from './types'
-import { toTokenPair, toUserProfile } from './wire'
+import { toTokenPair, toUpdateMeBody, toUserProfile } from './wire'
 
 export const SESSION_STORAGE_KEY = 'leetgo.auth.session.v1'
 /** Query key for the profile restored from the stored tokens. */
@@ -76,6 +76,11 @@ function readStorage(): TokenPair | null {
 /** Current token pair, mirrored to localStorage so other tabs stay in sync. */
 export function getStoredSession(): TokenPair | null {
   return readStorage()
+}
+
+/** Whether this browser still holds any session, even an opaque token. */
+export function hasStoredSession(): boolean {
+  return getStoredSession() !== null
 }
 
 function persistSession(pair: TokenPair | null) {
@@ -373,6 +378,15 @@ function storedSubject(): string | undefined {
   return session ? accessTokenSubject(session.accessToken) : undefined
 }
 
+/**
+ * `sub` of the stored access token, if it can be read. Callers must also check
+ * {@link hasStoredSession}: undefined here means either "signed out" or "opaque
+ * token", and only the former should suppress writes.
+ */
+export function currentSessionSubject(): string | undefined {
+  return storedSubject()
+}
+
 class SessionError extends ApiError {
   constructor() {
     super(401, {
@@ -421,15 +435,19 @@ export async function authorizedRequest<T>(
   }
 }
 
-async function fetchProfile(): Promise<UserProfile> {
-  const response = await authorizedRequest<UserProfileResponse>(
-    '/v1/users/me',
-  )
+function requireProfile(response: UserProfileResponse): UserProfile {
   const profile = toUserProfile(response)
   if (!profile) {
     throw new ApiError(500, { message: '服务器返回了无效的用户信息' })
   }
   return profile
+}
+
+async function fetchProfile(): Promise<UserProfile> {
+  const response = await authorizedRequest<UserProfileResponse>(
+    '/v1/users/me',
+  )
+  return requireProfile(response)
 }
 
 /** Change the password; the server revokes every refresh session on success. */
@@ -443,36 +461,18 @@ export async function changePassword(input: ChangePasswordInput): Promise<void> 
   })
 }
 
-/**
- * Update the fields present in `update` via a PATCH with a FieldMask. The mask
- * is protojson's comma-separated lowerCamelCase form; the server sees the
- * snake_case proto names after decoding.
- */
+/** Update the fields present in `update` via a PATCH with a FieldMask. */
 export async function updateProfile(update: ProfileUpdate): Promise<UserProfile> {
-  const body: Record<string, unknown> = {}
-  const paths: string[] = []
-  if (update.nickname !== undefined) {
-    paths.push('nickname')
-    body.nickname = update.nickname
-  }
-  if (update.avatarUrl !== undefined) {
-    paths.push('avatarUrl')
-    body.avatarUrl = update.avatarUrl
-  }
-  if (paths.length === 0) {
+  const body = toUpdateMeBody(update)
+  if (!body) {
     throw new ApiError(400, { message: '没有需要更新的资料' })
   }
-  body.updateMask = paths.join(',')
 
   const response = await authorizedRequest<UserProfileResponse>('/v1/users/me', {
     method: 'PATCH',
     body,
   })
-  const profile = toUserProfile(response)
-  if (!profile) {
-    throw new ApiError(500, { message: '服务器返回了无效的用户信息' })
-  }
-  return profile
+  return requireProfile(response)
 }
 
 /**
@@ -571,4 +571,27 @@ export async function logoutSession() {
     const latest = getStoredSession()
     if (!latest || sessionId(latest) === sessionId(current)) clearSession()
   }
+}
+
+/**
+ * Drop local credentials after a password change, which revokes every refresh
+ * session of the account. A same-account session must go even if another tab
+ * installed it with a new sid mid-request, because RevokeAll may already have
+ * revoked it; a different account's session must survive. Fall back to the
+ * session id when an opaque token carries no subject.
+ */
+export function clearSessionIfCurrent(expected: TokenPair | null) {
+  if (!expected) return
+  const latest = getStoredSession()
+  if (!latest) {
+    clearSession()
+    return
+  }
+  const expectedSubject = accessTokenSubject(expected.accessToken)
+  const latestSubject = accessTokenSubject(latest.accessToken)
+  if (expectedSubject && latestSubject) {
+    if (expectedSubject === latestSubject) clearSession()
+    return
+  }
+  if (sessionId(latest) === sessionId(expected)) clearSession()
 }

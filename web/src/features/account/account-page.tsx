@@ -30,8 +30,7 @@ import {
   useSession,
   useUpdateProfile,
 } from '../auth/queries'
-import { clearSession } from '../auth/session'
-import type { UserProfile } from '../auth/types'
+import type { ProfileUpdate, UserProfile } from '../auth/types'
 import {
   changePasswordSchema,
   profileSchema,
@@ -185,6 +184,10 @@ export function AccountPage() {
   )
 }
 
+function profileFormValues(user: UserProfile): ProfileValues {
+  return { nickname: user.nickname, avatarUrl: user.avatarUrl ?? '' }
+}
+
 function ProfileSection({ user }: { user: UserProfile }) {
   const update = useUpdateProfile()
   const [editing, setEditing] = useState(false)
@@ -194,13 +197,10 @@ function ProfileSection({ user }: { user: UserProfile }) {
     register,
     handleSubmit,
     reset,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm<ProfileValues>({
     resolver: zodResolver(profileSchema),
-    defaultValues: {
-      nickname: user.nickname,
-      avatarUrl: user.avatarUrl ?? '',
-    },
+    defaultValues: profileFormValues(user),
   })
   const name = displayName(user.nickname, user.email)
 
@@ -222,17 +222,23 @@ function ProfileSection({ user }: { user: UserProfile }) {
 
   const startEditing = () => {
     setFormError(null)
-    reset({ nickname: user.nickname, avatarUrl: user.avatarUrl ?? '' })
+    reset(profileFormValues(user))
     setEditing(true)
   }
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null)
+    // Send only the fields the user touched; a full patch would overwrite a
+    // concurrent change made from another tab or device.
+    const patch: ProfileUpdate = {}
+    if (dirtyFields.nickname) patch.nickname = values.nickname
+    if (dirtyFields.avatarUrl) patch.avatarUrl = values.avatarUrl
+    if (patch.nickname === undefined && patch.avatarUrl === undefined) {
+      setEditing(false)
+      return
+    }
     try {
-      await update.mutateAsync({
-        nickname: values.nickname,
-        avatarUrl: values.avatarUrl,
-      })
+      await update.mutateAsync(patch)
       setEditing(false)
       toast.success('资料已更新')
     } catch (error) {
@@ -285,6 +291,10 @@ function ProfileSection({ user }: { user: UserProfile }) {
               id="profile-nickname"
               autoComplete="nickname"
               maxLength={100}
+              aria-invalid={errors.nickname ? true : undefined}
+              aria-describedby={
+                errors.nickname ? 'profile-nickname-error' : undefined
+              }
               {...register('nickname')}
             />
           </Field>
@@ -299,6 +309,10 @@ function ProfileSection({ user }: { user: UserProfile }) {
               id="profile-avatar"
               type="url"
               placeholder="https://example.com/avatar.png"
+              aria-invalid={errors.avatarUrl ? true : undefined}
+              aria-describedby={
+                errors.avatarUrl ? 'profile-avatar-error' : undefined
+              }
               {...register('avatarUrl')}
             />
           </Field>
@@ -386,13 +400,12 @@ function PasswordSection() {
         oldPassword: values.oldPassword,
         newPassword: values.newPassword,
       })
-      // The server revokes every refresh session; drop this tab as well rather
-      // than leaving a UI that cannot refresh its token.
-      clearSession()
+      // useChangePassword dropped this tab's session (and every cached
+      // response) once the server revoked the refresh sessions.
       toast.success('密码已更新', { description: '请使用新密码重新登录。' })
       await navigate({ to: '/login', replace: true })
     } catch (error) {
-      setFormError(describeAuthError(error, 'changePassword'))
+      setFormError(describeAuthError(error))
     }
   })
 
@@ -429,6 +442,10 @@ function PasswordSection() {
             id="change-old-password"
             autoComplete="current-password"
             placeholder="当前密码"
+            aria-invalid={errors.oldPassword ? true : undefined}
+            aria-describedby={
+              errors.oldPassword ? 'change-old-password-error' : undefined
+            }
             {...register('oldPassword')}
           />
         </Field>
@@ -442,6 +459,10 @@ function PasswordSection() {
             id="change-new-password"
             autoComplete="new-password"
             placeholder="至少 8 位"
+            aria-invalid={errors.newPassword ? true : undefined}
+            aria-describedby={
+              errors.newPassword ? 'change-new-password-error' : undefined
+            }
             {...register('newPassword')}
           />
         </Field>
@@ -455,6 +476,12 @@ function PasswordSection() {
             id="change-confirm-password"
             autoComplete="new-password"
             placeholder="再次输入新密码"
+            aria-invalid={errors.confirmPassword ? true : undefined}
+            aria-describedby={
+              errors.confirmPassword
+                ? 'change-confirm-password-error'
+                : undefined
+            }
             {...register('confirmPassword')}
           />
         </Field>

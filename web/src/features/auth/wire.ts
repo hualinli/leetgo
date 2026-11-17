@@ -1,4 +1,5 @@
 import type {
+  ProfileUpdate,
   TokenPair,
   TokenPairResponse,
   UserProfile,
@@ -47,4 +48,26 @@ export function toUserProfile(response: UserProfileResponse): UserProfile | null
     createdAt: timestampToIso(response.createdAt),
     updatedAt: timestampToIso(response.updatedAt),
   }
+}
+
+/**
+ * protojson body for UpdateMe: lowerCamelCase fields plus the FieldMask paths
+ * that select them. Returns null when no field is present.
+ */
+export function toUpdateMeBody(
+  update: ProfileUpdate,
+): Record<string, unknown> | null {
+  const body: Record<string, unknown> = {}
+  const paths: string[] = []
+  if (update.nickname !== undefined) {
+    paths.push('nickname')
+    body.nickname = update.nickname
+  }
+  if (update.avatarUrl !== undefined) {
+    paths.push('avatarUrl')
+    body.avatarUrl = update.avatarUrl
+  }
+  if (paths.length === 0) return null
+  body.updateMask = paths.join(',')
+  return body
 }

@@ -7,6 +7,10 @@ import {
 import {
   sessionQueryKey,
   changePassword,
+  clearSessionIfCurrent,
+  currentSessionSubject,
+  getStoredSession,
+  hasStoredSession,
   loginWithPassword,
   logoutSession,
   registerAccount,
@@ -15,7 +19,7 @@ import {
   sendVerificationCode,
   updateProfile,
 } from './session'
-import type { VerificationPurpose } from './types'
+import type { TokenPair, VerificationPurpose } from './types'
 
 export const authKeys = {
   all: ['auth'] as const,
@@ -71,6 +75,11 @@ export function useUpdateProfile() {
   return useMutation({
     mutationFn: updateProfile,
     onSuccess: (profile) => {
+      // The response can land after this tab signed out, or after another tab
+      // switched accounts; never resurrect a stale profile into the cache.
+      if (!hasStoredSession()) return
+      const subject = currentSessionSubject()
+      if (subject && subject !== profile.id) return
       // The account page and route guards read this cache; update it in place
       // so the new nickname/avatar render without a refetch.
       queryClient.setQueryData(authKeys.session, profile)
@@ -79,7 +88,20 @@ export function useUpdateProfile() {
 }
 
 export function useChangePassword() {
-  return useMutation({ mutationFn: changePassword })
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: changePassword,
+    // Remember which session asked so a success from a previous account does
+    // not delete a newer session another tab installed meanwhile.
+    onMutate: (): TokenPair | null => getStoredSession(),
+    onSuccess: (_data, _variables, expected) => {
+      // The server revoked every refresh session for this account; drop this
+      // tab too, then clear user-scoped caches and the plaintext passwords
+      // retained in mutation state.
+      clearSessionIfCurrent(expected ?? null)
+      queryClient.clear()
+    },
+  })
 }
 
 export function useLogout() {

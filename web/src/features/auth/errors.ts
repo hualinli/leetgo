@@ -5,7 +5,6 @@ export type AuthErrorScope =
   | 'register'
   | 'sendCode'
   | 'resetPassword'
-  | 'changePassword'
   | 'session'
 
 export function describeAuthError(
@@ -30,13 +29,16 @@ export function describeAuthError(
         return '该账号不存在。'
       case 'AUTH_INVALID_ARGUMENT':
         return '提交的信息有误，请检查后重试。'
+      case 'AUTH_PASSWORD_MISMATCH':
+        return '当前密码不正确。'
+      case 'AUTH_PASSWORD_UNCHANGED':
+        return '新密码不能与当前密码相同。'
       case 'AUTH_UNAUTHENTICATED':
         if (scope === 'login') return '邮箱或密码不正确。'
         if (scope === 'register') {
           return '验证码无效或已过期，或该邮箱已被注册。'
         }
         if (scope === 'resetPassword') return '验证码无效或已过期。'
-        if (scope === 'changePassword') return '当前密码不正确。'
         if (scope === 'sendCode') return '邮箱地址无效。'
         return '登录状态已失效，请重新登录。'
       default:

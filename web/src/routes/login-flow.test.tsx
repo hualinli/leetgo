@@ -37,6 +37,10 @@ function json(body: unknown, status = 200) {
   })
 }
 
+function storeSession(session: TokenPairResponse = tokens) {
+  window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
+}
+
 function renderApp(path = '/login') {
   // The app uses this singleton in session.ts, the route guards, and the
   // provider. A per-test client would hide sign-out cache interactions.
@@ -112,14 +116,7 @@ describe('login flow', () => {
   })
 
   it('edits the profile and changes the password from the account page', async () => {
-    window.localStorage.setItem(
-      SESSION_STORAGE_KEY,
-      JSON.stringify({
-        accessToken: 'access-token',
-        refreshToken: 'refresh-token',
-        accessExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
-      }),
-    )
+    storeSession()
     const updated = {
       ...profile,
       nickname: 'Ada Lovelace',
@@ -179,6 +176,36 @@ describe('login flow', () => {
       await screen.findByRole('heading', { name: '登录 LeetGo' }),
     ).toBeInTheDocument()
     expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
+  })
+
+  it('does not save an unchanged profile form', async () => {
+    storeSession()
+    let patches = 0
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url === '/v1/users/me' && method === 'GET') return json(profile)
+        if (url === '/v1/users/me' && method === 'PATCH') {
+          patches += 1
+          return json(profile)
+        }
+        throw new Error(`unexpected request: ${method} ${url}`)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp('/')
+    const user = userEvent.setup()
+    expect(
+      await screen.findByRole('heading', { name: '你好，Ada' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '编辑资料' }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await screen.findByRole('button', { name: '编辑资料' })
+    expect(patches).toBe(0)
   })
 
   it('lists public problems and links to their details and the next page', async () => {
@@ -343,14 +370,7 @@ describe('login flow', () => {
   })
 
   it('restores a persisted session without visiting the login page', async () => {
-    window.localStorage.setItem(
-      SESSION_STORAGE_KEY,
-      JSON.stringify({
-        accessToken: 'access-token',
-        refreshToken: 'refresh-token',
-        accessExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
-      }),
-    )
+    storeSession()
 
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
