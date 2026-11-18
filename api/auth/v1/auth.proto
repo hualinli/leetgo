@@ -19,16 +19,16 @@ service AuthService {
 }
 enum VerificationPurpose { VERIFICATION_PURPOSE_UNSPECIFIED = 0; VERIFICATION_PURPOSE_REGISTER = 1; VERIFICATION_PURPOSE_RESET_PASSWORD = 2; }
 message SendVerificationCodeRequest { string email = 1; VerificationPurpose purpose = 2; }
-// Sending a code is asynchronous; the response never contains the code.
+// 发送验证码是异步操作，响应中不会返回验证码。
 message SendVerificationCodeResponse {
   reserved 1;
   reserved "simulated_code";
 }
 message RegisterRequest { string email = 1; string password = 2; string code = 3; string nickname = 4; }
 message LoginRequest { string email = 1; string password = 2; }
-// next_secret is the 32-byte base64url secret the client rotates to. Sending
-// it up front makes rotation idempotent: a retry with the same pair is not a
-// replay, so a lost response or a second tab cannot strand the session.
+// next_secret 是客户端要轮换到的 32 字节 base64url 密钥。提前随请求提交该密钥
+// 可以让轮换保持幂等：使用同一组参数重试不算重放，因此响应丢失或第二个标签页
+// 都不会导致会话卡死。
 message RefreshRequest { string refresh_token = 1; string next_secret = 2; }
 message LogoutRequest { string refresh_token = 1; }
 message ResetPasswordRequest { string email = 1; string code = 2; string new_password = 3; }

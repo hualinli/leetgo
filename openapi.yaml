@@ -131,12 +131,12 @@ paths:
             parameters:
                 - name: tag
                   in: query
-                  description: Match one tag exactly. Omit to list all published problems.
+                  description: 精确匹配一个标签。不传时列出所有已发布的题目。
                   schema:
                     type: string
                 - name: afterNo
                   in: query
-                  description: Display number of the last problem on the previous page. Omit for the first page.
+                  description: 上一页最后一题的展示编号。请求第一页时不传。
                   schema:
                     type: integer
                     format: int32
@@ -153,7 +153,7 @@ paths:
                 - ProblemService
             description: |-
                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-                 Resource-oriented name, matching the auth/user domains in this repo.
+                 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
             operationId: ProblemService_GetProblem
             parameters:
                 - name: slug
@@ -174,7 +174,7 @@ paths:
                 - RunService
             description: |-
                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-                 Resource-oriented name, matching the auth/user domains in this repo.
+                 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
             operationId: RunService_RunSample
             requestBody:
                 content:
@@ -247,9 +247,9 @@ components:
                 nextSecret:
                     type: string
             description: |-
-                next_secret is the 32-byte base64url secret the client rotates to. Sending
-                 it up front makes rotation idempotent: a retry with the same pair is not a
-                 replay, so a lost response or a second tab cannot strand the session.
+                next_secret 是客户端要轮换到的 32 字节 base64url 密钥。提前随请求提交该密钥
+                 可以让轮换保持幂等：使用同一组参数重试不算重放，因此响应丢失或第二个标签页
+                 都不会导致会话卡死。
         auth.v1.RegisterRequest:
             type: object
             properties:
@@ -281,7 +281,7 @@ components:
         auth.v1.SendVerificationCodeResponse:
             type: object
             properties: {}
-            description: Sending a code is asynchronous; the response never contains the code.
+            description: 发送验证码是异步操作，响应中不会返回验证码。
         auth.v1.TokenPair:
             type: object
             properties:
@@ -328,7 +328,7 @@ components:
                         $ref: '#/components/schemas/problem.v1.ProblemSummary'
                 nextAfterNo:
                     type: integer
-                    description: Display number of the last problem on this page. Zero when there is no next page.
+                    description: 本页最后一题的展示编号。没有下一页时为 0。
                     format: int32
         problem.v1.Problem:
             type: object
@@ -358,10 +358,10 @@ components:
                     type: object
                     additionalProperties:
                         type: string
-                    description: Starter code templates keyed by language (e.g. "python").
+                    description: 按语言（例如 "python"）索引的起始代码模板。
                 no:
                     type: integer
-                    description: Display number, assigned on first publish.
+                    description: 展示编号，在首次发布时分配。
                     format: int32
         problem.v1.ProblemSummary:
             type: object
@@ -379,7 +379,7 @@ components:
                         type: string
                 no:
                     type: integer
-                    description: Display number, assigned on first publish.
+                    description: 展示编号，在首次发布时分配。
                     format: int32
         problem.v1.RunCaseResult:
             type: object
@@ -400,18 +400,18 @@ components:
             properties:
                 slug:
                     type: string
-                    description: Omit slug and sample_number to execute with empty stdin.
+                    description: 不传 slug 和 sample_number 时，使用空的标准输入执行。
                 source:
                     type: string
                 sampleNumber:
                     type: integer
-                    description: One-based index into the published sample list.
+                    description: 已发布样例列表中从 1 开始的序号。
                     format: int32
                 language:
                     type: string
                     description: |-
-                        Empty defaults to Python. Go with a slug and sample_number=0 runs all samples;
-                         Go without a slug runs once with empty stdin.
+                        留空默认为 Python。Go 且传 slug、sample_number=0 时运行全部样例；
+                         Go 且不传 slug 时，使用空的标准输入运行一次。
         problem.v1.RunSampleResult:
             type: object
             properties:

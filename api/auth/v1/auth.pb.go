@@ -126,7 +126,7 @@ func (x *SendVerificationCodeRequest) GetPurpose() VerificationPurpose {
 	return VerificationPurpose_VERIFICATION_PURPOSE_UNSPECIFIED
 }
 
-// Sending a code is asynchronous; the response never contains the code.
+// 发送验证码是异步操作，响应中不会返回验证码。
 type SendVerificationCodeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -283,9 +283,9 @@ func (x *LoginRequest) GetPassword() string {
 	return ""
 }
 
-// next_secret is the 32-byte base64url secret the client rotates to. Sending
-// it up front makes rotation idempotent: a retry with the same pair is not a
-// replay, so a lost response or a second tab cannot strand the session.
+// next_secret 是客户端要轮换到的 32 字节 base64url 密钥。提前随请求提交该密钥
+// 可以让轮换保持幂等：使用同一组参数重试不算重放，因此响应丢失或第二个标签页
+// 都不会导致会话卡死。
 type RefreshRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RefreshToken  string                 `protobuf:"bytes,1,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`

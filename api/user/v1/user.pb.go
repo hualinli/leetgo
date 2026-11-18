@@ -33,7 +33,7 @@ type User struct {
 	AvatarUrl string                 `protobuf:"bytes,4,opt,name=avatar_url,json=avatarUrl,proto3" json:"avatar_url,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	// This hash is returned only on the internal, trusted contract.
+	// 该哈希仅在内部可信契约中返回。
 	PasswordHash      string `protobuf:"bytes,7,opt,name=password_hash,json=passwordHash,proto3" json:"password_hash,omitempty"`
 	CredentialVersion int64  `protobuf:"varint,8,opt,name=credential_version,json=credentialVersion,proto3" json:"credential_version,omitempty"`
 	unknownFields     protoimpl.UnknownFields

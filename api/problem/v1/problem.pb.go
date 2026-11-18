@@ -76,13 +76,13 @@ func (Difficulty) EnumDescriptor() ([]byte, []int) {
 
 type RunSampleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Omit slug and sample_number to execute with empty stdin.
+	// 不传 slug 和 sample_number 时，使用空的标准输入执行。
 	Slug   string `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
 	Source string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
-	// One-based index into the published sample list.
+	// 已发布样例列表中从 1 开始的序号。
 	SampleNumber int32 `protobuf:"varint,3,opt,name=sample_number,json=sampleNumber,proto3" json:"sample_number,omitempty"`
-	// Empty defaults to Python. Go with a slug and sample_number=0 runs all samples;
-	// Go without a slug runs once with empty stdin.
+	// 留空默认为 Python。Go 且传 slug、sample_number=0 时运行全部样例；
+	// Go 且不传 slug 时，使用空的标准输入运行一次。
 	Language      string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -308,9 +308,9 @@ func (x *RunCaseResult) GetExpectedOutput() string {
 
 type ListProblemsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Match one tag exactly. Omit to list all published problems.
+	// 精确匹配一个标签。不传时列出所有已发布的题目。
 	Tag string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
-	// Display number of the last problem on the previous page. Omit for the first page.
+	// 上一页最后一题的展示编号。请求第一页时不传。
 	AfterNo       int32 `protobuf:"varint,3,opt,name=after_no,json=afterNo,proto3" json:"after_no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -363,7 +363,7 @@ func (x *ListProblemsRequest) GetAfterNo() int32 {
 type ListProblemsResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Problems []*ProblemSummary      `protobuf:"bytes,1,rep,name=problems,proto3" json:"problems,omitempty"`
-	// Display number of the last problem on this page. Zero when there is no next page.
+	// 本页最后一题的展示编号。没有下一页时为 0。
 	NextAfterNo   int32 `protobuf:"varint,3,opt,name=next_after_no,json=nextAfterNo,proto3" json:"next_after_no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -419,7 +419,7 @@ type ProblemSummary struct {
 	Title      string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	Difficulty Difficulty             `protobuf:"varint,3,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
 	Tags       []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
-	// Display number, assigned on first publish.
+	// 展示编号，在首次发布时分配。
 	No            int32 `protobuf:"varint,5,opt,name=no,proto3" json:"no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -544,9 +544,9 @@ type Problem struct {
 	MemoryLimitKb int32                  `protobuf:"varint,6,opt,name=memory_limit_kb,json=memoryLimitKb,proto3" json:"memory_limit_kb,omitempty"`
 	Samples       []*Sample              `protobuf:"bytes,7,rep,name=samples,proto3" json:"samples,omitempty"`
 	Mode          string                 `protobuf:"bytes,8,opt,name=mode,proto3" json:"mode,omitempty"`
-	// Starter code templates keyed by language (e.g. "python").
+	// 按语言（例如 "python"）索引的起始代码模板。
 	Templates map[string]string `protobuf:"bytes,9,rep,name=templates,proto3" json:"templates,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// Display number, assigned on first publish.
+	// 展示编号，在首次发布时分配。
 	No            int32 `protobuf:"varint,10,opt,name=no,proto3" json:"no,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

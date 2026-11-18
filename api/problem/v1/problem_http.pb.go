@@ -22,7 +22,7 @@ const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProb
 
 type ProblemServiceHTTPServer interface {
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
 }
@@ -76,7 +76,7 @@ func _ProblemService_GetProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func
 
 type ProblemServiceHTTPClient interface {
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, req *GetProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
 	ListProblems(ctx context.Context, req *ListProblemsRequest, opts ...http.CallOption) (rsp *ListProblemsResponse, err error)
 }
@@ -90,7 +90,7 @@ func NewProblemServiceHTTPClient(client *http.Client) ProblemServiceHTTPClient {
 }
 
 // GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-// Resource-oriented name, matching the auth/user domains in this repo.
+// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 func (c *ProblemServiceHTTPClientImpl) GetProblem(ctx context.Context, in *GetProblemRequest, opts ...http.CallOption) (*Problem, error) {
 	var out Problem
 	pattern := "/v1/problems/{slug}"
@@ -127,7 +127,7 @@ const OperationRunServiceRunSample = "/problem.v1.RunService/RunSample"
 
 type RunServiceHTTPServer interface {
 	// RunSample buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	RunSample(context.Context, *RunSampleRequest) (*RunSampleResult, error)
 }
 
@@ -157,7 +157,7 @@ func _RunService_RunSample0_HTTP_Handler(srv RunServiceHTTPServer) func(ctx http
 
 type RunServiceHTTPClient interface {
 	// RunSample buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	RunSample(ctx context.Context, req *RunSampleRequest, opts ...http.CallOption) (rsp *RunSampleResult, err error)
 }
 
@@ -170,7 +170,7 @@ func NewRunServiceHTTPClient(client *http.Client) RunServiceHTTPClient {
 }
 
 // RunSample buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-// Resource-oriented name, matching the auth/user domains in this repo.
+// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 func (c *RunServiceHTTPClientImpl) RunSample(ctx context.Context, in *RunSampleRequest, opts ...http.CallOption) (*RunSampleResult, error) {
 	var out RunSampleResult
 	pattern := "/v1/runs"

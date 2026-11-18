@@ -12,7 +12,7 @@ service ProblemService {
   }
 
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // Resource-oriented name, matching the auth/user domains in this repo.
+  // 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
   rpc GetProblem(GetProblemRequest) returns (Problem) {
     option (google.api.http) = {get: "/v1/problems/{slug}"};
   }
@@ -20,20 +20,20 @@ service ProblemService {
 
 service RunService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // Resource-oriented name, matching the auth/user domains in this repo.
+  // 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
   rpc RunSample(RunSampleRequest) returns (RunSampleResult) {
     option (google.api.http) = {post: "/v1/runs" body: "*"};
   }
 }
 
 message RunSampleRequest {
-  // Omit slug and sample_number to execute with empty stdin.
+  // 不传 slug 和 sample_number 时，使用空的标准输入执行。
   string slug = 1;
   string source = 2;
-  // One-based index into the published sample list.
+  // 已发布样例列表中从 1 开始的序号。
   int32 sample_number = 3;
-  // Empty defaults to Python. Go with a slug and sample_number=0 runs all samples;
-  // Go without a slug runs once with empty stdin.
+  // 留空默认为 Python。Go 且传 slug、sample_number=0 时运行全部样例；
+  // Go 且不传 slug 时，使用空的标准输入运行一次。
   string language = 4;
 }
 
@@ -55,22 +55,22 @@ message RunCaseResult {
 }
 
 message ListProblemsRequest {
-  // Field 1 was the slug cursor. It is reserved so an older client or server
-  // never misreads the new numeric cursor as that field.
+  // 字段 1 曾是 slug 游标。保留该编号可避免旧客户端或旧服务端把新的数字游标
+  // 误读成该字段。
   reserved 1;
   reserved "after";
-  // Match one tag exactly. Omit to list all published problems.
+  // 精确匹配一个标签。不传时列出所有已发布的题目。
   string tag = 2;
-  // Display number of the last problem on the previous page. Omit for the first page.
+  // 上一页最后一题的展示编号。请求第一页时不传。
   int32 after_no = 3;
 }
 
 message ListProblemsResponse {
   repeated ProblemSummary problems = 1;
-  // Field 2 was the slug cursor; see ListProblemsRequest.
+  // 字段 2 曾是 slug 游标，参见 ListProblemsRequest。
   reserved 2;
   reserved "next_after";
-  // Display number of the last problem on this page. Zero when there is no next page.
+  // 本页最后一题的展示编号。没有下一页时为 0。
   int32 next_after_no = 3;
 }
 
@@ -79,7 +79,7 @@ message ProblemSummary {
   string title = 2;
   Difficulty difficulty = 3;
   repeated string tags = 4;
-  // Display number, assigned on first publish.
+  // 展示编号，在首次发布时分配。
   int32 no = 5;
 }
 
@@ -96,9 +96,9 @@ message Problem {
   int32 memory_limit_kb = 6;
   repeated Sample samples = 7;
   string mode = 8;
-  // Starter code templates keyed by language (e.g. "python").
+  // 按语言（例如 "python"）索引的起始代码模板。
   map<string, string> templates = 9;
-  // Display number, assigned on first publish.
+  // 展示编号，在首次发布时分配。
   int32 no = 10;
 }
 

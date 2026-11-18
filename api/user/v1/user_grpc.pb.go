@@ -31,8 +31,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// UserService is the internal core contract. It must not be exposed directly
-// to untrusted clients: authentication and authorization belong to the API.
+// UserService 是 core 的内部契约，不得直接暴露给不可信客户端：
+// 认证与授权由 API 进程负责。
 type UserServiceClient interface {
 	CreateUser(ctx context.Context, in *CreateUserRequest, opts ...grpc.CallOption) (*User, error)
 	GetUser(ctx context.Context, in *GetUserRequest, opts ...grpc.CallOption) (*User, error)
@@ -103,8 +103,8 @@ func (c *userServiceClient) UpdatePassword(ctx context.Context, in *UpdatePasswo
 // All implementations must embed UnimplementedUserServiceServer
 // for forward compatibility.
 //
-// UserService is the internal core contract. It must not be exposed directly
-// to untrusted clients: authentication and authorization belong to the API.
+// UserService 是 core 的内部契约，不得直接暴露给不可信客户端：
+// 认证与授权由 API 进程负责。
 type UserServiceServer interface {
 	CreateUser(context.Context, *CreateUserRequest) (*User, error)
 	GetUser(context.Context, *GetUserRequest) (*User, error)

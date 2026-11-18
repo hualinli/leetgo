@@ -29,7 +29,7 @@ const (
 type ProblemServiceClient interface {
 	ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...grpc.CallOption) (*ListProblemsResponse, error)
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, in *GetProblemRequest, opts ...grpc.CallOption) (*Problem, error)
 }
 
@@ -67,7 +67,7 @@ func (c *problemServiceClient) GetProblem(ctx context.Context, in *GetProblemReq
 type ProblemServiceServer interface {
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
 	mustEmbedUnimplementedProblemServiceServer()
 }
@@ -171,7 +171,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type RunServiceClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	RunSample(ctx context.Context, in *RunSampleRequest, opts ...grpc.CallOption) (*RunSampleResult, error)
 }
 
@@ -198,7 +198,7 @@ func (c *runServiceClient) RunSample(ctx context.Context, in *RunSampleRequest, 
 // for forward compatibility.
 type RunServiceServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-	// Resource-oriented name, matching the auth/user domains in this repo.
+	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	RunSample(context.Context, *RunSampleRequest) (*RunSampleResult, error)
 	mustEmbedUnimplementedRunServiceServer()
 }
