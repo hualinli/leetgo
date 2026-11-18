@@ -446,9 +446,14 @@ func (u *Usecase) ChangePassword(ctx context.Context, id, old, password string) 
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(old)) != nil {
 		return ErrPasswordMismatch
 	}
-	// old just verified against the stored hash, so comparing the plaintext is
-	// equivalent to comparing against the hash, without a second bcrypt cost.
-	if password == old {
+	// old just verified against the stored hash, and bcrypt only considers the
+	// first 72 bytes, so compare the new password with that effective value
+	// instead of paying for a second bcrypt call.
+	effectiveOld := old
+	if len(effectiveOld) > 72 {
+		effectiveOld = effectiveOld[:72]
+	}
+	if password == effectiveOld {
 		return ErrPasswordUnchanged
 	}
 	hash, err := u.hashPassword(password)
