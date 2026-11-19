@@ -35,6 +35,18 @@ type ProblemVersion struct {
 	Templates     []byte    `db:"templates" json:"templates"`
 }
 
+type Submission struct {
+	ID               string      `db:"id" json:"id"`
+	UserID           uuid.UUID   `db:"user_id" json:"user_id"`
+	ProblemID        string      `db:"problem_id" json:"problem_id"`
+	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
+	Lang             string      `db:"lang" json:"lang"`
+	Code             string      `db:"code" json:"code"`
+	State            string      `db:"state" json:"state"`
+	Verdict          pgtype.Text `db:"verdict" json:"verdict"`
+	CreatedAt        time.Time   `db:"created_at" json:"created_at"`
+}
+
 type TestCase struct {
 	ID               string      `db:"id" json:"id"`
 	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
