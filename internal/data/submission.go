@@ -19,7 +19,8 @@ func NewSubmissionRepo(data *Data) biz.SubmissionRepo {
 	return &submissionRepo{data: data}
 }
 
-func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID, submission biz.Submission) (*biz.Submission, error) {
+func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID, submission biz.Submission) (*biz.Submission, string, error) {
+	jobID := newRecordID()
 	var row sqlc.Submission
 	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
 		queries := r.data.queries.WithTx(tx)
@@ -30,19 +31,19 @@ func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID,
 		if err != nil {
 			return err
 		}
-		return queries.InsertJudgeJob(ctx, sqlc.InsertJudgeJobParams{ID: newRecordID(), SubmissionID: row.ID})
+		return queries.InsertJudgeJob(ctx, sqlc.InsertJudgeJobParams{ID: jobID, SubmissionID: row.ID})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, biz.ErrProblemNotFound
+		return nil, "", biz.ErrProblemNotFound
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "submission_user_id_fkey" {
-		return nil, biz.ErrUserNotFound
+		return nil, "", biz.ErrUserNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return submissionToBiz(row, submission.Slug), nil
+	return submissionToBiz(row, submission.Slug), jobID, nil
 }
 
 func (r *submissionRepo) GetOwnedSubmission(ctx context.Context, userID uuid.UUID, id string) (*biz.Submission, error) {

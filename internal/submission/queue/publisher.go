@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -21,6 +22,7 @@ type jobMessage struct {
 type Publisher struct {
 	url      string
 	conn     *amqp.Connection
+	socket   net.Conn
 	channel  *amqp.Channel
 	returned <-chan amqp.Return
 }
@@ -35,7 +37,9 @@ func NewPublisher(url string) (*Publisher, error) {
 	return &Publisher{url: url}, nil
 }
 
-// publish 由同一个 dispatcher 串行调用，channel 上只保留一条待确认的消息。
+func (p *Publisher) Close() { p.disconnect() }
+
+// publish 由 dispatcher 串行调用，channel 上只保留一条待确认的消息。
 func (p *Publisher) publish(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -44,14 +48,19 @@ func (p *Publisher) publish(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := p.connect(); err != nil {
+	if err := p.connect(ctx); err != nil {
 		return err
 	}
+	socket := p.socket
+	stop := context.AfterFunc(ctx, func() { _ = socket.Close() })
 	confirmation, err := p.channel.PublishWithDeferredConfirmWithContext(ctx, submitExchange, submitQueue, true, false, amqp.Publishing{
 		DeliveryMode: amqp.Persistent, ContentType: "application/json", MessageId: id, Body: body,
 	})
 	if err == nil {
 		err = p.waitForConfirm(ctx, confirmation)
+	}
+	if !stop() && err == nil {
+		err = ctx.Err()
 	}
 	if err != nil {
 		p.disconnect()
@@ -78,16 +87,37 @@ func (p *Publisher) waitForConfirm(ctx context.Context, confirmation *amqp.Defer
 	return nil
 }
 
-func (p *Publisher) connect() error {
+func (p *Publisher) connect(ctx context.Context) error {
 	if p.channel != nil && !p.channel.IsClosed() {
 		return nil
 	}
 	p.disconnect()
-	conn, err := amqp.DialConfig(p.url, amqp.Config{Heartbeat: 10 * time.Second, Dial: amqp.DefaultDial(3 * time.Second)})
+	var socket net.Conn
+	var stop func() bool
+	conn, err := amqp.DialConfig(p.url, amqp.Config{
+		Heartbeat: 10 * time.Second,
+		Dial: func(network, addr string) (net.Conn, error) {
+			var dialer net.Dialer
+			opened, err := dialer.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			socket = opened
+			// 底层 AMQP 握手和拓扑声明不接收 context，超时后关闭 socket。
+			stop = context.AfterFunc(ctx, func() { _ = opened.Close() })
+			return opened, nil
+		},
+	})
+	if stop != nil {
+		defer stop()
+	}
 	if err != nil {
+		if socket != nil {
+			_ = socket.Close()
+		}
 		return err
 	}
-	p.conn = conn
+	p.conn, p.socket = conn, socket
 	ch, err := conn.Channel()
 	if err == nil {
 		err = declareSubmitQueue(ch)
@@ -117,5 +147,5 @@ func (p *Publisher) disconnect() {
 	if p.conn != nil {
 		_ = p.conn.CloseDeadline(time.Now().Add(time.Second))
 	}
-	p.conn, p.channel, p.returned = nil, nil, nil
+	p.conn, p.socket, p.channel, p.returned = nil, nil, nil, nil
 }

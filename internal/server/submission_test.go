@@ -36,8 +36,10 @@ func TestSubmissionAPI(t *testing.T) {
 		ID: strings.Repeat("A", 26), Slug: "sum", ProblemVersionID: strings.Repeat("B", 26),
 		Language: "python", Source: "print(3)\n", State: "queued", CreatedAt: time.Now().UTC(),
 	}
+	const jobID = "job-for-sum"
+	dispatched := make(submissionDispatchProbe, 1)
 	core := NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(submissionStoreProbe{owner: owner, record: record})))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(submissionStoreProbe{owner: owner, record: record, jobID: jobID}, dispatched)))
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = core.Serve(listener) }()
 	t.Cleanup(core.Server.Stop)
@@ -92,6 +94,16 @@ func TestSubmissionAPI(t *testing.T) {
 			if tc.want != http.StatusOK {
 				return
 			}
+			if tc.method == http.MethodPost {
+				select {
+				case id := <-dispatched:
+					if id != jobID {
+						t.Fatalf("dispatched job = %q, want %q", id, jobID)
+					}
+				default:
+					t.Fatal("create response returned before dispatcher ran")
+				}
+			}
 			var got v1.Submission
 			if err := protojson.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
@@ -107,13 +119,14 @@ func TestSubmissionAPI(t *testing.T) {
 type submissionStoreProbe struct {
 	owner  uuid.UUID
 	record biz.Submission
+	jobID  string
 }
 
-func (p submissionStoreProbe) CreateSubmission(_ context.Context, user uuid.UUID, input biz.Submission) (*biz.Submission, error) {
+func (p submissionStoreProbe) CreateSubmission(_ context.Context, user uuid.UUID, input biz.Submission) (*biz.Submission, string, error) {
 	if user != p.owner || input.Slug != p.record.Slug || input.Language != p.record.Language || input.Source != p.record.Source {
-		return nil, biz.ErrSubmissionInvalidSource
+		return nil, "", biz.ErrSubmissionInvalidSource
 	}
-	return &p.record, nil
+	return &p.record, p.jobID, nil
 }
 
 func (p submissionStoreProbe) GetOwnedSubmission(_ context.Context, user uuid.UUID, id string) (*biz.Submission, error) {
@@ -121,4 +134,10 @@ func (p submissionStoreProbe) GetOwnedSubmission(_ context.Context, user uuid.UU
 		return nil, biz.ErrSubmissionNotFound
 	}
 	return &p.record, nil
+}
+
+type submissionDispatchProbe chan string
+
+func (p submissionDispatchProbe) DispatchSubmissionJob(_ context.Context, id string) {
+	p <- id
 }

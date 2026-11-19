@@ -75,7 +75,7 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 	if _, err := data.pool.Exec(ctx, "ALTER TABLE judge_job ADD CONSTRAINT reject_judge_job CHECK (false)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := submissions.CreateSubmission(ctx, owner.ID, input); err == nil {
+	if _, _, err := submissions.CreateSubmission(ctx, owner.ID, input); err == nil {
 		t.Fatal("submission succeeded with a rejected job")
 	}
 	var count int
@@ -86,7 +86,7 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err := submissions.CreateSubmission(ctx, owner.ID, input)
+	first, firstJobID, err := submissions.CreateSubmission(ctx, owner.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 	if _, err := problems.UpdatePublished(ctx, slug, biz.ProblemUpdate{StatementMD: &statement}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := submissions.CreateSubmission(ctx, owner.ID, input)
+	second, secondJobID, err := submissions.CreateSubmission(ctx, owner.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 	if err := problems.ArchiveProblem(ctx, slug); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := submissions.CreateSubmission(ctx, owner.ID, input); !errors.Is(err, biz.ErrProblemNotFound) {
+	if _, _, err := submissions.CreateSubmission(ctx, owner.ID, input); !errors.Is(err, biz.ErrProblemNotFound) {
 		t.Fatalf("submit archived problem = %v, want problem not found", err)
 	}
 	got, err := submissions.GetOwnedSubmission(ctx, owner.ID, first.ID)
@@ -126,24 +126,29 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 	jobs := NewSubmissionJobRepo(data)
 	unavailable := errors.New("broker unavailable")
 	var failedJob string
-	published, err := jobs.PublishNextSubmissionJob(ctx, func(_ context.Context, id string) error {
+	err = jobs.PublishSubmissionJob(ctx, secondJobID, func(_ context.Context, id string) error {
 		failedJob = id
 		return unavailable
 	})
-	if published || !errors.Is(err, unavailable) || failedJob == "" {
-		t.Fatalf("failed publish: published = %t, job = %q, error = %v", published, failedJob, err)
+	if !errors.Is(err, unavailable) || failedJob != secondJobID || failedJob == "" {
+		t.Fatalf("failed publish: job = %q, want %q, error = %v", failedJob, secondJobID, err)
 	}
 	var retriedJobs []string
 	confirm := func(_ context.Context, id string) error {
 		retriedJobs = append(retriedJobs, id)
 		return nil
 	}
-	for _, want := range []bool{true, true, false} {
+	for range 2 {
+		if err := jobs.PublishSubmissionJob(ctx, secondJobID, confirm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []bool{true, false} {
 		if published, err := jobs.PublishNextSubmissionJob(ctx, confirm); err != nil || published != want {
 			t.Fatalf("dispatch = %t, want %t, error = %v", published, want, err)
 		}
 	}
-	if len(retriedJobs) != 2 || retriedJobs[0] != failedJob || retriedJobs[0] == retriedJobs[1] {
-		t.Fatalf("published jobs = %v, want two distinct jobs starting with %q", retriedJobs, failedJob)
+	if len(retriedJobs) != 2 || retriedJobs[0] != secondJobID || retriedJobs[1] != firstJobID {
+		t.Fatalf("published jobs = %v, want %q followed by %q", retriedJobs, secondJobID, firstJobID)
 	}
 }

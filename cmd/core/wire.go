@@ -14,5 +14,5 @@ import (
 )
 
 func wireApp(*conf.Server, *conf.Data) (*kratos.App, func(), error) {
-	panic(wire.Build(data.NewData, data.NewUserRepo, biz.NewUserUsecase, service.NewUserService, data.NewProblemRepo, biz.NewProblemUsecase, service.NewProblemService, data.NewSubmissionRepo, biz.NewSubmissionUsecase, service.NewSubmissionService, data.NewSubmissionJobRepo, newSubmissionPublisher, queue.NewDispatcher, server.NewCoreServer, newApp))
+	panic(wire.Build(data.NewData, data.NewUserRepo, biz.NewUserUsecase, service.NewUserService, data.NewProblemRepo, biz.NewProblemUsecase, service.NewProblemService, data.NewSubmissionRepo, biz.NewSubmissionUsecase, service.NewSubmissionService, data.NewSubmissionJobRepo, newSubmissionPublisher, queue.NewDispatcher, wire.Bind(new(biz.SubmissionJobDispatcher), new(*queue.Dispatcher)), server.NewCoreServer, newApp))
 }

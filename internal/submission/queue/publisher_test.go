@@ -20,8 +20,10 @@ func TestSubmissionPublisherRabbitMQ(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pub.disconnect()
-	if err := pub.connect(); err != nil {
+	defer pub.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := pub.connect(ctx); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := amqp.Dial(url)
@@ -35,8 +37,6 @@ func TestSubmissionPublisherRabbitMQ(t *testing.T) {
 	}
 	defer ch.Close()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	id := strings.Repeat("A", 26)
 	if err := ch.QueueUnbind(submitQueue, submitQueue, submitExchange, nil); err != nil {
 		t.Fatal(err)

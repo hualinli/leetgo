@@ -28,24 +28,35 @@ type Submission struct {
 }
 
 type SubmissionRepo interface {
-	CreateSubmission(context.Context, uuid.UUID, Submission) (*Submission, error)
+	CreateSubmission(context.Context, uuid.UUID, Submission) (*Submission, string, error)
 	GetOwnedSubmission(context.Context, uuid.UUID, string) (*Submission, error)
 }
 
 type SubmissionJobRepo interface {
+	PublishSubmissionJob(context.Context, string, func(context.Context, string) error) error
 	PublishNextSubmissionJob(context.Context, func(context.Context, string) error) (bool, error)
 }
 
-type SubmissionUsecase struct {
-	repo SubmissionRepo
+type SubmissionJobDispatcher interface {
+	DispatchSubmissionJob(context.Context, string)
 }
 
-func NewSubmissionUsecase(repo SubmissionRepo) *SubmissionUsecase {
-	return &SubmissionUsecase{repo: repo}
+type SubmissionUsecase struct {
+	repo       SubmissionRepo
+	dispatcher SubmissionJobDispatcher
+}
+
+func NewSubmissionUsecase(repo SubmissionRepo, dispatcher SubmissionJobDispatcher) *SubmissionUsecase {
+	return &SubmissionUsecase{repo: repo, dispatcher: dispatcher}
 }
 
 func (uc *SubmissionUsecase) CreateSubmission(ctx context.Context, userID uuid.UUID, submission Submission) (*Submission, error) {
-	return uc.repo.CreateSubmission(ctx, userID, submission)
+	created, jobID, err := uc.repo.CreateSubmission(ctx, userID, submission)
+	if err != nil {
+		return nil, err
+	}
+	uc.dispatcher.DispatchSubmissionJob(ctx, jobID)
+	return created, nil
 }
 
 func (uc *SubmissionUsecase) GetOwnedSubmission(ctx context.Context, userID uuid.UUID, id string) (*Submission, error) {

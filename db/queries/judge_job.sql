@@ -1,6 +1,12 @@
 -- name: InsertJudgeJob :exec
 INSERT INTO judge_job (id, submission_id) VALUES ($1, $2);
 
+-- name: LockUnpublishedJudgeJobByID :one
+SELECT id
+FROM judge_job
+WHERE id = $1 AND published_at IS NULL
+FOR UPDATE;
+
 -- name: LockUnpublishedJudgeJob :one
 SELECT id
 FROM judge_job

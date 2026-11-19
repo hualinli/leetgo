@@ -39,6 +39,20 @@ func (q *Queries) LockUnpublishedJudgeJob(ctx context.Context) (string, error) {
 	return id, err
 }
 
+const lockUnpublishedJudgeJobByID = `-- name: LockUnpublishedJudgeJobByID :one
+SELECT id
+FROM judge_job
+WHERE id = $1 AND published_at IS NULL
+FOR UPDATE
+`
+
+func (q *Queries) LockUnpublishedJudgeJobByID(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockUnpublishedJudgeJobByID, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const markJudgeJobPublished = `-- name: MarkJudgeJobPublished :exec
 UPDATE judge_job SET published_at = clock_timestamp() WHERE id = $1
 `
