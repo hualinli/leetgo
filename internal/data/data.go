@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"encoding/base32"
 	"errors"
 	"fmt"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -22,6 +24,11 @@ import (
 type Data struct {
 	pool    *pgxpool.Pool
 	queries *sqlc.Queries
+}
+
+func newRecordID() string {
+	id := uuid.New()
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(id[:])
 }
 
 // queryLogger prints every statement when database.debug is on. It exists so

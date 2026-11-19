@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package submission.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/hualinli/leetgo/api/submission/v1;v1";
+
+// 只在 core 的内部 gRPC 端口注册。用户身份由 api 进程验证后传入。
+service InternalSubmissionService {
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CreateOwnedSubmission(CreateOwnedSubmissionRequest) returns (Submission);
+
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetOwnedSubmission(GetOwnedSubmissionRequest) returns (Submission);
+}
+
+message CreateOwnedSubmissionRequest {
+  string user_id = 1;
+  string slug = 2;
+  string language = 3;
+  string source = 4;
+}
+
+message GetOwnedSubmissionRequest {
+  string user_id = 1;
+  string id = 2;
+}
+
+message Submission {
+  string id = 1;
+  string slug = 2;
+  string problem_version_id = 3;
+  string language = 4;
+  string source = 5;
+  // queued、compiling、running、judged 或 failed。
+  string state = 6;
+  // 尚无裁决时为空。
+  string verdict = 7;
+  google.protobuf.Timestamp created_at = 8;
+}

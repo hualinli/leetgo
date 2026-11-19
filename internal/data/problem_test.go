@@ -96,7 +96,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	}
 	if _, err := data.pool.Exec(ctx, `INSERT INTO test_case (id, problem_version_id, kind, ordinal, input_ref, expected_ref)
 		VALUES ($1, $3, 'hidden', 1, 'hidden.in', 'hidden.out'), ($2, $3, 'edge', 1, 'edge.in', 'edge.out')`,
-		newProblemID(), newProblemID(), originalVersionID); err != nil {
+		newRecordID(), newRecordID(), originalVersionID); err != nil {
 		t.Fatal(err)
 	}
 

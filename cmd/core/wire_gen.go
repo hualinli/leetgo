@@ -28,7 +28,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data) (*kratos.App, func(),
 	problemRepo := data.NewProblemRepo(dataData)
 	problemUsecase := biz.NewProblemUsecase(problemRepo)
 	problemService := service.NewProblemService(problemUsecase)
-	grpcServer := server.NewCoreServer(confServer, userService, problemService)
+	submissionRepo := data.NewSubmissionRepo(dataData)
+	submissionUsecase := biz.NewSubmissionUsecase(submissionRepo)
+	submissionService := service.NewSubmissionService(submissionUsecase)
+	grpcServer := server.NewCoreServer(confServer, userService, problemService, submissionService)
 	app := newApp(grpcServer)
 	return app, func() {
 		cleanup()

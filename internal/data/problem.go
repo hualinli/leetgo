@@ -2,12 +2,10 @@ package data
 
 import (
 	"context"
-	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/data/sqlc"
 	"github.com/jackc/pgx/v5"
@@ -38,7 +36,7 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 		return 0, err
 	}
 
-	problemID, versionID := newProblemID(), newProblemID()
+	problemID, versionID := newRecordID(), newRecordID()
 	var no int32
 	err = pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
 		queries := r.data.queries.WithTx(tx)
@@ -85,7 +83,7 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 			return err
 		}
 
-		previousID, versionID := current.CurrentVersionID.String, newProblemID()
+		previousID, versionID := current.CurrentVersionID.String, newRecordID()
 		var statement pgtype.Text
 		if update.StatementMD != nil {
 			statement = pgtype.Text{String: *update.StatementMD, Valid: true}
@@ -136,7 +134,7 @@ func copyProblemVersionCases(ctx context.Context, queries *sqlc.Queries, previou
 	}
 	targetIDs := make([]string, len(sourceIDs))
 	for i := range targetIDs {
-		targetIDs[i] = newProblemID()
+		targetIDs[i] = newRecordID()
 	}
 	return queries.CopyProblemVersionCases(ctx, sqlc.CopyProblemVersionCasesParams{
 		VersionID: versionID, SourceIds: sourceIDs, TargetIds: targetIDs,
@@ -146,7 +144,7 @@ func copyProblemVersionCases(ctx context.Context, queries *sqlc.Queries, previou
 func insertProblemSamples(ctx context.Context, queries *sqlc.Queries, versionID string, samples []biz.ProblemSample) error {
 	for i, sample := range samples {
 		if err := queries.InsertProblemSample(ctx, sqlc.InsertProblemSampleParams{
-			ID: newProblemID(), ProblemVersionID: versionID, Ordinal: int32(i + 1),
+			ID: newRecordID(), ProblemVersionID: versionID, Ordinal: int32(i + 1),
 			SampleInput:    pgtype.Text{String: sample.Input, Valid: true},
 			SampleExpected: pgtype.Text{String: sample.ExpectedOutput, Valid: true},
 		}); err != nil {
@@ -154,11 +152,6 @@ func insertProblemSamples(ctx context.Context, queries *sqlc.Queries, versionID 
 		}
 	}
 	return nil
-}
-
-func newProblemID() string {
-	id := uuid.New()
-	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(id[:])
 }
 
 func (r *problemRepo) GetPublished(ctx context.Context, slug string) (*biz.Problem, error) {

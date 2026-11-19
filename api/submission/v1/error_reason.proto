@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package submission.v1;
+
+option go_package = "github.com/hualinli/leetgo/api/submission/v1;v1";
+
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  ERROR_REASON_SUBMISSION_NOT_FOUND = 1;
+  ERROR_REASON_SUBMISSION_INVALID_ID = 2;
+  ERROR_REASON_SUBMISSION_INVALID_SOURCE = 3;
+  ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE = 4;
+}
