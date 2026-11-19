@@ -1,0 +1,24 @@
+import { ApiError } from '../../lib/http'
+import { currentSessionSubject } from '../auth/session'
+import type { Problem } from '../problem/problem-page'
+
+export type PublishedProblem = Pick<Problem, 'slug' | 'title' | 'no'>
+
+export function adminProblemPath(slug: string) {
+  return `/v1/admin/problems/${encodeURIComponent(slug)}`
+}
+
+export function requireCurrentProblemSession(userId: string | undefined) {
+  if (userId !== currentSessionSubject()) {
+    throw new Error('登录账号已切换，请重新进入管理后台。')
+  }
+}
+
+export function describeProblemMutationError(error: unknown, action: '发布' | '保存' | '下架'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return `登录已失效，请重新登录后再${action}。`
+    if (error.status === 403) return `当前账号无权${action}题目。`
+    if (error.status === 404) return '题目已下架或不存在。'
+  }
+  return error instanceof Error ? error.message : `${action}失败，请重试。`
+}

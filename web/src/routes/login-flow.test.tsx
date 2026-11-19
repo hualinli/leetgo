@@ -126,6 +126,7 @@ describe('login flow', () => {
         expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token')
         return json({})
       }
+      if (path === '/v1/problems') return json({ problems: [] })
       throw new Error(`unexpected request: ${path}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -138,9 +139,10 @@ describe('login flow', () => {
     await user.click(screen.getByRole('button', { name: '登录' }))
 
     expect(await screen.findByRole('heading', { name: '管理后台' })).toBeInTheDocument()
+    expect(await screen.findByText('暂无已发布题目。')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/admin')
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/v1/auth/login', '/v1/admin/access',
+      '/v1/auth/login', '/v1/admin/access', '/v1/problems',
     ])
     expect(JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')).toEqual(tokens)
   })
@@ -166,6 +168,7 @@ describe('login flow', () => {
       const url = String(input)
       if (url === '/v1/admin/access') return json({}, status)
       if (url === '/v1/users/me') return json(profile)
+      if (url === '/v1/problems') return json({ problems: [] })
       throw new Error(`unexpected request: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
