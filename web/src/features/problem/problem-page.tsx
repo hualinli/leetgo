@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useSession } from '../auth/queries'
+import { CodeEditor } from './code-editor'
 import { difficultyLabels } from './difficulty'
-import { SampleRunner } from './sample-runner'
 
 export type Problem = {
   slug: string
@@ -49,11 +49,11 @@ export function ProblemPage({ problem }: { problem: Problem }) {
         </section>
       ))}
       {session.data ? (
-        <SampleRunner
-          key={problem.slug}
+        <CodeEditor
+          key={`${session.data.id}/${problem.slug}`}
+          slug={problem.slug}
           defaultSource={problem.templates?.python}
           goSource={problem.templates?.go}
-          sampleSlug={sampleCount > 0 ? problem.slug : undefined}
           sampleCount={sampleCount}
         />
       ) : !session.isPending ? (
@@ -63,7 +63,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             search={{ redirect: `/problems/${encodeURIComponent(problem.slug)}` }}
             className="font-medium text-accent hover:underline"
           >
-            登录后运行代码
+            登录后试跑或提交代码
           </Link>
         </p>
       ) : null}

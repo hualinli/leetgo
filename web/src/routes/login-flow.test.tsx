@@ -299,7 +299,7 @@ describe('login flow', () => {
     expect(screen.getByRole('link', { name: '下一页' }).getAttribute('href')).toContain('tag=%E5%89%8D%E7%BC%80%E5%92%8C')
   })
 
-  it('shows the public problem and prompts anonymous visitors to sign in before running', async () => {
+  it('shows the public problem and prompts anonymous visitors to sign in before running or submitting', async () => {
     const fetchMock = vi.fn(async () => json({
       no: 1,
       slug: 'first-occurrence',
@@ -317,10 +317,11 @@ describe('login flow', () => {
     expect(screen.getByText('1', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText('返回目标值第一次出现的下标。')).toBeInTheDocument()
     expect(screen.getByText('1', { selector: 'pre' })).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: '登录后运行代码' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: '登录后试跑或提交代码' })).toHaveAttribute(
       'href', '/login?redirect=%2Fproblems%2Ffirst-occurrence',
     )
     expect(screen.queryByRole('textbox', { name: 'Python 源码' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '提交' })).not.toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/v1/problems/first-occurrence', expect.anything())
   })
 

@@ -1,0 +1,159 @@
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import { ApiError } from '../../lib/http'
+import { authorizedRequest } from '../auth/session'
+import { CodeEditor } from './code-editor'
+
+vi.mock('../auth/session', () => ({
+  authorizedRequest: vi.fn(),
+}))
+
+it('runs Python source alone and displays stdout', async () => {
+  vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict: 'OK', stdout: '123\n' })
+  render(<CodeEditor slug="first-occurrence" />)
+
+  expect(screen.getByRole('textbox', { name: 'Python 源码' })).toHaveValue('print(123)')
+  await userEvent.setup().click(screen.getByRole('button', { name: '试跑' }))
+
+  expect(authorizedRequest).toHaveBeenCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: { source: 'print(123)' },
+  })
+  expect(await screen.findByText('123')).toBeInTheDocument()
+})
+
+it('runs Go against all samples and renders the expected and actual output', async () => {
+  vi.mocked(authorizedRequest).mockResolvedValueOnce({
+    verdict: 'WA', compileMs: 321,
+    cases: [{ sampleNumber: 1, verdict: 'WA', stdout: 'actual', expectedOutput: 'expected' }],
+  })
+  render(<CodeEditor slug="first-occurrence" sampleCount={1} goSource="package main" />)
+  const user = userEvent.setup()
+  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  await user.click(screen.getByRole('button', { name: '试跑全部样例' }))
+
+  expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST', body: { source: 'package main', language: 'go', slug: 'first-occurrence' },
+  })
+  expect(await screen.findByText('编译耗时 321 ms')).toBeInTheDocument()
+  expect(screen.getByText('actual')).toBeInTheDocument()
+  expect(screen.getByText('expected')).toBeInTheDocument()
+})
+
+it('runs Go freely without samples', async () => {
+  vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict: 'OK', stdout: '42\n', compileMs: 163 })
+  render(<CodeEditor slug="first-occurrence" sampleCount={1} goSource="package main" />)
+  const user = userEvent.setup()
+  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
+  await user.click(screen.getByRole('button', { name: '试跑' }))
+
+  expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST', body: { source: 'package main', language: 'go' },
+  })
+  expect(await screen.findByText('运行成功')).toBeInTheDocument()
+  expect(screen.getByText('编译耗时 163 ms')).toBeInTheDocument()
+})
+
+it.each([
+  ['AC', '1', '样例通过'],
+  ['WA', '2', '输出不匹配'],
+])('shows %s and compares the selected Python sample', async (verdict, stdout, label) => {
+  vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict, stdout, expectedOutput: '1' })
+  render(<CodeEditor slug="first-occurrence" sampleCount={2} />)
+  const user = userEvent.setup()
+  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), '2')
+  await user.click(screen.getByRole('button', { name: '试跑样例' }))
+
+  expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: { source: 'print(123)', slug: 'first-occurrence', sampleNumber: 2 },
+  })
+  expect(await screen.findByText(label)).toBeInTheDocument()
+  expect(screen.getByText('实际输出').nextElementSibling).toHaveTextContent(stdout)
+  expect(screen.getByText('期望输出').nextElementSibling).toHaveTextContent('1')
+})
+
+it.each(['unmount', 'pagehide'] as const)('cancels an in-flight run on %s', async (event) => {
+  vi.mocked(authorizedRequest).mockImplementationOnce((_path, options) =>
+    new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true })
+    }),
+  )
+  const { unmount } = render(<CodeEditor slug="first-occurrence" />)
+  await userEvent.setup().click(screen.getByRole('button', { name: '试跑' }))
+  const signal = vi.mocked(authorizedRequest).mock.lastCall?.[1]?.signal
+  expect(signal?.aborted).toBe(false)
+
+  if (event === 'unmount') {
+    unmount()
+  } else {
+    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
+    expect(screen.getByRole('button', { name: '试跑' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  }
+  expect(signal?.aborted).toBe(true)
+})
+
+it('submits the selected language and keeps the submission receipt separate from the sample output', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  const receipt = { id: 'submission-42', state: 'queued' }
+  let completeSubmission!: (response: typeof receipt) => void
+  request
+    .mockImplementationOnce(() => new Promise((resolve) => { completeSubmission = resolve }))
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '试跑输出\n' })
+  render(<CodeEditor slug="first-occurrence" sampleCount={1} goSource={'package main\n'} />)
+  const user = userEvent.setup()
+  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
+  await user.click(screen.getByRole('button', { name: '提交' }))
+
+  const submitting = screen.getByRole('button', { name: '提交中…' })
+  expect(submitting).toBeDisabled()
+  expect(screen.queryByRole('status', { name: '提交状态' })).not.toBeInTheDocument()
+  await user.click(submitting)
+  await user.click(screen.getByRole('button', { name: '试跑' }))
+
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenNthCalledWith(1, '/v1/submissions', {
+    method: 'POST', body: { slug: 'first-occurrence', language: 'go', source: 'package main\n' },
+  })
+  expect(request).toHaveBeenNthCalledWith(2, '/v1/runs', {
+    method: 'POST', body: { language: 'go', source: 'package main\n' }, signal: expect.any(AbortSignal),
+  })
+  await act(async () => { completeSubmission(receipt) })
+
+  const submissionStatus = screen.getByRole('status', { name: '提交状态' })
+  expect(within(submissionStatus).getByText('已提交，等待判题')).toBeInTheDocument()
+  expect(within(submissionStatus).getByText(receipt.id)).toBeInTheDocument()
+  expect(within(screen.getByRole('status', { name: '试跑结果' })).getByText('试跑输出')).toBeInTheDocument()
+})
+
+it('preserves edited source when submission is rejected and allows another attempt', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockRejectedValueOnce(new ApiError(400, { reason: 'ERROR_REASON_SUBMISSION_INVALID_SOURCE' }))
+    .mockResolvedValueOnce({ id: 'submission-43', state: 'queued' })
+  render(<CodeEditor slug="first-occurrence" />)
+  const user = userEvent.setup()
+  const source = screen.getByRole('textbox', { name: 'Python 源码' })
+  await user.clear(source)
+  expect(screen.getByRole('button', { name: '提交' })).toBeDisabled()
+  await user.type(source, 'print(42)')
+  await user.click(screen.getByRole('button', { name: '提交' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('提交失败，源码须包含有效内容，且最多 64 KiB。')
+  expect(source).toHaveValue('print(42)')
+  await user.click(screen.getByRole('button', { name: '提交' }))
+
+  expect(await screen.findByText('submission-43')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(request).toHaveBeenLastCalledWith('/v1/submissions', {
+    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(42)' },
+  })
+})

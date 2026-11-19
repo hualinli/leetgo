@@ -105,7 +105,7 @@
 
 **web**
 
-- `web/` 中的 React 应用仅通过公开 HTTP JSON API 调用 `api/auth/v1` 与 `api/problem/v1`。浏览器不得调用内部 `user.v1` 契约。
+- `web/` 中的 React 应用仅通过公开 HTTP JSON API 调用鉴权、题库和提交服务。浏览器不得调用内部契约。
 - 公开 HTTP API 采用 **protobuf JSON 映射（protojson）**。字段为 lowerCamelCase，时间戳为 RFC3339 格式，枚举使用名称。这些规则由官方 `contrib/encoding/json/v3` 编解码器提供。鉴权转换留在 `web/src/features/auth/wire.ts`，UI 模型使用 camelCase。
 - 修改后在 `web/` 中运行 `pnpm typecheck`、`pnpm test` 和 `pnpm lint`。
 
