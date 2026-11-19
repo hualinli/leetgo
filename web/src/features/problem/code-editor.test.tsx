@@ -157,3 +157,42 @@ it('preserves edited source when submission is rejected and allows another attem
     method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(42)' },
   })
 })
+
+it('submits unchanged source only once per language and enables submission after an edit', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockResolvedValueOnce({ id: 'python-first', state: 'queued' })
+    .mockResolvedValueOnce({ id: 'go-first', state: 'queued' })
+    .mockResolvedValueOnce({ id: 'python-edited', state: 'queued' })
+  render(<CodeEditor slug="first-occurrence" />)
+  const user = userEvent.setup()
+  const language = screen.getByRole('combobox', { name: '语言' })
+  await user.click(screen.getByRole('button', { name: '提交' }))
+
+  const submitted = await screen.findByRole('button', { name: '已提交' })
+  expect(submitted).toBeDisabled()
+  expect(screen.getByRole('button', { name: '试跑' })).toBeEnabled()
+  await user.click(submitted)
+  expect(request).toHaveBeenCalledTimes(1)
+
+  await user.selectOptions(language, 'go')
+  await user.click(screen.getByRole('button', { name: '提交' }))
+  expect(await screen.findByText('go-first')).toBeInTheDocument()
+  await user.selectOptions(language, 'python')
+  expect(screen.getByText('python-first')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
+
+  const source = screen.getByRole('textbox', { name: 'Python 源码' })
+  await user.clear(source)
+  await user.type(source, 'print(123)')
+  expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
+
+  await user.clear(source)
+  await user.type(source, 'print(456)')
+  await user.click(screen.getByRole('button', { name: '提交' }))
+  expect(await screen.findByText('python-edited')).toBeInTheDocument()
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(request).toHaveBeenLastCalledWith('/v1/submissions', {
+    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(456)' },
+  })
+})

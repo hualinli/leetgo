@@ -13,6 +13,7 @@ type RunResult = {
 }
 
 type SubmissionReceipt = { id: string; state: string }
+type Language = 'python' | 'go'
 
 const verdictLabels: Record<string, string> = {
   OK: '运行成功',
@@ -33,7 +34,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
 }) {
   const hasSamples = sampleCount > 0
   const [sampleNumber, setSampleNumber] = useState(hasSamples ? 1 : 0)
-  const [language, setLanguage] = useState<'python' | 'go'>('python')
+  const [language, setLanguage] = useState<Language>('python')
   const [goMode, setGoMode] = useState<'free' | 'all'>('all')
   const [python, setPython] = useState(defaultSource?.trim() ? defaultSource : 'print(123)')
   const [go, setGo] = useState(goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n')
@@ -43,10 +44,13 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
   const [error, setError] = useState('')
   const activeRun = useRef<AbortController | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [receipt, setReceipt] = useState<SubmissionReceipt>()
+  const [latestSubmissions, setLatestSubmissions] = useState<Partial<Record<Language, SubmissionReceipt & { source: string }>>>({})
   const [submissionError, setSubmissionError] = useState('')
   const activeSubmission = useRef(false)
+  const receipt = latestSubmissions[language]
+  const alreadySubmitted = receipt?.source === source
   const canSend = Boolean(source.trim())
+  const canSubmit = canSend && !alreadySubmitted
   const runSample = hasSamples && sampleNumber > 0
   const runAllSamples = hasSamples && goMode === 'all'
 
@@ -96,10 +100,9 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
   }
 
   async function submit() {
-    if (activeSubmission.current || !canSend) return
+    if (activeSubmission.current || !canSubmit) return
     activeSubmission.current = true
     setSubmitting(true)
-    setReceipt(undefined)
     setSubmissionError('')
     try {
       const response = await authorizedRequest<SubmissionReceipt>('/v1/submissions', {
@@ -110,7 +113,10 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
         setSubmissionError('服务未返回提交编号，暂时无法确认提交结果。')
         return
       }
-      setReceipt(response)
+      setLatestSubmissions((previous) => ({
+        ...previous,
+        [language]: { id: response.id, state: response.state, source },
+      }))
     } catch (cause) {
       setSubmissionError(describeSubmissionError(cause))
     } finally {
@@ -132,6 +138,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
               setLanguage(event.target.value === 'go' ? 'go' : 'python')
               setResult(undefined)
               setError('')
+              setSubmissionError('')
             }}
             className="ml-2 rounded-lg border border-line bg-panel p-2 text-ink"
           >
@@ -145,7 +152,10 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
             className="mt-2 block w-full rounded-xl border border-line bg-panel p-4 font-mono text-sm text-ink"
             rows={12}
             value={source}
-            onChange={(event) => (language === 'go' ? setGo : setPython)(event.target.value)}
+            onChange={(event) => {
+              (language === 'go' ? setGo : setPython)(event.target.value)
+              setSubmissionError('')
+            }}
             spellCheck={false}
             disabled={pending || submitting}
           />
@@ -196,8 +206,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
                 : runSample ? '试跑样例' : '试跑'}
             </Button>
           </div>
-          <Button type="button" className="ml-auto" onClick={submit} loading={submitting} disabled={!canSend}>
-            {submitting ? '提交中…' : '提交'}
+          <Button type="button" className="ml-auto" onClick={submit} loading={submitting} disabled={!canSubmit}>
+            {submitting ? '提交中…' : alreadySubmitted ? '已提交' : '提交'}
           </Button>
         </div>
       </form>
@@ -205,7 +215,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
       {receipt && (
         <div role="status" aria-label="提交状态" className="mt-5 rounded-xl border border-accent/25 bg-panel p-4">
           <p className="font-medium text-accent">
-            {receipt.state === 'queued' ? '已提交，等待判题' : '已提交'}
+            {alreadySubmitted ? '已提交' : '上次提交'}
+            {receipt.state === 'queued' && '，等待判题'}
           </p>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-muted">
             提交 ID <code className="font-mono text-ink">{receipt.id}</code>
