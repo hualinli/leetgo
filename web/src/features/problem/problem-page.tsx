@@ -1,7 +1,9 @@
 import { Link } from '@tanstack/react-router'
+import { lazy, Suspense } from 'react'
 import { useSession } from '../auth/queries'
-import { CodeEditor } from './code-editor'
 import { difficultyLabels } from './difficulty'
+
+const CodeEditor = lazy(() => import('./code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
 export type Problem = {
   slug: string
@@ -49,13 +51,15 @@ export function ProblemPage({ problem }: { problem: Problem }) {
         </section>
       ))}
       {session.data ? (
-        <CodeEditor
-          key={`${session.data.id}/${problem.slug}`}
-          slug={problem.slug}
-          defaultSource={problem.templates?.python}
-          goSource={problem.templates?.go}
-          sampleCount={sampleCount}
-        />
+        <Suspense fallback={<p role="status" className="mt-10 text-sm text-muted">正在加载代码编辑器…</p>}>
+          <CodeEditor
+            key={`${session.data.id}/${problem.slug}`}
+            slug={problem.slug}
+            defaultSource={problem.templates?.python}
+            goSource={problem.templates?.go}
+            sampleCount={sampleCount}
+          />
+        </Suspense>
       ) : !session.isPending ? (
         <p className="mt-10 border-t border-line pt-7 text-sm text-muted">
           <Link

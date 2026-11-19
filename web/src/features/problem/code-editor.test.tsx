@@ -1,5 +1,6 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { EditorView } from 'codemirror'
 import { expect, it, vi } from 'vitest'
 import { ApiError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
@@ -9,11 +10,22 @@ vi.mock('../auth/session', () => ({
   authorizedRequest: vi.fn(),
 }))
 
+function pythonEditor() {
+  const content = screen.getByRole('textbox', { name: 'Python 源码' })
+  const view = EditorView.findFromDOM(content)
+  if (!view) throw new Error('找不到 Python 编辑器')
+  return view
+}
+
+function replaceSource(view: EditorView, source: string) {
+  act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: source } }))
+}
+
 it('runs Python source alone and displays stdout', async () => {
   vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict: 'OK', stdout: '123\n' })
   render(<CodeEditor slug="first-occurrence" />)
 
-  expect(screen.getByRole('textbox', { name: 'Python 源码' })).toHaveValue('print(123)')
+  expect(pythonEditor().state.doc.toString()).toBe('print(123)')
   await userEvent.setup().click(screen.getByRole('button', { name: '试跑' }))
 
   expect(authorizedRequest).toHaveBeenCalledWith('/v1/runs', {
@@ -21,7 +33,7 @@ it('runs Python source alone and displays stdout', async () => {
     method: 'POST',
     body: { source: 'print(123)' },
   })
-  expect(await screen.findByText('123')).toBeInTheDocument()
+  expect(within(await screen.findByRole('status', { name: '试跑结果' })).getByText('123')).toBeInTheDocument()
 })
 
 it('runs Go against all samples and renders the expected and actual output', async () => {
@@ -32,6 +44,7 @@ it('runs Go against all samples and renders the expected and actual output', asy
   render(<CodeEditor slug="first-occurrence" sampleCount={1} goSource="package main" />)
   const user = userEvent.setup()
   await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  expect(within(screen.getByRole('textbox', { name: 'Go 源码' })).getByText('package', { selector: 'span' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: '试跑全部样例' }))
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
@@ -115,6 +128,7 @@ it('submits the selected language and keeps the submission receipt separate from
 
   const submitting = screen.getByRole('button', { name: '提交中…' })
   expect(submitting).toBeDisabled()
+  expect(screen.getByRole('textbox', { name: 'Go 源码' })).toHaveAttribute('aria-readonly', 'true')
   expect(screen.queryByRole('status', { name: '提交状态' })).not.toBeInTheDocument()
   await user.click(submitting)
   await user.click(screen.getByRole('button', { name: '试跑' }))
@@ -141,14 +155,14 @@ it('preserves edited source when submission is rejected and allows another attem
     .mockResolvedValueOnce({ id: 'submission-43', state: 'queued' })
   render(<CodeEditor slug="first-occurrence" />)
   const user = userEvent.setup()
-  const source = screen.getByRole('textbox', { name: 'Python 源码' })
-  await user.clear(source)
+  const editor = pythonEditor()
+  replaceSource(editor, '')
   expect(screen.getByRole('button', { name: '提交' })).toBeDisabled()
-  await user.type(source, 'print(42)')
+  replaceSource(editor, 'print(42)')
   await user.click(screen.getByRole('button', { name: '提交' }))
 
   expect(await screen.findByRole('alert')).toHaveTextContent('提交失败，源码须包含有效内容，且最多 64 KiB。')
-  expect(source).toHaveValue('print(42)')
+  expect(editor.state.doc.toString()).toBe('print(42)')
   await user.click(screen.getByRole('button', { name: '提交' }))
 
   expect(await screen.findByText('submission-43')).toBeInTheDocument()
@@ -182,17 +196,36 @@ it('submits unchanged source only once per language and enables submission after
   expect(screen.getByText('python-first')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
 
-  const source = screen.getByRole('textbox', { name: 'Python 源码' })
-  await user.clear(source)
-  await user.type(source, 'print(123)')
+  const editor = pythonEditor()
+  replaceSource(editor, 'print(0)')
+  replaceSource(editor, 'print(123)')
   expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
 
-  await user.clear(source)
-  await user.type(source, 'print(456)')
+  replaceSource(editor, 'print(456)')
   await user.click(screen.getByRole('button', { name: '提交' }))
   expect(await screen.findByText('python-edited')).toBeInTheDocument()
   expect(request).toHaveBeenCalledTimes(3)
   expect(request).toHaveBeenLastCalledWith('/v1/submissions', {
     method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(456)' },
+  })
+})
+
+it('offers Python completions and submits the completed source', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request.mockResolvedValueOnce({ id: 'completed', state: 'queued' })
+  render(<CodeEditor slug="first-occurrence" defaultSource={'if True:\n    pri'} />)
+  const editor = pythonEditor()
+  expect(within(editor.contentDOM).getByText('if', { selector: 'span' })).toBeInTheDocument()
+  act(() => {
+    editor.focus()
+    editor.dispatch({ selection: { anchor: editor.state.doc.length } })
+  })
+  fireEvent.keyDown(editor.contentDOM, { key: ' ', code: 'Space', ctrlKey: true })
+  await userEvent.setup().click(await screen.findByRole('option', { name: 'print' }))
+  await userEvent.setup().click(screen.getByRole('button', { name: '提交' }))
+
+  expect(await screen.findByText('completed')).toBeInTheDocument()
+  expect(request).toHaveBeenCalledWith('/v1/submissions', {
+    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'if True:\n    print' },
   })
 })

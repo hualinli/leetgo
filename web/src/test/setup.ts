@@ -19,6 +19,10 @@ Object.defineProperty(window, 'matchMedia', {
 
 window.scrollTo = () => {}
 
+// jsdom 缺少编辑器测量光标与选区所用的 Range 几何方法。
+Range.prototype.getClientRects ??= () => document.createElement('div').getClientRects()
+Range.prototype.getBoundingClientRect ??= () => new DOMRect()
+
 class ResizeObserverStub {
   observe() {}
   unobserve() {}

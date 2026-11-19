@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/button'
 import { ApiError, NetworkError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
+import { SourceEditor, type Language } from './source-editor'
 
 type RunResult = {
   verdict: string
@@ -13,7 +14,6 @@ type RunResult = {
 }
 
 type SubmissionReceipt = { id: string; state: string }
-type Language = 'python' | 'go'
 
 const verdictLabels: Record<string, string> = {
   OK: '运行成功',
@@ -146,20 +146,16 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
             <option value="go">Go</option>
           </select>
         </label>
-        <label className="block text-sm text-muted">
-          {language === 'go' ? 'Go 源码' : 'Python 源码'}
-          <textarea
-            className="mt-2 block w-full rounded-xl border border-line bg-panel p-4 font-mono text-sm text-ink"
-            rows={12}
-            value={source}
-            onChange={(event) => {
-              (language === 'go' ? setGo : setPython)(event.target.value)
-              setSubmissionError('')
-            }}
-            spellCheck={false}
-            disabled={pending || submitting}
-          />
-        </label>
+        <SourceEditor
+          key={language}
+          language={language}
+          initialSource={source}
+          readOnly={pending || submitting}
+          onChange={(nextSource) => {
+            (language === 'go' ? setGo : setPython)(nextSource)
+            setSubmissionError('')
+          }}
+        />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             {hasSamples && language === 'python' && (
