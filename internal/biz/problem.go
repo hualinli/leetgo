@@ -11,7 +11,12 @@ var (
 	ErrProblemNotFound      = errors.NotFound(v1.ErrorReason_PROBLEM_NOT_FOUND.String(), "problem not found")
 	ErrProblemInvalidSlug   = errors.BadRequest(v1.ErrorReason_PROBLEM_INVALID_SLUG.String(), "invalid problem slug")
 	ErrProblemInvalidCursor = errors.BadRequest(v1.ErrorReason_PROBLEM_INVALID_CURSOR.String(), "invalid problem cursor")
+	ErrProblemSlugExists    = errors.Conflict(v1.ErrorReason_PROBLEM_SLUG_EXISTS.String(), "problem slug already exists")
 )
+
+func ErrProblemInvalidContent(message string) error {
+	return errors.BadRequest(v1.ErrorReason_PROBLEM_INVALID_CONTENT.String(), message)
+}
 
 type Problem struct {
 	Slug          string
@@ -42,6 +47,7 @@ type ProblemSummary struct {
 type ProblemRepo interface {
 	ListPublished(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
+	CreatePublished(context.Context, Problem, []string) (int32, error)
 }
 
 type ProblemUsecase struct {
@@ -54,6 +60,10 @@ func NewProblemUsecase(repo ProblemRepo) *ProblemUsecase {
 
 func (uc *ProblemUsecase) GetPublished(ctx context.Context, slug string) (*Problem, error) {
 	return uc.repo.GetPublished(ctx, slug)
+}
+
+func (uc *ProblemUsecase) CreatePublished(ctx context.Context, problem Problem, tags []string) (int32, error) {
+	return uc.repo.CreatePublished(ctx, problem, tags)
 }
 
 const problemPageSize = 30

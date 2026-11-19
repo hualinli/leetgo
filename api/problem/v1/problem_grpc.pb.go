@@ -19,8 +19,9 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ProblemService_ListProblems_FullMethodName = "/problem.v1.ProblemService/ListProblems"
-	ProblemService_GetProblem_FullMethodName   = "/problem.v1.ProblemService/GetProblem"
+	ProblemService_ListProblems_FullMethodName  = "/problem.v1.ProblemService/ListProblems"
+	ProblemService_GetProblem_FullMethodName    = "/problem.v1.ProblemService/GetProblem"
+	ProblemService_CreateProblem_FullMethodName = "/problem.v1.ProblemService/CreateProblem"
 )
 
 // ProblemServiceClient is the client API for ProblemService service.
@@ -29,8 +30,13 @@ const (
 type ProblemServiceClient interface {
 	ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...grpc.CallOption) (*ListProblemsResponse, error)
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, in *GetProblemRequest, opts ...grpc.CallOption) (*Problem, error)
+	// 管理员创建并立即发布一道标准输入输出题目。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	CreateProblem(ctx context.Context, in *CreateProblemRequest, opts ...grpc.CallOption) (*Problem, error)
 }
 
 type problemServiceClient struct {
@@ -61,14 +67,29 @@ func (c *problemServiceClient) GetProblem(ctx context.Context, in *GetProblemReq
 	return out, nil
 }
 
+func (c *problemServiceClient) CreateProblem(ctx context.Context, in *CreateProblemRequest, opts ...grpc.CallOption) (*Problem, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Problem)
+	err := c.cc.Invoke(ctx, ProblemService_CreateProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ProblemServiceServer is the server API for ProblemService service.
 // All implementations must embed UnimplementedProblemServiceServer
 // for forward compatibility.
 type ProblemServiceServer interface {
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
+	// 管理员创建并立即发布一道标准输入输出题目。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	CreateProblem(context.Context, *CreateProblemRequest) (*Problem, error)
 	mustEmbedUnimplementedProblemServiceServer()
 }
 
@@ -84,6 +105,9 @@ func (UnimplementedProblemServiceServer) ListProblems(context.Context, *ListProb
 }
 func (UnimplementedProblemServiceServer) GetProblem(context.Context, *GetProblemRequest) (*Problem, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetProblem not implemented")
+}
+func (UnimplementedProblemServiceServer) CreateProblem(context.Context, *CreateProblemRequest) (*Problem, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateProblem not implemented")
 }
 func (UnimplementedProblemServiceServer) mustEmbedUnimplementedProblemServiceServer() {}
 func (UnimplementedProblemServiceServer) testEmbeddedByValue()                        {}
@@ -142,6 +166,24 @@ func _ProblemService_GetProblem_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ProblemService_CreateProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).CreateProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_CreateProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).CreateProblem(ctx, req.(*CreateProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ProblemService_ServiceDesc is the grpc.ServiceDesc for ProblemService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -156,6 +198,10 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetProblem",
 			Handler:    _ProblemService_GetProblem_Handler,
+		},
+		{
+			MethodName: "CreateProblem",
+			Handler:    _ProblemService_CreateProblem_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -17,11 +17,17 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationProblemServiceCreateProblem = "/problem.v1.ProblemService/CreateProblem"
 const OperationProblemServiceGetProblem = "/problem.v1.ProblemService/GetProblem"
 const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProblems"
 
 type ProblemServiceHTTPServer interface {
+	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	CreateProblem(context.Context, *CreateProblemRequest) (*Problem, error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
@@ -31,6 +37,7 @@ func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServ
 	r := s.Route("/")
 	r.Handle("GET", "/v1/problems", _ProblemService_ListProblems0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/problems/{slug}", _ProblemService_GetProblem0_HTTP_Handler(srv))
+	r.Handle("POST", "/v1/admin/problems", _ProblemService_CreateProblem0_HTTP_Handler(srv))
 }
 
 func _ProblemService_ListProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
@@ -74,8 +81,32 @@ func _ProblemService_GetProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func
 	}
 }
 
+func _ProblemService_CreateProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CreateProblemRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceCreateProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CreateProblem(ctx, req.(*CreateProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*Problem)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProblemServiceHTTPClient interface {
+	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	CreateProblem(ctx context.Context, req *CreateProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, req *GetProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
 	ListProblems(ctx context.Context, req *ListProblemsRequest, opts ...http.CallOption) (rsp *ListProblemsResponse, err error)
@@ -89,7 +120,28 @@ func NewProblemServiceHTTPClient(client *http.Client) ProblemServiceHTTPClient {
 	return &ProblemServiceHTTPClientImpl{client}
 }
 
+// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
+// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+func (c *ProblemServiceHTTPClientImpl) CreateProblem(ctx context.Context, in *CreateProblemRequest, opts ...http.CallOption) (*Problem, error) {
+	var out Problem
+	pattern := "/v1/admin/problems"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProblemServiceCreateProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 // 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 func (c *ProblemServiceHTTPClientImpl) GetProblem(ctx context.Context, in *GetProblemRequest, opts ...http.CallOption) (*Problem, error) {
 	var out Problem

@@ -6,6 +6,28 @@ info:
     title: LeetGo API
     version: 0.0.1
 paths:
+    /v1/admin/problems:
+        post:
+            tags:
+                - ProblemService
+            description: |-
+                管理员创建并立即发布一道标准输入输出题目。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: ProblemService_CreateProblem
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/problem.v1.CreateProblemRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.Problem'
     /v1/auth/change-password:
         post:
             tags:
@@ -153,6 +175,7 @@ paths:
                 - ProblemService
             description: |-
                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
                  采用面向资源的命名，与本仓库 auth/user 领域保持一致。
             operationId: ProblemService_GetProblem
             parameters:
@@ -319,6 +342,39 @@ components:
                 updatedAt:
                     type: string
                     format: date-time
+        problem.v1.CreateProblemRequest:
+            type: object
+            properties:
+                slug:
+                    type: string
+                    description: 唯一标识，最多 64 个字符，由小写字母、数字和连字符组成。
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                statementMd:
+                    type: string
+                timeLimitMs:
+                    type: integer
+                    format: int32
+                memoryLimitKb:
+                    type: integer
+                    format: int32
+                samples:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                    description: 至少一个样例，发布后以请求中的顺序展示。
+                templates:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 可选的起始代码，仅支持 python 和 go。
         problem.v1.ListProblemsResponse:
             type: object
             properties:

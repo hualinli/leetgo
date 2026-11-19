@@ -2,13 +2,17 @@ package data
 
 import (
 	"context"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/data/sqlc"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type problemRepo struct {
@@ -22,6 +26,62 @@ func NewProblemRepo(data *Data) biz.ProblemRepo {
 type problemSample struct {
 	Input          string `json:"input"`
 	ExpectedOutput string `json:"expected_output"`
+}
+
+func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, tags []string) (int32, error) {
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return 0, err
+	}
+	templatesJSON, err := json.Marshal(problem.Templates)
+	if err != nil {
+		return 0, err
+	}
+
+	problemID, versionID := newProblemID(), newProblemID()
+	var no int32
+	err = pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
+		queries := r.data.queries.WithTx(tx)
+		// 先建立题目和版本的外键关系，再发布。事务提交前外部不可见。
+		if err := queries.InsertProblem(ctx, sqlc.InsertProblemParams{
+			ID: problemID, Slug: problem.Slug, Title: problem.Title, Difficulty: problem.Difficulty, Tags: tagsJSON,
+		}); err != nil {
+			return err
+		}
+		if err := queries.InsertFirstProblemVersion(ctx, sqlc.InsertFirstProblemVersionParams{
+			ID: versionID, ProblemID: problemID, StatementMd: problem.StatementMD, RunMode: problem.Mode,
+			TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB, Templates: templatesJSON,
+		}); err != nil {
+			return err
+		}
+		for i, sample := range problem.Samples {
+			if err := queries.InsertProblemSample(ctx, sqlc.InsertProblemSampleParams{
+				ID: newProblemID(), ProblemVersionID: versionID, Ordinal: int32(i + 1),
+				SampleInput:    pgtype.Text{String: sample.Input, Valid: true},
+				SampleExpected: pgtype.Text{String: sample.ExpectedOutput, Valid: true},
+			}); err != nil {
+				return err
+			}
+		}
+		number, err := queries.PublishProblem(ctx, sqlc.PublishProblemParams{
+			ID: problemID, CurrentVersionID: pgtype.Text{String: versionID, Valid: true},
+		})
+		no = number.Int32
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "problem_slug_key" {
+		return 0, biz.ErrProblemSlugExists
+	}
+	if err != nil {
+		return 0, err
+	}
+	return no, nil
+}
+
+func newProblemID() string {
+	id := uuid.New()
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(id[:])
 }
 
 func (r *problemRepo) GetPublished(ctx context.Context, slug string) (*biz.Problem, error) {

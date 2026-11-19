@@ -12,9 +12,17 @@ service ProblemService {
   }
 
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   // 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
   rpc GetProblem(GetProblemRequest) returns (Problem) {
     option (google.api.http) = {get: "/v1/problems/{slug}"};
+  }
+
+  // 管理员创建并立即发布一道标准输入输出题目。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CreateProblem(CreateProblemRequest) returns (Problem) {
+    option (google.api.http) = {post: "/v1/admin/problems" body: "*"};
   }
 }
 
@@ -85,6 +93,21 @@ message ProblemSummary {
 
 message GetProblemRequest {
   string slug = 1;
+}
+
+message CreateProblemRequest {
+  // 唯一标识，最多 64 个字符，由小写字母、数字和连字符组成。
+  string slug = 1;
+  string title = 2;
+  Difficulty difficulty = 3;
+  repeated string tags = 4;
+  string statement_md = 5;
+  int32 time_limit_ms = 6;
+  int32 memory_limit_kb = 7;
+  // 至少一个样例，发布后以请求中的顺序展示。
+  repeated Sample samples = 8;
+  // 可选的起始代码，仅支持 python 和 go。
+  map<string, string> templates = 9;
 }
 
 message Problem {

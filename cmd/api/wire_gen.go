@@ -55,7 +55,7 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 	}
 	authService := service.NewAuthService(usecase, proxyPolicy)
 	problemServiceClient := newProblemClient(clientConn)
-	problems := gateway2.NewProblems(problemServiceClient)
+	problems := gateway2.NewProblems(problemServiceClient, authService, users)
 	runner, cleanup4, err := newJudgeRunner()
 	if err != nil {
 		cleanup3()

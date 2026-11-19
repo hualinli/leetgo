@@ -37,6 +37,12 @@ const (
 	ErrorReason_RUN_LIMIT_UNAVAILABLE    ErrorReason = 10
 	ErrorReason_RUN_FILE_ERROR           ErrorReason = 11
 	ErrorReason_RUN_UNAVAILABLE          ErrorReason = 12
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	ErrorReason_PROBLEM_ADMIN_REQUIRED ErrorReason = 13
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	ErrorReason_PROBLEM_INVALID_CONTENT ErrorReason = 14
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	ErrorReason_PROBLEM_SLUG_EXISTS ErrorReason = 15
 )
 
 // Enum value maps for ErrorReason.
@@ -55,6 +61,9 @@ var (
 		10: "RUN_LIMIT_UNAVAILABLE",
 		11: "RUN_FILE_ERROR",
 		12: "RUN_UNAVAILABLE",
+		13: "PROBLEM_ADMIN_REQUIRED",
+		14: "PROBLEM_INVALID_CONTENT",
+		15: "PROBLEM_SLUG_EXISTS",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED": 0,
@@ -70,6 +79,9 @@ var (
 		"RUN_LIMIT_UNAVAILABLE":    10,
 		"RUN_FILE_ERROR":           11,
 		"RUN_UNAVAILABLE":          12,
+		"PROBLEM_ADMIN_REQUIRED":   13,
+		"PROBLEM_INVALID_CONTENT":  14,
+		"PROBLEM_SLUG_EXISTS":      15,
 	}
 )
 
@@ -105,7 +117,7 @@ var File_problem_v1_error_reason_proto protoreflect.FileDescriptor
 const file_problem_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
 	"\x1dproblem/v1/error_reason.proto\x12\n" +
-	"problem.v1*\xcc\x02\n" +
+	"problem.v1*\x9e\x03\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PROBLEM_NOT_FOUND\x10\x01\x12\x18\n" +
@@ -120,7 +132,10 @@ const file_problem_v1_error_reason_proto_rawDesc = "" +
 	"\x15RUN_LIMIT_UNAVAILABLE\x10\n" +
 	"\x12\x12\n" +
 	"\x0eRUN_FILE_ERROR\x10\v\x12\x13\n" +
-	"\x0fRUN_UNAVAILABLE\x10\fB.Z,github.com/hualinli/leetgo/api/problem/v1;v1b\x06proto3"
+	"\x0fRUN_UNAVAILABLE\x10\f\x12\x1a\n" +
+	"\x16PROBLEM_ADMIN_REQUIRED\x10\r\x12\x1b\n" +
+	"\x17PROBLEM_INVALID_CONTENT\x10\x0e\x12\x17\n" +
+	"\x13PROBLEM_SLUG_EXISTS\x10\x0fB.Z,github.com/hualinli/leetgo/api/problem/v1;v1b\x06proto3"
 
 var (
 	file_problem_v1_error_reason_proto_rawDescOnce sync.Once

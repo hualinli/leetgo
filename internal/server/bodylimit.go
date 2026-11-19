@@ -7,9 +7,7 @@ import (
 )
 
 // maxRequestBodyBytes bounds JSON request bodies before the Kratos decoder
-// reads them. The largest legitimate body is a run submission capped at 64 KiB
-// of source; 1 MiB leaves room for JSON escaping without letting an
-// unauthenticated request buffer arbitrary memory.
+// reads them.
 const maxRequestBodyBytes = 1 << 20
 
 // limitBody rejects oversized request bodies before any handler or rate

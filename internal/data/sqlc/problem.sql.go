@@ -56,6 +56,84 @@ func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPubl
 	return i, err
 }
 
+const insertFirstProblemVersion = `-- name: InsertFirstProblemVersion :exec
+INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
+VALUES ($1, $2, 1, $3,
+        jsonb_build_object('mode', $4::text), $5,
+        $6, $7)
+`
+
+type InsertFirstProblemVersionParams struct {
+	ID            string `db:"id" json:"id"`
+	ProblemID     string `db:"problem_id" json:"problem_id"`
+	StatementMd   string `db:"statement_md" json:"statement_md"`
+	RunMode       string `db:"run_mode" json:"run_mode"`
+	TimeLimitMs   int32  `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb int32  `db:"memory_limit_kb" json:"memory_limit_kb"`
+	Templates     []byte `db:"templates" json:"templates"`
+}
+
+func (q *Queries) InsertFirstProblemVersion(ctx context.Context, arg InsertFirstProblemVersionParams) error {
+	_, err := q.db.Exec(ctx, insertFirstProblemVersion,
+		arg.ID,
+		arg.ProblemID,
+		arg.StatementMd,
+		arg.RunMode,
+		arg.TimeLimitMs,
+		arg.MemoryLimitKb,
+		arg.Templates,
+	)
+	return err
+}
+
+const insertProblem = `-- name: InsertProblem :exec
+INSERT INTO problem (id, slug, title, difficulty, tags, status)
+VALUES ($1, $2, $3, $4, $5, 'staging')
+`
+
+type InsertProblemParams struct {
+	ID         string `db:"id" json:"id"`
+	Slug       string `db:"slug" json:"slug"`
+	Title      string `db:"title" json:"title"`
+	Difficulty int16  `db:"difficulty" json:"difficulty"`
+	Tags       []byte `db:"tags" json:"tags"`
+}
+
+func (q *Queries) InsertProblem(ctx context.Context, arg InsertProblemParams) error {
+	_, err := q.db.Exec(ctx, insertProblem,
+		arg.ID,
+		arg.Slug,
+		arg.Title,
+		arg.Difficulty,
+		arg.Tags,
+	)
+	return err
+}
+
+const insertProblemSample = `-- name: InsertProblemSample :exec
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected)
+VALUES ($1, $2, 'sample', $3, $4, $5)
+`
+
+type InsertProblemSampleParams struct {
+	ID               string      `db:"id" json:"id"`
+	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
+	Ordinal          int32       `db:"ordinal" json:"ordinal"`
+	SampleInput      pgtype.Text `db:"sample_input" json:"sample_input"`
+	SampleExpected   pgtype.Text `db:"sample_expected" json:"sample_expected"`
+}
+
+func (q *Queries) InsertProblemSample(ctx context.Context, arg InsertProblemSampleParams) error {
+	_, err := q.db.Exec(ctx, insertProblemSample,
+		arg.ID,
+		arg.ProblemVersionID,
+		arg.Ordinal,
+		arg.SampleInput,
+		arg.SampleExpected,
+	)
+	return err
+}
+
 const listPublishedProblems = `-- name: ListPublishedProblems :many
 SELECT slug, title, difficulty, tags, no
 FROM problem
@@ -103,4 +181,22 @@ func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedPr
 		return nil, err
 	}
 	return items, nil
+}
+
+const publishProblem = `-- name: PublishProblem :one
+UPDATE problem SET current_version_id = $2, status = 'published'
+WHERE id = $1
+RETURNING no
+`
+
+type PublishProblemParams struct {
+	ID               string      `db:"id" json:"id"`
+	CurrentVersionID pgtype.Text `db:"current_version_id" json:"current_version_id"`
+}
+
+func (q *Queries) PublishProblem(ctx context.Context, arg PublishProblemParams) (pgtype.Int4, error) {
+	row := q.db.QueryRow(ctx, publishProblem, arg.ID, arg.CurrentVersionID)
+	var no pgtype.Int4
+	err := row.Scan(&no)
+	return no, err
 }
