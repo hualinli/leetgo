@@ -20,6 +20,7 @@ type User struct {
 	Email, Nickname, AvatarURL, PasswordHash string
 	CreatedAt, UpdatedAt                     time.Time
 	CredentialVersion                        int64
+	Role                                     string
 }
 
 type UserUpdate struct{ Nickname, AvatarURL *string }

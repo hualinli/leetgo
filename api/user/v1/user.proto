@@ -29,6 +29,8 @@ message User {
   // 该哈希仅在内部可信契约中返回。
   string password_hash = 7;
   int64 credential_version = 8;
+  // 只读角色，由数据库维护。
+  string role = 9;
 }
 message CreateUserRequest { string email = 1; string nickname = 2; string password_hash = 3; }
 message GetUserRequest { string id = 1; }

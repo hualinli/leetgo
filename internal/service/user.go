@@ -34,7 +34,7 @@ func (s *UserService) CreateUser(ctx context.Context, req *v1.CreateUserRequest)
 	if err != nil {
 		return nil, err
 	}
-	return &v1.User{Id: u.ID.String(), Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, PasswordHash: u.PasswordHash, CredentialVersion: u.CredentialVersion, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
+	return &v1.User{Id: u.ID.String(), Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, PasswordHash: u.PasswordHash, CredentialVersion: u.CredentialVersion, Role: u.Role, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
 }
 func (s *UserService) GetUser(ctx context.Context, req *v1.GetUserRequest) (*v1.User, error) {
 	id, err := uuid.Parse(req.GetId())
@@ -45,7 +45,7 @@ func (s *UserService) GetUser(ctx context.Context, req *v1.GetUserRequest) (*v1.
 	if err != nil {
 		return nil, err
 	}
-	return &v1.User{Id: u.ID.String(), Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, PasswordHash: u.PasswordHash, CredentialVersion: u.CredentialVersion, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
+	return &v1.User{Id: u.ID.String(), Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, PasswordHash: u.PasswordHash, CredentialVersion: u.CredentialVersion, Role: u.Role, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
 }
 func (s *UserService) GetUserByEmail(ctx context.Context, req *v1.GetUserByEmailRequest) (*v1.User, error) {
 	email := strings.ToLower(strings.TrimSpace(req.GetEmail()))
@@ -56,7 +56,7 @@ func (s *UserService) GetUserByEmail(ctx context.Context, req *v1.GetUserByEmail
 	if err != nil {
 		return nil, err
 	}
-	return &v1.User{Id: u.ID.String(), Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, PasswordHash: u.PasswordHash, CredentialVersion: u.CredentialVersion, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
+	return &v1.User{Id: u.ID.String(), Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, PasswordHash: u.PasswordHash, CredentialVersion: u.CredentialVersion, Role: u.Role, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
 }
 func (s *UserService) UpdateUser(ctx context.Context, req *v1.UpdateUserRequest) (*v1.User, error) {
 	if req.GetUser() == nil || req.GetUpdateMask() == nil || len(req.GetUpdateMask().GetPaths()) == 0 {
@@ -96,7 +96,7 @@ func (s *UserService) UpdateUser(ctx context.Context, req *v1.UpdateUserRequest)
 	if err != nil {
 		return nil, err
 	}
-	return &v1.User{Id: updated.ID.String(), Email: updated.Email, Nickname: updated.Nickname, AvatarUrl: updated.AvatarURL, PasswordHash: updated.PasswordHash, CredentialVersion: updated.CredentialVersion, CreatedAt: timestamppb.New(updated.CreatedAt), UpdatedAt: timestamppb.New(updated.UpdatedAt)}, nil
+	return &v1.User{Id: updated.ID.String(), Email: updated.Email, Nickname: updated.Nickname, AvatarUrl: updated.AvatarURL, PasswordHash: updated.PasswordHash, CredentialVersion: updated.CredentialVersion, Role: updated.Role, CreatedAt: timestamppb.New(updated.CreatedAt), UpdatedAt: timestamppb.New(updated.UpdatedAt)}, nil
 }
 func (s *UserService) UpdatePassword(ctx context.Context, req *v1.UpdatePasswordRequest) (*emptypb.Empty, error) {
 	id, err := uuid.Parse(req.GetId())

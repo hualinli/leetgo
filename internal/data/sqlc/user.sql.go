@@ -13,7 +13,7 @@ import (
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, email, nickname, password_hash)
-VALUES ($1, $2, $3, $4) RETURNING id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version
+VALUES ($1, $2, $3, $4) RETURNING id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version, role
 `
 
 type CreateUserParams struct {
@@ -40,12 +40,13 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CredentialVersion,
+		&i.Role,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version FROM users WHERE id = $1
+SELECT id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version, role FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
@@ -60,12 +61,13 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CredentialVersion,
+		&i.Role,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version FROM users WHERE email = $1
+SELECT id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version, role FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -80,6 +82,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CredentialVersion,
+		&i.Role,
 	)
 	return i, err
 }
@@ -88,7 +91,7 @@ const updateUser = `-- name: UpdateUser :one
 UPDATE users SET nickname = CASE WHEN $1::boolean THEN $2::text ELSE nickname END,
   avatar_url = CASE WHEN $3::boolean THEN $4::text ELSE avatar_url END,
   updated_at = now()
-WHERE id = $5 RETURNING id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version
+WHERE id = $5 RETURNING id, email, nickname, avatar_url, password_hash, created_at, updated_at, credential_version, role
 `
 
 type UpdateUserParams struct {
@@ -117,6 +120,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CredentialVersion,
+		&i.Role,
 	)
 	return i, err
 }

@@ -43,6 +43,14 @@ func TestUserServiceValidatesAndNormalizes(t *testing.T) {
 	if repo.user.Email != "example@example.com" || repo.user.Nickname != "Alice" {
 		t.Fatalf("unexpected user: %+v", repo.user)
 	}
+	repo.user.Role = "admin"
+	user, err := svc.GetUser(ctx, &v1.GetUserRequest{Id: repo.user.ID.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user.GetRole() != "admin" {
+		t.Fatalf("internal user role = %q, want admin", user.GetRole())
+	}
 	_, err = svc.UpdateUser(ctx, &v1.UpdateUserRequest{User: &v1.User{Id: repo.user.ID.String(), Nickname: " Bob "}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"nickname"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +61,10 @@ func TestUserServiceValidatesAndNormalizes(t *testing.T) {
 	_, err = svc.UpdateUser(ctx, &v1.UpdateUserRequest{User: &v1.User{Id: repo.user.ID.String(), PasswordHash: "oops"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"password_hash"}}})
 	if err == nil {
 		t.Fatal("expected forbidden field to be rejected")
+	}
+	_, err = svc.UpdateUser(ctx, &v1.UpdateUserRequest{User: &v1.User{Id: repo.user.ID.String(), Role: "user"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"role"}}})
+	if err == nil {
+		t.Fatal("expected role update to be rejected")
 	}
 	_, err = svc.UpdateUser(ctx, &v1.UpdateUserRequest{User: &v1.User{Id: repo.user.ID.String(), AvatarUrl: "javascript:alert(1)"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"avatar_url"}}})
 	if err == nil {

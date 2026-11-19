@@ -14,7 +14,7 @@ type Users struct{ client v1.UserServiceClient }
 
 func NewUsers(client v1.UserServiceClient) *Users { return &Users{client: client} }
 func convert(u *v1.User) *biz.User {
-	return &biz.User{ID: u.GetId(), Email: u.GetEmail(), Nickname: u.GetNickname(), AvatarURL: u.GetAvatarUrl(), PasswordHash: u.GetPasswordHash(), CredentialVersion: u.GetCredentialVersion(), CreatedAt: u.GetCreatedAt().AsTime(), UpdatedAt: u.GetUpdatedAt().AsTime()}
+	return &biz.User{ID: u.GetId(), Email: u.GetEmail(), Nickname: u.GetNickname(), AvatarURL: u.GetAvatarUrl(), PasswordHash: u.GetPasswordHash(), CredentialVersion: u.GetCredentialVersion(), Role: u.GetRole(), CreatedAt: u.GetCreatedAt().AsTime(), UpdatedAt: u.GetUpdatedAt().AsTime()}
 }
 func mapError(err error) error {
 	if err == nil {

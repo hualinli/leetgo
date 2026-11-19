@@ -15,7 +15,7 @@ type userRepo struct{ data *Data }
 
 func NewUserRepo(data *Data) biz.UserRepo { return &userRepo{data: data} }
 func userToBiz(po sqlc.User) *biz.User {
-	return &biz.User{ID: po.ID, Email: po.Email, Nickname: po.Nickname, AvatarURL: po.AvatarUrl, PasswordHash: po.PasswordHash, CredentialVersion: po.CredentialVersion, CreatedAt: po.CreatedAt, UpdatedAt: po.UpdatedAt}
+	return &biz.User{ID: po.ID, Email: po.Email, Nickname: po.Nickname, AvatarURL: po.AvatarUrl, PasswordHash: po.PasswordHash, CredentialVersion: po.CredentialVersion, Role: po.Role, CreatedAt: po.CreatedAt, UpdatedAt: po.UpdatedAt}
 }
 func userError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
