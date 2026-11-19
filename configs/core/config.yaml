@@ -3,6 +3,7 @@ server:
     addr: 127.0.0.1:9001
     timeout: 5s
 data:
+  rabbitmq_url: ${RABBITMQ_URL:amqp://leetgo:leetgo@127.0.0.1:5672/}
   database:
     driver: postgres
     source: ${DATABASE_SOURCE:postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}

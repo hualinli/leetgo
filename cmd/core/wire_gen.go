@@ -13,6 +13,7 @@ import (
 	"github.com/hualinli/leetgo/internal/data"
 	"github.com/hualinli/leetgo/internal/server"
 	"github.com/hualinli/leetgo/internal/service"
+	"github.com/hualinli/leetgo/internal/submission/queue"
 )
 
 // Injectors from wire.go:
@@ -32,8 +33,16 @@ func wireApp(confServer *conf.Server, confData *conf.Data) (*kratos.App, func(),
 	submissionUsecase := biz.NewSubmissionUsecase(submissionRepo)
 	submissionService := service.NewSubmissionService(submissionUsecase)
 	grpcServer := server.NewCoreServer(confServer, userService, problemService, submissionService)
-	app := newApp(grpcServer)
+	submissionJobRepo := data.NewSubmissionJobRepo(dataData)
+	publisher, err := newSubmissionPublisher(confData)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	dispatcher := queue.NewDispatcher(submissionJobRepo, publisher)
+	app, cleanup2 := newApp(grpcServer, dispatcher)
 	return app, func() {
+		cleanup2()
 		cleanup()
 	}, nil
 }

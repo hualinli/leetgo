@@ -20,8 +20,17 @@ func NewSubmissionRepo(data *Data) biz.SubmissionRepo {
 }
 
 func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID, submission biz.Submission) (*biz.Submission, error) {
-	row, err := r.data.queries.InsertSubmission(ctx, sqlc.InsertSubmissionParams{
-		ID: newRecordID(), UserID: userID, Slug: submission.Slug, Lang: submission.Language, Code: submission.Source,
+	var row sqlc.Submission
+	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
+		queries := r.data.queries.WithTx(tx)
+		var err error
+		row, err = queries.InsertSubmission(ctx, sqlc.InsertSubmissionParams{
+			ID: newRecordID(), UserID: userID, Slug: submission.Slug, Lang: submission.Language, Code: submission.Source,
+		})
+		if err != nil {
+			return err
+		}
+		return queries.InsertJudgeJob(ctx, sqlc.InsertJudgeJobParams{ID: newRecordID(), SubmissionID: row.ID})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrProblemNotFound

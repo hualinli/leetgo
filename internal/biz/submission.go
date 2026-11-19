@@ -32,6 +32,10 @@ type SubmissionRepo interface {
 	GetOwnedSubmission(context.Context, uuid.UUID, string) (*Submission, error)
 }
 
+type SubmissionJobRepo interface {
+	PublishNextSubmissionJob(context.Context, func(context.Context, string) error) (bool, error)
+}
+
 type SubmissionUsecase struct {
 	repo SubmissionRepo
 }

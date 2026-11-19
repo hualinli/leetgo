@@ -1,6 +1,7 @@
 package data
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -71,6 +72,20 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 	}
 	submissions := NewSubmissionRepo(data)
 	input := biz.Submission{Slug: slug, Language: "python", Source: "print(3)\n"}
+	if _, err := data.pool.Exec(ctx, "ALTER TABLE judge_job ADD CONSTRAINT reject_judge_job CHECK (false)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := submissions.CreateSubmission(ctx, owner.ID, input); err == nil {
+		t.Fatal("submission succeeded with a rejected job")
+	}
+	var count int
+	if err := data.pool.QueryRow(ctx, "SELECT count(*) FROM submission").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("submissions after job insert failed = %d, error = %v", count, err)
+	}
+	if _, err := data.pool.Exec(ctx, "ALTER TABLE judge_job DROP CONSTRAINT reject_judge_job"); err != nil {
+		t.Fatal(err)
+	}
+
 	first, err := submissions.CreateSubmission(ctx, owner.ID, input)
 	if err != nil {
 		t.Fatal(err)
@@ -106,5 +121,29 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 	got, err := submissions.GetOwnedSubmission(ctx, owner.ID, first.ID)
 	if err != nil || *got != *first {
 		t.Fatalf("read archived problem's submission = %+v, %v, want %+v", got, err, first)
+	}
+
+	jobs := NewSubmissionJobRepo(data)
+	unavailable := errors.New("broker unavailable")
+	var failedJob string
+	published, err := jobs.PublishNextSubmissionJob(ctx, func(_ context.Context, id string) error {
+		failedJob = id
+		return unavailable
+	})
+	if published || !errors.Is(err, unavailable) || failedJob == "" {
+		t.Fatalf("failed publish: published = %t, job = %q, error = %v", published, failedJob, err)
+	}
+	var retriedJobs []string
+	confirm := func(_ context.Context, id string) error {
+		retriedJobs = append(retriedJobs, id)
+		return nil
+	}
+	for _, want := range []bool{true, true, false} {
+		if published, err := jobs.PublishNextSubmissionJob(ctx, confirm); err != nil || published != want {
+			t.Fatalf("dispatch = %t, want %t, error = %v", published, want, err)
+		}
+	}
+	if len(retriedJobs) != 2 || retriedJobs[0] != failedJob || retriedJobs[0] == retriedJobs[1] {
+		t.Fatalf("published jobs = %v, want two distinct jobs starting with %q", retriedJobs, failedJob)
 	}
 }

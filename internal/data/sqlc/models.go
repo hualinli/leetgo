@@ -11,6 +11,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type JudgeJob struct {
+	ID           string             `db:"id" json:"id"`
+	SubmissionID string             `db:"submission_id" json:"submission_id"`
+	CreatedAt    time.Time          `db:"created_at" json:"created_at"`
+	PublishedAt  pgtype.Timestamptz `db:"published_at" json:"published_at"`
+}
+
 type Problem struct {
 	ID               string      `db:"id" json:"id"`
 	Slug             string      `db:"slug" json:"slug"`

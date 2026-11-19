@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log/slog"
 	"os"
 	"strconv"
+	"sync"
 
 	"github.com/go-kratos/kratos/v3"
 	"github.com/go-kratos/kratos/v3/config"
@@ -12,10 +14,23 @@ import (
 	"github.com/go-kratos/kratos/v3/config/file"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
 	"github.com/hualinli/leetgo/internal/conf"
+	"github.com/hualinli/leetgo/internal/submission/queue"
 )
 
-func newApp(gs *grpc.Server) *kratos.App {
-	return kratos.New(kratos.Name("leetgo.core"), kratos.Server(gs))
+func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher) (*kratos.App, func()) {
+	var stop context.CancelFunc
+	var wg sync.WaitGroup
+	app := kratos.New(kratos.Name("leetgo.core"), kratos.Server(gs), kratos.BeforeStart(func(ctx context.Context) error {
+		ctx, stop = context.WithCancel(ctx)
+		wg.Go(func() { dispatcher.Run(ctx) })
+		return nil
+	}))
+	return app, func() {
+		if stop != nil {
+			stop()
+			wg.Wait()
+		}
+	}
 }
 func main() {
 	path := flag.String("conf", "configs/core/config.yaml", "config file")
@@ -31,8 +46,15 @@ func main() {
 		slog.Error("scan config", "err", err)
 		os.Exit(1)
 	}
+	if cfg.Data == nil {
+		slog.Error("data config required")
+		os.Exit(1)
+	}
+	if value, ok := os.LookupEnv("RABBITMQ_URL"); ok {
+		cfg.Data.RabbitmqUrl = value
+	}
 	if source, ok := os.LookupEnv("DATABASE_SOURCE"); ok {
-		if cfg.Data == nil || cfg.Data.Database == nil {
+		if cfg.Data.Database == nil {
 			slog.Error("database config required")
 			os.Exit(1)
 		}
@@ -44,7 +66,7 @@ func main() {
 			slog.Error("invalid CORE_AUTO_MIGRATE")
 			os.Exit(1)
 		}
-		if cfg.Data == nil || cfg.Data.Database == nil {
+		if cfg.Data.Database == nil {
 			slog.Error("database config required")
 			os.Exit(1)
 		}
