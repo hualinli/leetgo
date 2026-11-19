@@ -41,6 +41,52 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/problem.v1.Problem'
+    /v1/admin/problems/{slug}:
+        delete:
+            tags:
+                - ProblemService
+            description: |-
+                管理员下架题目，保留题号和所有版本。已下架的题目可重复调用。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: ProblemService_DeleteProblem
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+        patch:
+            tags:
+                - ProblemService
+            description: |-
+                管理员更新已发布题目的题面或公开样例，并发布新版本。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: ProblemService_UpdateProblem
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/problem.v1.UpdateProblemRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.Problem'
     /v1/auth/change-password:
         post:
             tags:
@@ -512,6 +558,22 @@ components:
                     type: string
                 expectedOutput:
                     type: string
+        problem.v1.UpdateProblemRequest:
+            type: object
+            properties:
+                slug:
+                    type: string
+                statementMd:
+                    type: string
+                samples:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                    description: 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
+                updateMask:
+                    type: string
+                    description: 必填，仅支持 statement_md 和 samples。
+                    format: field-mask
 tags:
     - name: AuthService
     - name: ProblemService

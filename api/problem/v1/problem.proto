@@ -3,6 +3,8 @@ syntax = "proto3";
 package problem.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
 
 option go_package = "github.com/hualinli/leetgo/api/problem/v1;v1";
 
@@ -23,6 +25,20 @@ service ProblemService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CreateProblem(CreateProblemRequest) returns (Problem) {
     option (google.api.http) = {post: "/v1/admin/problems" body: "*"};
+  }
+
+  // 管理员更新已发布题目的题面或公开样例，并发布新版本。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdateProblem(UpdateProblemRequest) returns (Problem) {
+    option (google.api.http) = {patch: "/v1/admin/problems/{slug}" body: "*"};
+  }
+
+  // 管理员下架题目，保留题号和所有版本。已下架的题目可重复调用。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DeleteProblem(DeleteProblemRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/admin/problems/{slug}"};
   }
 }
 
@@ -108,6 +124,19 @@ message CreateProblemRequest {
   repeated Sample samples = 8;
   // 可选的起始代码，仅支持 python 和 go。
   map<string, string> templates = 9;
+}
+
+message UpdateProblemRequest {
+  string slug = 1;
+  string statement_md = 2;
+  // 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
+  repeated Sample samples = 3;
+  // 必填，仅支持 statement_md 和 samples。
+  google.protobuf.FieldMask update_mask = 4;
+}
+
+message DeleteProblemRequest {
+  string slug = 1;
 }
 
 message Problem {

@@ -9,6 +9,7 @@ package v1
 import (
 	context "context"
 	http "github.com/go-kratos/kratos/v3/transport/http"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -18,19 +19,29 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationProblemServiceCreateProblem = "/problem.v1.ProblemService/CreateProblem"
+const OperationProblemServiceDeleteProblem = "/problem.v1.ProblemService/DeleteProblem"
 const OperationProblemServiceGetProblem = "/problem.v1.ProblemService/GetProblem"
 const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProblems"
+const OperationProblemServiceUpdateProblem = "/problem.v1.ProblemService/UpdateProblem"
 
 type ProblemServiceHTTPServer interface {
 	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	CreateProblem(context.Context, *CreateProblemRequest) (*Problem, error)
+	// DeleteProblem 管理员下架题目，保留题号和所有版本。已下架的题目可重复调用。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	DeleteProblem(context.Context, *DeleteProblemRequest) (*emptypb.Empty, error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
+	// UpdateProblem 管理员更新已发布题目的题面或公开样例，并发布新版本。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	UpdateProblem(context.Context, *UpdateProblemRequest) (*Problem, error)
 }
 
 func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServer) {
@@ -38,6 +49,8 @@ func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServ
 	r.Handle("GET", "/v1/problems", _ProblemService_ListProblems0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/problems/{slug}", _ProblemService_GetProblem0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/admin/problems", _ProblemService_CreateProblem0_HTTP_Handler(srv))
+	r.Handle("PATCH", "/v1/admin/problems/{slug}", _ProblemService_UpdateProblem0_HTTP_Handler(srv))
+	r.Handle("DELETE", "/v1/admin/problems/{slug}", _ProblemService_DeleteProblem0_HTTP_Handler(srv))
 }
 
 func _ProblemService_ListProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
@@ -100,16 +113,68 @@ func _ProblemService_CreateProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) f
 	}
 }
 
+func _ProblemService_UpdateProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UpdateProblemRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceUpdateProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateProblem(ctx, req.(*UpdateProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*Problem)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_DeleteProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteProblemRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceDeleteProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteProblem(ctx, req.(*DeleteProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProblemServiceHTTPClient interface {
 	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	CreateProblem(ctx context.Context, req *CreateProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
+	// DeleteProblem 管理员下架题目，保留题号和所有版本。已下架的题目可重复调用。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	DeleteProblem(ctx context.Context, req *DeleteProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, req *GetProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
 	ListProblems(ctx context.Context, req *ListProblemsRequest, opts ...http.CallOption) (rsp *ListProblemsResponse, err error)
+	// UpdateProblem 管理员更新已发布题目的题面或公开样例，并发布新版本。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	UpdateProblem(ctx context.Context, req *UpdateProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
 }
 
 type ProblemServiceHTTPClientImpl struct {
@@ -134,6 +199,25 @@ func (c *ProblemServiceHTTPClientImpl) CreateProblem(ctx context.Context, in *Cr
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteProblem 管理员下架题目，保留题号和所有版本。已下架的题目可重复调用。
+// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+func (c *ProblemServiceHTTPClientImpl) DeleteProblem(ctx context.Context, in *DeleteProblemRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/admin/problems/{slug}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceDeleteProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +253,26 @@ func (c *ProblemServiceHTTPClientImpl) ListProblems(ctx context.Context, in *Lis
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateProblem 管理员更新已发布题目的题面或公开样例，并发布新版本。
+// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+func (c *ProblemServiceHTTPClientImpl) UpdateProblem(ctx context.Context, in *UpdateProblemRequest, opts ...http.CallOption) (*Problem, error) {
+	var out Problem
+	pattern := "/v1/admin/problems/{slug}"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProblemServiceUpdateProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PATCH", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

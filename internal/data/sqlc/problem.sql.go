@@ -11,6 +11,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const archiveProblem = `-- name: ArchiveProblem :execrows
+UPDATE problem SET status = 'archived'
+WHERE slug = $1 AND status IN ('published', 'archived')
+`
+
+func (q *Queries) ArchiveProblem(ctx context.Context, slug string) (int64, error) {
+	result, err := q.db.Exec(ctx, archiveProblem, slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const copyProblemVersionCases = `-- name: CopyProblemVersionCases :exec
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected, input_ref, expected_ref)
+SELECT ids.target_id, $1, src.kind, src.ordinal,
+       src.sample_input, src.sample_expected, src.input_ref, src.expected_ref
+FROM (
+    SELECT unnest($2::text[]) AS source_id,
+           unnest($3::text[]) AS target_id
+) ids
+JOIN test_case src ON src.id = ids.source_id::char(26)
+`
+
+type CopyProblemVersionCasesParams struct {
+	VersionID string   `db:"version_id" json:"version_id"`
+	SourceIds []string `db:"source_ids" json:"source_ids"`
+	TargetIds []string `db:"target_ids" json:"target_ids"`
+}
+
+func (q *Queries) CopyProblemVersionCases(ctx context.Context, arg CopyProblemVersionCasesParams) error {
+	_, err := q.db.Exec(ctx, copyProblemVersionCases, arg.VersionID, arg.SourceIds, arg.TargetIds)
+	return err
+}
+
 const getPublishedProblem = `-- name: GetPublishedProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
@@ -86,6 +121,27 @@ func (q *Queries) InsertFirstProblemVersion(ctx context.Context, arg InsertFirst
 	return err
 }
 
+const insertNextProblemVersion = `-- name: InsertNextProblemVersion :exec
+INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
+SELECT $1, src.problem_id,
+       (SELECT max(ver) + 1 FROM problem_version WHERE problem_id = src.problem_id),
+       COALESCE($2::text, src.statement_md),
+       src.contract_json, src.time_limit_ms, src.memory_limit_kb, src.templates
+FROM problem_version src
+WHERE src.id = $3
+`
+
+type InsertNextProblemVersionParams struct {
+	ID          string      `db:"id" json:"id"`
+	StatementMd pgtype.Text `db:"statement_md" json:"statement_md"`
+	PreviousID  string      `db:"previous_id" json:"previous_id"`
+}
+
+func (q *Queries) InsertNextProblemVersion(ctx context.Context, arg InsertNextProblemVersionParams) error {
+	_, err := q.db.Exec(ctx, insertNextProblemVersion, arg.ID, arg.StatementMd, arg.PreviousID)
+	return err
+}
+
 const insertProblem = `-- name: InsertProblem :exec
 INSERT INTO problem (id, slug, title, difficulty, tags, status)
 VALUES ($1, $2, $3, $4, $5, 'staging')
@@ -132,6 +188,36 @@ func (q *Queries) InsertProblemSample(ctx context.Context, arg InsertProblemSamp
 		arg.SampleExpected,
 	)
 	return err
+}
+
+const listProblemVersionCaseIDs = `-- name: ListProblemVersionCaseIDs :many
+SELECT id FROM test_case
+WHERE problem_version_id = $1 AND ($2::boolean OR kind <> 'sample')
+`
+
+type ListProblemVersionCaseIDsParams struct {
+	ProblemVersionID string `db:"problem_version_id" json:"problem_version_id"`
+	CopySamples      bool   `db:"copy_samples" json:"copy_samples"`
+}
+
+func (q *Queries) ListProblemVersionCaseIDs(ctx context.Context, arg ListProblemVersionCaseIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listProblemVersionCaseIDs, arg.ProblemVersionID, arg.CopySamples)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPublishedProblems = `-- name: ListPublishedProblems :many
@@ -183,6 +269,24 @@ func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedPr
 	return items, nil
 }
 
+const lockPublishedProblem = `-- name: LockPublishedProblem :one
+SELECT id, current_version_id FROM problem
+WHERE slug = $1 AND status = 'published'
+FOR UPDATE
+`
+
+type LockPublishedProblemRow struct {
+	ID               string      `db:"id" json:"id"`
+	CurrentVersionID pgtype.Text `db:"current_version_id" json:"current_version_id"`
+}
+
+func (q *Queries) LockPublishedProblem(ctx context.Context, slug string) (LockPublishedProblemRow, error) {
+	row := q.db.QueryRow(ctx, lockPublishedProblem, slug)
+	var i LockPublishedProblemRow
+	err := row.Scan(&i.ID, &i.CurrentVersionID)
+	return i, err
+}
+
 const publishProblem = `-- name: PublishProblem :one
 UPDATE problem SET current_version_id = $2, status = 'published'
 WHERE id = $1
@@ -199,4 +303,18 @@ func (q *Queries) PublishProblem(ctx context.Context, arg PublishProblemParams) 
 	var no pgtype.Int4
 	err := row.Scan(&no)
 	return no, err
+}
+
+const setCurrentProblemVersion = `-- name: SetCurrentProblemVersion :exec
+UPDATE problem SET current_version_id = $2 WHERE id = $1
+`
+
+type SetCurrentProblemVersionParams struct {
+	ID               string      `db:"id" json:"id"`
+	CurrentVersionID pgtype.Text `db:"current_version_id" json:"current_version_id"`
+}
+
+func (q *Queries) SetCurrentProblemVersion(ctx context.Context, arg SetCurrentProblemVersionParams) error {
+	_, err := q.db.Exec(ctx, setCurrentProblemVersion, arg.ID, arg.CurrentVersionID)
+	return err
 }

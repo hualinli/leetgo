@@ -10,6 +10,8 @@ import (
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
+	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -645,6 +647,120 @@ func (x *CreateProblemRequest) GetTemplates() map[string]string {
 	return nil
 }
 
+type UpdateProblemRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Slug        string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	StatementMd string                 `protobuf:"bytes,2,opt,name=statement_md,json=statementMd,proto3" json:"statement_md,omitempty"`
+	// 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
+	Samples []*Sample `protobuf:"bytes,3,rep,name=samples,proto3" json:"samples,omitempty"`
+	// 必填，仅支持 statement_md 和 samples。
+	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,4,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateProblemRequest) Reset() {
+	*x = UpdateProblemRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateProblemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateProblemRequest) ProtoMessage() {}
+
+func (x *UpdateProblemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateProblemRequest.ProtoReflect.Descriptor instead.
+func (*UpdateProblemRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *UpdateProblemRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *UpdateProblemRequest) GetStatementMd() string {
+	if x != nil {
+		return x.StatementMd
+	}
+	return ""
+}
+
+func (x *UpdateProblemRequest) GetSamples() []*Sample {
+	if x != nil {
+		return x.Samples
+	}
+	return nil
+}
+
+func (x *UpdateProblemRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
+	if x != nil {
+		return x.UpdateMask
+	}
+	return nil
+}
+
+type DeleteProblemRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteProblemRequest) Reset() {
+	*x = DeleteProblemRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteProblemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteProblemRequest) ProtoMessage() {}
+
+func (x *DeleteProblemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteProblemRequest.ProtoReflect.Descriptor instead.
+func (*DeleteProblemRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DeleteProblemRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
 type Problem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
@@ -665,7 +781,7 @@ type Problem struct {
 
 func (x *Problem) Reset() {
 	*x = Problem{}
-	mi := &file_problem_v1_problem_proto_msgTypes[8]
+	mi := &file_problem_v1_problem_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -677,7 +793,7 @@ func (x *Problem) String() string {
 func (*Problem) ProtoMessage() {}
 
 func (x *Problem) ProtoReflect() protoreflect.Message {
-	mi := &file_problem_v1_problem_proto_msgTypes[8]
+	mi := &file_problem_v1_problem_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -690,7 +806,7 @@ func (x *Problem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Problem.ProtoReflect.Descriptor instead.
 func (*Problem) Descriptor() ([]byte, []int) {
-	return file_problem_v1_problem_proto_rawDescGZIP(), []int{8}
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Problem) GetSlug() string {
@@ -773,7 +889,7 @@ type Sample struct {
 
 func (x *Sample) Reset() {
 	*x = Sample{}
-	mi := &file_problem_v1_problem_proto_msgTypes[9]
+	mi := &file_problem_v1_problem_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -785,7 +901,7 @@ func (x *Sample) String() string {
 func (*Sample) ProtoMessage() {}
 
 func (x *Sample) ProtoReflect() protoreflect.Message {
-	mi := &file_problem_v1_problem_proto_msgTypes[9]
+	mi := &file_problem_v1_problem_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -798,7 +914,7 @@ func (x *Sample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sample.ProtoReflect.Descriptor instead.
 func (*Sample) Descriptor() ([]byte, []int) {
-	return file_problem_v1_problem_proto_rawDescGZIP(), []int{9}
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Sample) GetInput() string {
@@ -820,7 +936,7 @@ var File_problem_v1_problem_proto protoreflect.FileDescriptor
 const file_problem_v1_problem_proto_rawDesc = "" +
 	"\n" +
 	"\x18problem/v1/problem.proto\x12\n" +
-	"problem.v1\x1a\x1cgoogle/api/annotations.proto\"\x7f\n" +
+	"problem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\"\x7f\n" +
 	"\x10RunSampleRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12#\n" +
@@ -871,7 +987,15 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\ttemplates\x18\t \x03(\v2/.problem.v1.CreateProblemRequest.TemplatesEntryR\ttemplates\x1a<\n" +
 	"\x0eTemplatesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xac\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb8\x01\n" +
+	"\x14UpdateProblemRequest\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12!\n" +
+	"\fstatement_md\x18\x02 \x01(\tR\vstatementMd\x12,\n" +
+	"\asamples\x18\x03 \x03(\v2\x12.problem.v1.SampleR\asamples\x12;\n" +
+	"\vupdate_mask\x18\x04 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
+	"updateMask\"*\n" +
+	"\x14DeleteProblemRequest\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xac\x03\n" +
 	"\aProblem\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
@@ -897,12 +1021,14 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\x16DIFFICULTY_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fDIFFICULTY_EASY\x10\x01\x12\x15\n" +
 	"\x11DIFFICULTY_MEDIUM\x10\x02\x12\x13\n" +
-	"\x0fDIFFICULTY_HARD\x10\x032\xbf\x02\n" +
+	"\x0fDIFFICULTY_HARD\x10\x032\x9b\x04\n" +
 	"\x0eProblemService\x12g\n" +
 	"\fListProblems\x12\x1f.problem.v1.ListProblemsRequest\x1a .problem.v1.ListProblemsResponse\"\x14\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/problems\x12]\n" +
 	"\n" +
 	"GetProblem\x12\x1d.problem.v1.GetProblemRequest\x1a\x13.problem.v1.Problem\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/problems/{slug}\x12e\n" +
-	"\rCreateProblem\x12 .problem.v1.CreateProblemRequest\x1a\x13.problem.v1.Problem\"\x1d\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/v1/admin/problems2i\n" +
+	"\rCreateProblem\x12 .problem.v1.CreateProblemRequest\x1a\x13.problem.v1.Problem\"\x1d\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/v1/admin/problems\x12l\n" +
+	"\rUpdateProblem\x12 .problem.v1.UpdateProblemRequest\x1a\x13.problem.v1.Problem\"$\x82\xd3\xe4\x93\x02\x1e:\x01*2\x19/v1/admin/problems/{slug}\x12l\n" +
+	"\rDeleteProblem\x12 .problem.v1.DeleteProblemRequest\x1a\x16.google.protobuf.Empty\"!\x82\xd3\xe4\x93\x02\x1b*\x19/v1/admin/problems/{slug}2i\n" +
 	"\n" +
 	"RunService\x12[\n" +
 	"\tRunSample\x12\x1c.problem.v1.RunSampleRequest\x1a\x1b.problem.v1.RunSampleResult\"\x13\x82\xd3\xe4\x93\x02\r:\x01*\"\b/v1/runsB.Z,github.com/hualinli/leetgo/api/problem/v1;v1b\x06proto3"
@@ -920,45 +1046,55 @@ func file_problem_v1_problem_proto_rawDescGZIP() []byte {
 }
 
 var file_problem_v1_problem_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_problem_v1_problem_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_problem_v1_problem_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_problem_v1_problem_proto_goTypes = []any{
-	(Difficulty)(0),              // 0: problem.v1.Difficulty
-	(*RunSampleRequest)(nil),     // 1: problem.v1.RunSampleRequest
-	(*RunSampleResult)(nil),      // 2: problem.v1.RunSampleResult
-	(*RunCaseResult)(nil),        // 3: problem.v1.RunCaseResult
-	(*ListProblemsRequest)(nil),  // 4: problem.v1.ListProblemsRequest
-	(*ListProblemsResponse)(nil), // 5: problem.v1.ListProblemsResponse
-	(*ProblemSummary)(nil),       // 6: problem.v1.ProblemSummary
-	(*GetProblemRequest)(nil),    // 7: problem.v1.GetProblemRequest
-	(*CreateProblemRequest)(nil), // 8: problem.v1.CreateProblemRequest
-	(*Problem)(nil),              // 9: problem.v1.Problem
-	(*Sample)(nil),               // 10: problem.v1.Sample
-	nil,                          // 11: problem.v1.CreateProblemRequest.TemplatesEntry
-	nil,                          // 12: problem.v1.Problem.TemplatesEntry
+	(Difficulty)(0),               // 0: problem.v1.Difficulty
+	(*RunSampleRequest)(nil),      // 1: problem.v1.RunSampleRequest
+	(*RunSampleResult)(nil),       // 2: problem.v1.RunSampleResult
+	(*RunCaseResult)(nil),         // 3: problem.v1.RunCaseResult
+	(*ListProblemsRequest)(nil),   // 4: problem.v1.ListProblemsRequest
+	(*ListProblemsResponse)(nil),  // 5: problem.v1.ListProblemsResponse
+	(*ProblemSummary)(nil),        // 6: problem.v1.ProblemSummary
+	(*GetProblemRequest)(nil),     // 7: problem.v1.GetProblemRequest
+	(*CreateProblemRequest)(nil),  // 8: problem.v1.CreateProblemRequest
+	(*UpdateProblemRequest)(nil),  // 9: problem.v1.UpdateProblemRequest
+	(*DeleteProblemRequest)(nil),  // 10: problem.v1.DeleteProblemRequest
+	(*Problem)(nil),               // 11: problem.v1.Problem
+	(*Sample)(nil),                // 12: problem.v1.Sample
+	nil,                           // 13: problem.v1.CreateProblemRequest.TemplatesEntry
+	nil,                           // 14: problem.v1.Problem.TemplatesEntry
+	(*fieldmaskpb.FieldMask)(nil), // 15: google.protobuf.FieldMask
+	(*emptypb.Empty)(nil),         // 16: google.protobuf.Empty
 }
 var file_problem_v1_problem_proto_depIdxs = []int32{
 	3,  // 0: problem.v1.RunSampleResult.cases:type_name -> problem.v1.RunCaseResult
 	6,  // 1: problem.v1.ListProblemsResponse.problems:type_name -> problem.v1.ProblemSummary
 	0,  // 2: problem.v1.ProblemSummary.difficulty:type_name -> problem.v1.Difficulty
 	0,  // 3: problem.v1.CreateProblemRequest.difficulty:type_name -> problem.v1.Difficulty
-	10, // 4: problem.v1.CreateProblemRequest.samples:type_name -> problem.v1.Sample
-	11, // 5: problem.v1.CreateProblemRequest.templates:type_name -> problem.v1.CreateProblemRequest.TemplatesEntry
-	0,  // 6: problem.v1.Problem.difficulty:type_name -> problem.v1.Difficulty
-	10, // 7: problem.v1.Problem.samples:type_name -> problem.v1.Sample
-	12, // 8: problem.v1.Problem.templates:type_name -> problem.v1.Problem.TemplatesEntry
-	4,  // 9: problem.v1.ProblemService.ListProblems:input_type -> problem.v1.ListProblemsRequest
-	7,  // 10: problem.v1.ProblemService.GetProblem:input_type -> problem.v1.GetProblemRequest
-	8,  // 11: problem.v1.ProblemService.CreateProblem:input_type -> problem.v1.CreateProblemRequest
-	1,  // 12: problem.v1.RunService.RunSample:input_type -> problem.v1.RunSampleRequest
-	5,  // 13: problem.v1.ProblemService.ListProblems:output_type -> problem.v1.ListProblemsResponse
-	9,  // 14: problem.v1.ProblemService.GetProblem:output_type -> problem.v1.Problem
-	9,  // 15: problem.v1.ProblemService.CreateProblem:output_type -> problem.v1.Problem
-	2,  // 16: problem.v1.RunService.RunSample:output_type -> problem.v1.RunSampleResult
-	13, // [13:17] is the sub-list for method output_type
-	9,  // [9:13] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	12, // 4: problem.v1.CreateProblemRequest.samples:type_name -> problem.v1.Sample
+	13, // 5: problem.v1.CreateProblemRequest.templates:type_name -> problem.v1.CreateProblemRequest.TemplatesEntry
+	12, // 6: problem.v1.UpdateProblemRequest.samples:type_name -> problem.v1.Sample
+	15, // 7: problem.v1.UpdateProblemRequest.update_mask:type_name -> google.protobuf.FieldMask
+	0,  // 8: problem.v1.Problem.difficulty:type_name -> problem.v1.Difficulty
+	12, // 9: problem.v1.Problem.samples:type_name -> problem.v1.Sample
+	14, // 10: problem.v1.Problem.templates:type_name -> problem.v1.Problem.TemplatesEntry
+	4,  // 11: problem.v1.ProblemService.ListProblems:input_type -> problem.v1.ListProblemsRequest
+	7,  // 12: problem.v1.ProblemService.GetProblem:input_type -> problem.v1.GetProblemRequest
+	8,  // 13: problem.v1.ProblemService.CreateProblem:input_type -> problem.v1.CreateProblemRequest
+	9,  // 14: problem.v1.ProblemService.UpdateProblem:input_type -> problem.v1.UpdateProblemRequest
+	10, // 15: problem.v1.ProblemService.DeleteProblem:input_type -> problem.v1.DeleteProblemRequest
+	1,  // 16: problem.v1.RunService.RunSample:input_type -> problem.v1.RunSampleRequest
+	5,  // 17: problem.v1.ProblemService.ListProblems:output_type -> problem.v1.ListProblemsResponse
+	11, // 18: problem.v1.ProblemService.GetProblem:output_type -> problem.v1.Problem
+	11, // 19: problem.v1.ProblemService.CreateProblem:output_type -> problem.v1.Problem
+	11, // 20: problem.v1.ProblemService.UpdateProblem:output_type -> problem.v1.Problem
+	16, // 21: problem.v1.ProblemService.DeleteProblem:output_type -> google.protobuf.Empty
+	2,  // 22: problem.v1.RunService.RunSample:output_type -> problem.v1.RunSampleResult
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_problem_v1_problem_proto_init() }
@@ -972,7 +1108,7 @@ func file_problem_v1_problem_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_problem_v1_problem_proto_rawDesc), len(file_problem_v1_problem_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

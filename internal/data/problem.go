@@ -54,14 +54,8 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 		}); err != nil {
 			return err
 		}
-		for i, sample := range problem.Samples {
-			if err := queries.InsertProblemSample(ctx, sqlc.InsertProblemSampleParams{
-				ID: newProblemID(), ProblemVersionID: versionID, Ordinal: int32(i + 1),
-				SampleInput:    pgtype.Text{String: sample.Input, Valid: true},
-				SampleExpected: pgtype.Text{String: sample.ExpectedOutput, Valid: true},
-			}); err != nil {
-				return err
-			}
+		if err := insertProblemSamples(ctx, queries, versionID, problem.Samples); err != nil {
+			return err
 		}
 		number, err := queries.PublishProblem(ctx, sqlc.PublishProblemParams{
 			ID: problemID, CurrentVersionID: pgtype.Text{String: versionID, Valid: true},
@@ -79,13 +73,100 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 	return no, nil
 }
 
+func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update biz.ProblemUpdate) (*biz.Problem, error) {
+	var updated *biz.Problem
+	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
+		queries := r.data.queries.WithTx(tx)
+		current, err := queries.LockPublishedProblem(ctx, slug)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return biz.ErrProblemNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		previousID, versionID := current.CurrentVersionID.String, newProblemID()
+		var statement pgtype.Text
+		if update.StatementMD != nil {
+			statement = pgtype.Text{String: *update.StatementMD, Valid: true}
+		}
+		if err := queries.InsertNextProblemVersion(ctx, sqlc.InsertNextProblemVersionParams{
+			ID: versionID, PreviousID: previousID, StatementMd: statement,
+		}); err != nil {
+			return err
+		}
+		if err := copyProblemVersionCases(ctx, queries, previousID, versionID, update.Samples == nil); err != nil {
+			return err
+		}
+		if err := insertProblemSamples(ctx, queries, versionID, update.Samples); err != nil {
+			return err
+		}
+		if err := queries.SetCurrentProblemVersion(ctx, sqlc.SetCurrentProblemVersionParams{
+			ID: current.ID, CurrentVersionID: pgtype.Text{String: versionID, Valid: true},
+		}); err != nil {
+			return err
+		}
+
+		updated, err = getPublishedProblem(ctx, queries, slug)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func (r *problemRepo) ArchiveProblem(ctx context.Context, slug string) error {
+	count, err := r.data.queries.ArchiveProblem(ctx, slug)
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return biz.ErrProblemNotFound
+	}
+	return nil
+}
+
+func copyProblemVersionCases(ctx context.Context, queries *sqlc.Queries, previousID, versionID string, copySamples bool) error {
+	sourceIDs, err := queries.ListProblemVersionCaseIDs(ctx, sqlc.ListProblemVersionCaseIDsParams{
+		ProblemVersionID: previousID, CopySamples: copySamples,
+	})
+	if err != nil || len(sourceIDs) == 0 {
+		return err
+	}
+	targetIDs := make([]string, len(sourceIDs))
+	for i := range targetIDs {
+		targetIDs[i] = newProblemID()
+	}
+	return queries.CopyProblemVersionCases(ctx, sqlc.CopyProblemVersionCasesParams{
+		VersionID: versionID, SourceIds: sourceIDs, TargetIds: targetIDs,
+	})
+}
+
+func insertProblemSamples(ctx context.Context, queries *sqlc.Queries, versionID string, samples []biz.ProblemSample) error {
+	for i, sample := range samples {
+		if err := queries.InsertProblemSample(ctx, sqlc.InsertProblemSampleParams{
+			ID: newProblemID(), ProblemVersionID: versionID, Ordinal: int32(i + 1),
+			SampleInput:    pgtype.Text{String: sample.Input, Valid: true},
+			SampleExpected: pgtype.Text{String: sample.ExpectedOutput, Valid: true},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func newProblemID() string {
 	id := uuid.New()
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(id[:])
 }
 
 func (r *problemRepo) GetPublished(ctx context.Context, slug string) (*biz.Problem, error) {
-	row, err := r.data.queries.GetPublishedProblem(ctx, slug)
+	return getPublishedProblem(ctx, r.data.queries, slug)
+}
+
+func getPublishedProblem(ctx context.Context, queries *sqlc.Queries, slug string) (*biz.Problem, error) {
+	row, err := queries.GetPublishedProblem(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrProblemNotFound
 	}

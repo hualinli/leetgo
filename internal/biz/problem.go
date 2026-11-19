@@ -36,6 +36,11 @@ type ProblemSample struct {
 	ExpectedOutput string
 }
 
+type ProblemUpdate struct {
+	StatementMD *string
+	Samples     []ProblemSample // nil 表示沿用当前样例。
+}
+
 type ProblemSummary struct {
 	Slug       string
 	Title      string
@@ -48,6 +53,8 @@ type ProblemRepo interface {
 	ListPublished(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
 	CreatePublished(context.Context, Problem, []string) (int32, error)
+	UpdatePublished(context.Context, string, ProblemUpdate) (*Problem, error)
+	ArchiveProblem(context.Context, string) error
 }
 
 type ProblemUsecase struct {
@@ -64,6 +71,14 @@ func (uc *ProblemUsecase) GetPublished(ctx context.Context, slug string) (*Probl
 
 func (uc *ProblemUsecase) CreatePublished(ctx context.Context, problem Problem, tags []string) (int32, error) {
 	return uc.repo.CreatePublished(ctx, problem, tags)
+}
+
+func (uc *ProblemUsecase) UpdatePublished(ctx context.Context, slug string, update ProblemUpdate) (*Problem, error) {
+	return uc.repo.UpdatePublished(ctx, slug, update)
+}
+
+func (uc *ProblemUsecase) ArchiveProblem(ctx context.Context, slug string) error {
+	return uc.repo.ArchiveProblem(ctx, slug)
 }
 
 const problemPageSize = 30

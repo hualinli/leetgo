@@ -25,9 +25,11 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
-func TestAdminAccessAndCreateProblemOnHTTPAndGRPC(t *testing.T) {
+func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 	jwt, err := authdata.NewJWT(strings.Repeat("a", 32))
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +123,29 @@ func TestAdminAccessAndCreateProblemOnHTTPAndGRPC(t *testing.T) {
 					t.Errorf("unexpected created problem: HTTP %v, gRPC %v", &httpProblem, got)
 				}
 			}
+
+			const problemPath = "/v1/admin/problems/new-problem"
+			patch := httptest.NewRequest(http.MethodPatch, problemPath, strings.NewReader(`{"statementMd":"updated","updateMask":"statementMd"}`))
+			patch.Header.Set("Content-Type", "application/json")
+			remove := httptest.NewRequest(http.MethodDelete, problemPath, nil)
+			for _, request := range []*http.Request{patch, remove} {
+				request.Header.Set("Authorization", req.Header.Get("Authorization"))
+				rec := httptest.NewRecorder()
+				httpServer.ServeHTTP(rec, request)
+				if rec.Code != tc.httpCode {
+					t.Errorf("%s HTTP status = %d, want %d: %s", request.Method, rec.Code, tc.httpCode, rec.Body.String())
+				}
+			}
+			_, err = client.UpdateProblem(ctx, &v1.UpdateProblemRequest{
+				Slug: "new-problem", StatementMd: "updated", UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"statement_md"}},
+			})
+			if status.Code(err) != tc.grpcCode {
+				t.Errorf("update gRPC status = %v, want %v", err, tc.grpcCode)
+			}
+			_, err = client.DeleteProblem(ctx, &v1.DeleteProblemRequest{Slug: "new-problem"})
+			if status.Code(err) != tc.grpcCode {
+				t.Errorf("delete gRPC status = %v, want %v", err, tc.grpcCode)
+			}
 		})
 	}
 }
@@ -142,4 +167,19 @@ type publishClient struct{ v1.ProblemServiceClient }
 
 func (publishClient) CreateProblem(_ context.Context, req *v1.CreateProblemRequest, _ ...grpc.CallOption) (*v1.Problem, error) {
 	return &v1.Problem{Slug: req.GetSlug(), No: 42}, nil
+}
+
+func (publishClient) UpdateProblem(_ context.Context, req *v1.UpdateProblemRequest, _ ...grpc.CallOption) (*v1.Problem, error) {
+	paths := req.GetUpdateMask().GetPaths()
+	if req.GetSlug() != "new-problem" || req.GetStatementMd() != "updated" || len(paths) != 1 || paths[0] != "statement_md" {
+		return nil, status.Errorf(codes.InvalidArgument, "unexpected update request: %v", req)
+	}
+	return &v1.Problem{Slug: req.GetSlug(), StatementMd: req.GetStatementMd(), No: 42}, nil
+}
+
+func (publishClient) DeleteProblem(_ context.Context, req *v1.DeleteProblemRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	if req.GetSlug() != "new-problem" {
+		return nil, status.Errorf(codes.InvalidArgument, "unexpected delete request: %v", req)
+	}
+	return &emptypb.Empty{}, nil
 }

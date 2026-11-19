@@ -37,3 +37,38 @@ VALUES ($1, $2, 'sample', $3, $4, $5);
 UPDATE problem SET current_version_id = $2, status = 'published'
 WHERE id = $1
 RETURNING no;
+
+-- name: LockPublishedProblem :one
+SELECT id, current_version_id FROM problem
+WHERE slug = $1 AND status = 'published'
+FOR UPDATE;
+
+-- name: InsertNextProblemVersion :exec
+INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
+SELECT sqlc.arg(id), src.problem_id,
+       (SELECT max(ver) + 1 FROM problem_version WHERE problem_id = src.problem_id),
+       COALESCE(sqlc.narg(statement_md)::text, src.statement_md),
+       src.contract_json, src.time_limit_ms, src.memory_limit_kb, src.templates
+FROM problem_version src
+WHERE src.id = sqlc.arg(previous_id);
+
+-- name: ListProblemVersionCaseIDs :many
+SELECT id FROM test_case
+WHERE problem_version_id = $1 AND (sqlc.arg(copy_samples)::boolean OR kind <> 'sample');
+
+-- name: CopyProblemVersionCases :exec
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected, input_ref, expected_ref)
+SELECT ids.target_id, sqlc.arg(version_id), src.kind, src.ordinal,
+       src.sample_input, src.sample_expected, src.input_ref, src.expected_ref
+FROM (
+    SELECT unnest(sqlc.arg(source_ids)::text[]) AS source_id,
+           unnest(sqlc.arg(target_ids)::text[]) AS target_id
+) ids
+JOIN test_case src ON src.id = ids.source_id::char(26);
+
+-- name: SetCurrentProblemVersion :exec
+UPDATE problem SET current_version_id = $2 WHERE id = $1;
+
+-- name: ArchiveProblem :execrows
+UPDATE problem SET status = 'archived'
+WHERE slug = $1 AND status IN ('published', 'archived');

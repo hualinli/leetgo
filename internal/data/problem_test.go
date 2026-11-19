@@ -66,3 +66,123 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 		t.Fatalf("retry after rollback = %d, %v", retry, err)
 	}
 }
+
+func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	ctx := t.Context()
+	repo := NewProblemRepo(data)
+	original := biz.Problem{
+		Slug: "versioned-sum", Title: "求和", Difficulty: 1, StatementMD: "原题面。",
+		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536,
+		Templates: map[string]string{"go": "package main\n"},
+		Samples:   []biz.ProblemSample{{Input: "1 2\n", ExpectedOutput: "3\n"}},
+	}
+	original.No, err = repo.CreatePublished(ctx, original, []string{"数学"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var problemID, originalVersionID string
+	if err := data.pool.QueryRow(ctx, "SELECT id, current_version_id FROM problem WHERE slug = $1", original.Slug).
+		Scan(&problemID, &originalVersionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.pool.Exec(ctx, `UPDATE problem_version SET contract_json = contract_json || '{"checker":"exact"}'::jsonb WHERE id = $1`, originalVersionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.pool.Exec(ctx, `INSERT INTO test_case (id, problem_version_id, kind, ordinal, input_ref, expected_ref)
+		VALUES ($1, $3, 'hidden', 1, 'hidden.in', 'hidden.out'), ($2, $3, 'edge', 1, 'edge.in', 'edge.out')`,
+		newProblemID(), newProblemID(), originalVersionID); err != nil {
+		t.Fatal(err)
+	}
+
+	want := original
+	want.StatementMD = "只修改题面。"
+	updated, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{StatementMD: &want.StatementMD})
+	if err != nil || !reflect.DeepEqual(updated, &want) {
+		t.Fatalf("statement update = %+v, %v, want %+v", updated, err, want)
+	}
+
+	// 两个局部更新基于各自获得行锁时的当前版本，保留对方已提交的修改。
+	want.StatementMD = "再改一次题面。"
+	want.Samples = []biz.ProblemSample{{Input: " 3 4\n", ExpectedOutput: "7\n"}, {Input: "", ExpectedOutput: ""}}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, patch := range []biz.ProblemUpdate{{StatementMD: &want.StatementMD}, {Samples: want.Samples}} {
+		go func() {
+			<-start
+			_, err := repo.UpdatePublished(ctx, original.Slug, patch)
+			results <- err
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	got, err := repo.GetPublished(ctx, original.Slug)
+	if err != nil || !reflect.DeepEqual(got, &want) {
+		t.Fatalf("current problem = %+v, %v, want %+v", got, err, want)
+	}
+
+	var statement, sample, currentVersionID string
+	var versions, hidden, edge int
+	err = data.pool.QueryRow(ctx, `SELECT v.statement_md, c.sample_expected FROM problem_version v
+		JOIN test_case c ON c.problem_version_id = v.id WHERE v.id = $1 AND c.kind = 'sample' AND c.ordinal = 1`,
+		originalVersionID).Scan(&statement, &sample)
+	if err != nil || statement != original.StatementMD || sample != original.Samples[0].ExpectedOutput {
+		t.Fatalf("original version = %q, %q, %v", statement, sample, err)
+	}
+	err = data.pool.QueryRow(ctx, `SELECT p.current_version_id,
+		(SELECT count(*) FROM problem_version WHERE problem_id = p.id AND contract_json->>'checker' = 'exact'),
+		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'hidden' AND input_ref = 'hidden.in' AND expected_ref = 'hidden.out'),
+		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'edge' AND input_ref = 'edge.in' AND expected_ref = 'edge.out')
+		FROM problem p WHERE p.id = $1`, problemID).Scan(&currentVersionID, &versions, &hidden, &edge)
+	if err != nil || currentVersionID == originalVersionID || versions != 4 || hidden != 1 || edge != 1 {
+		t.Fatalf("new version %q, versions = %d, hidden = %d, edge = %d, %v", currentVersionID, versions, hidden, edge, err)
+	}
+
+	if _, err := data.pool.Exec(ctx, `ALTER TABLE test_case ADD CONSTRAINT reject_update_sample CHECK (sample_expected <> 'blocked-for-test')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{Samples: []biz.ProblemSample{
+		{Input: "1 1", ExpectedOutput: "2"}, {ExpectedOutput: "blocked-for-test"},
+	}}); err == nil {
+		t.Fatal("update with rejected sample succeeded")
+	}
+	got, err = repo.GetPublished(ctx, original.Slug)
+	if err != nil || !reflect.DeepEqual(got, &want) {
+		t.Fatalf("problem after rollback = %+v, %v", got, err)
+	}
+
+	for range 2 {
+		if err := repo.ArchiveProblem(ctx, original.Slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.ArchiveProblem(ctx, "missing-problem"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("archive missing problem = %v", err)
+	}
+	if _, err := repo.GetPublished(ctx, original.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("read archived problem = %v", err)
+	}
+	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{StatementMD: &want.StatementMD}); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("update archived problem = %v", err)
+	}
+	if list, err := repo.ListPublished(ctx, 0, "", 30); err != nil || len(list) != 0 {
+		t.Fatalf("list after archival = %+v, %v", list, err)
+	}
+	var status, archivedVersionID string
+	var no int32
+	err = data.pool.QueryRow(ctx, `SELECT status, no, current_version_id,
+		(SELECT count(*) FROM problem_version WHERE problem_id = p.id) FROM problem p WHERE p.id = $1`, problemID).
+		Scan(&status, &no, &archivedVersionID, &versions)
+	if err != nil || status != "archived" || no != original.No || archivedVersionID != currentVersionID || versions != 4 {
+		t.Fatalf("archived row = %q, %d, %q, %d versions, %v", status, no, archivedVersionID, versions, err)
+	}
+}
