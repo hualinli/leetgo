@@ -15,6 +15,7 @@ import (
 	"github.com/hualinli/leetgo/internal/conf"
 	gateway2 "github.com/hualinli/leetgo/internal/problem/gateway"
 	"github.com/hualinli/leetgo/internal/server"
+	gateway3 "github.com/hualinli/leetgo/internal/submission/gateway"
 )
 
 // Injectors from wire.go:
@@ -65,8 +66,10 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 	}
 	runLimiter := gateway2.NewRunLimiter(client)
 	runs := gateway2.NewRuns(problemServiceClient, authService, runner, runLimiter)
-	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs)
-	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs)
+	internalSubmissionServiceClient := newSubmissionClient(clientConn)
+	submissions := gateway3.NewSubmissions(internalSubmissionServiceClient, authService)
+	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs, submissions)
+	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions)
 	app := newApp(grpcServer, httpServer)
 	return app, func() {
 		cleanup4()

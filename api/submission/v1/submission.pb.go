@@ -7,6 +7,7 @@
 package v1
 
 import (
+	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -22,6 +23,112 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type CreateSubmissionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Slug  string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	// 支持 go 和 python。
+	Language string `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
+	// 源码最多 65536 字节。
+	Source        string `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateSubmissionRequest) Reset() {
+	*x = CreateSubmissionRequest{}
+	mi := &file_submission_v1_submission_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateSubmissionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateSubmissionRequest) ProtoMessage() {}
+
+func (x *CreateSubmissionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_submission_v1_submission_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateSubmissionRequest.ProtoReflect.Descriptor instead.
+func (*CreateSubmissionRequest) Descriptor() ([]byte, []int) {
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *CreateSubmissionRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *CreateSubmissionRequest) GetLanguage() string {
+	if x != nil {
+		return x.Language
+	}
+	return ""
+}
+
+func (x *CreateSubmissionRequest) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+type GetSubmissionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSubmissionRequest) Reset() {
+	*x = GetSubmissionRequest{}
+	mi := &file_submission_v1_submission_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSubmissionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSubmissionRequest) ProtoMessage() {}
+
+func (x *GetSubmissionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_submission_v1_submission_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSubmissionRequest.ProtoReflect.Descriptor instead.
+func (*GetSubmissionRequest) Descriptor() ([]byte, []int) {
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *GetSubmissionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 type CreateOwnedSubmissionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -34,7 +141,7 @@ type CreateOwnedSubmissionRequest struct {
 
 func (x *CreateOwnedSubmissionRequest) Reset() {
 	*x = CreateOwnedSubmissionRequest{}
-	mi := &file_submission_v1_submission_proto_msgTypes[0]
+	mi := &file_submission_v1_submission_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -46,7 +153,7 @@ func (x *CreateOwnedSubmissionRequest) String() string {
 func (*CreateOwnedSubmissionRequest) ProtoMessage() {}
 
 func (x *CreateOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[0]
+	mi := &file_submission_v1_submission_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59,7 +166,7 @@ func (x *CreateOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOwnedSubmissionRequest.ProtoReflect.Descriptor instead.
 func (*CreateOwnedSubmissionRequest) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{0}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CreateOwnedSubmissionRequest) GetUserId() string {
@@ -100,7 +207,7 @@ type GetOwnedSubmissionRequest struct {
 
 func (x *GetOwnedSubmissionRequest) Reset() {
 	*x = GetOwnedSubmissionRequest{}
-	mi := &file_submission_v1_submission_proto_msgTypes[1]
+	mi := &file_submission_v1_submission_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -112,7 +219,7 @@ func (x *GetOwnedSubmissionRequest) String() string {
 func (*GetOwnedSubmissionRequest) ProtoMessage() {}
 
 func (x *GetOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[1]
+	mi := &file_submission_v1_submission_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -125,7 +232,7 @@ func (x *GetOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOwnedSubmissionRequest.ProtoReflect.Descriptor instead.
 func (*GetOwnedSubmissionRequest) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{1}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *GetOwnedSubmissionRequest) GetUserId() string {
@@ -160,7 +267,7 @@ type Submission struct {
 
 func (x *Submission) Reset() {
 	*x = Submission{}
-	mi := &file_submission_v1_submission_proto_msgTypes[2]
+	mi := &file_submission_v1_submission_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -172,7 +279,7 @@ func (x *Submission) String() string {
 func (*Submission) ProtoMessage() {}
 
 func (x *Submission) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[2]
+	mi := &file_submission_v1_submission_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -185,7 +292,7 @@ func (x *Submission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Submission.ProtoReflect.Descriptor instead.
 func (*Submission) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{2}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Submission) GetId() string {
@@ -248,7 +355,13 @@ var File_submission_v1_submission_proto protoreflect.FileDescriptor
 
 const file_submission_v1_submission_proto_rawDesc = "" +
 	"\n" +
-	"\x1esubmission/v1/submission.proto\x12\rsubmission.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x7f\n" +
+	"\x1esubmission/v1/submission.proto\x12\rsubmission.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"a\n" +
+	"\x17CreateSubmissionRequest\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x1a\n" +
+	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x16\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\"&\n" +
+	"\x14GetSubmissionRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x7f\n" +
 	"\x1cCreateOwnedSubmissionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x1a\n" +
@@ -267,7 +380,10 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x12\x18\n" +
 	"\averdict\x18\a \x01(\tR\averdict\x129\n" +
 	"\n" +
-	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt2\xd7\x01\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt2\xf5\x01\n" +
+	"\x11SubmissionService\x12q\n" +
+	"\x10CreateSubmission\x12&.submission.v1.CreateSubmissionRequest\x1a\x19.submission.v1.Submission\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/submissions\x12m\n" +
+	"\rGetSubmission\x12#.submission.v1.GetSubmissionRequest\x1a\x19.submission.v1.Submission\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/submissions/{id}2\xd7\x01\n" +
 	"\x19InternalSubmissionService\x12_\n" +
 	"\x15CreateOwnedSubmission\x12+.submission.v1.CreateOwnedSubmissionRequest\x1a\x19.submission.v1.Submission\x12Y\n" +
 	"\x12GetOwnedSubmission\x12(.submission.v1.GetOwnedSubmissionRequest\x1a\x19.submission.v1.SubmissionB1Z/github.com/hualinli/leetgo/api/submission/v1;v1b\x06proto3"
@@ -284,21 +400,27 @@ func file_submission_v1_submission_proto_rawDescGZIP() []byte {
 	return file_submission_v1_submission_proto_rawDescData
 }
 
-var file_submission_v1_submission_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_submission_v1_submission_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_submission_v1_submission_proto_goTypes = []any{
-	(*CreateOwnedSubmissionRequest)(nil), // 0: submission.v1.CreateOwnedSubmissionRequest
-	(*GetOwnedSubmissionRequest)(nil),    // 1: submission.v1.GetOwnedSubmissionRequest
-	(*Submission)(nil),                   // 2: submission.v1.Submission
-	(*timestamppb.Timestamp)(nil),        // 3: google.protobuf.Timestamp
+	(*CreateSubmissionRequest)(nil),      // 0: submission.v1.CreateSubmissionRequest
+	(*GetSubmissionRequest)(nil),         // 1: submission.v1.GetSubmissionRequest
+	(*CreateOwnedSubmissionRequest)(nil), // 2: submission.v1.CreateOwnedSubmissionRequest
+	(*GetOwnedSubmissionRequest)(nil),    // 3: submission.v1.GetOwnedSubmissionRequest
+	(*Submission)(nil),                   // 4: submission.v1.Submission
+	(*timestamppb.Timestamp)(nil),        // 5: google.protobuf.Timestamp
 }
 var file_submission_v1_submission_proto_depIdxs = []int32{
-	3, // 0: submission.v1.Submission.created_at:type_name -> google.protobuf.Timestamp
-	0, // 1: submission.v1.InternalSubmissionService.CreateOwnedSubmission:input_type -> submission.v1.CreateOwnedSubmissionRequest
-	1, // 2: submission.v1.InternalSubmissionService.GetOwnedSubmission:input_type -> submission.v1.GetOwnedSubmissionRequest
-	2, // 3: submission.v1.InternalSubmissionService.CreateOwnedSubmission:output_type -> submission.v1.Submission
-	2, // 4: submission.v1.InternalSubmissionService.GetOwnedSubmission:output_type -> submission.v1.Submission
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
+	5, // 0: submission.v1.Submission.created_at:type_name -> google.protobuf.Timestamp
+	0, // 1: submission.v1.SubmissionService.CreateSubmission:input_type -> submission.v1.CreateSubmissionRequest
+	1, // 2: submission.v1.SubmissionService.GetSubmission:input_type -> submission.v1.GetSubmissionRequest
+	2, // 3: submission.v1.InternalSubmissionService.CreateOwnedSubmission:input_type -> submission.v1.CreateOwnedSubmissionRequest
+	3, // 4: submission.v1.InternalSubmissionService.GetOwnedSubmission:input_type -> submission.v1.GetOwnedSubmissionRequest
+	4, // 5: submission.v1.SubmissionService.CreateSubmission:output_type -> submission.v1.Submission
+	4, // 6: submission.v1.SubmissionService.GetSubmission:output_type -> submission.v1.Submission
+	4, // 7: submission.v1.InternalSubmissionService.CreateOwnedSubmission:output_type -> submission.v1.Submission
+	4, // 8: submission.v1.InternalSubmissionService.GetOwnedSubmission:output_type -> submission.v1.Submission
+	5, // [5:9] is the sub-list for method output_type
+	1, // [1:5] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
 	1, // [1:1] is the sub-list for extension extendee
 	0, // [0:1] is the sub-list for field type_name
@@ -315,9 +437,9 @@ func file_submission_v1_submission_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_submission_v1_submission_proto_rawDesc), len(file_submission_v1_submission_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   5,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_submission_v1_submission_proto_goTypes,
 		DependencyIndexes: file_submission_v1_submission_proto_depIdxs,

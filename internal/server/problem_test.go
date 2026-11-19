@@ -18,6 +18,7 @@ import (
 	authservice "github.com/hualinli/leetgo/internal/auth/service"
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/problem/gateway"
+	submissiongateway "github.com/hualinli/leetgo/internal/submission/gateway"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -39,8 +40,9 @@ func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 	problems := gateway.NewProblems(publishClient{}, auth)
 	config := &conf.Server{}
 	runs := &gateway.Runs{}
-	httpServer := NewAPIHTTPServer(config, auth, problems, runs)
-	grpcServer := NewAPIGRPCServer(config, auth, problems, runs)
+	submissions := &submissiongateway.Submissions{}
+	httpServer := NewAPIHTTPServer(config, auth, problems, runs, submissions)
+	grpcServer := NewAPIGRPCServer(config, auth, problems, runs, submissions)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Server.Stop)

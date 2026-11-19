@@ -6,12 +6,14 @@ import (
 	"github.com/go-kratos/kratos/v3/transport/http"
 	v1 "github.com/hualinli/leetgo/api/auth/v1"
 	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
+	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
 	authservice "github.com/hualinli/leetgo/internal/auth/service"
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/problem/gateway"
+	submissiongateway "github.com/hualinli/leetgo/internal/submission/gateway"
 )
 
-func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs) *grpc.Server {
+func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions) *grpc.Server {
 	opts := []grpc.ServerOption{grpc.Middleware(recovery.Recovery())}
 	if c.GetGrpc().GetAddr() != "" {
 		opts = append(opts, grpc.Address(c.GetGrpc().GetAddr()))
@@ -23,9 +25,10 @@ func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	v1.RegisterAuthServiceServer(srv, auth)
 	problemv1.RegisterProblemServiceServer(srv, problems)
 	problemv1.RegisterRunServiceServer(srv, runs)
+	submissionv1.RegisterSubmissionServiceServer(srv, submissions)
 	return srv
 }
-func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs) *http.Server {
+func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(recovery.Recovery()),
 		http.Filter(limitBody(maxRequestBodyBytes)),
@@ -40,5 +43,6 @@ func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	v1.RegisterAuthServiceHTTPServer(srv, auth)
 	problemv1.RegisterProblemServiceHTTPServer(srv, problems)
 	problemv1.RegisterRunServiceHTTPServer(srv, runs)
+	submissionv1.RegisterSubmissionServiceHTTPServer(srv, submissions)
 	return srv
 }

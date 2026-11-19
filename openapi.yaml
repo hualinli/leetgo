@@ -271,6 +271,50 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/problem.v1.RunSampleResult'
+    /v1/submissions:
+        post:
+            tags:
+                - SubmissionService
+            description: |-
+                为当前发布版本创建一条待判题的提交。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: SubmissionService_CreateSubmission
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/submission.v1.CreateSubmissionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/submission.v1.Submission'
+    /v1/submissions/{id}:
+        get:
+            tags:
+                - SubmissionService
+            description: |-
+                查询当前用户自己的提交。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: SubmissionService_GetSubmission
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/submission.v1.Submission'
     /v1/users/me:
         get:
             tags:
@@ -574,7 +618,41 @@ components:
                     type: string
                     description: 必填，仅支持 statement_md 和 samples。
                     format: field-mask
+        submission.v1.CreateSubmissionRequest:
+            type: object
+            properties:
+                slug:
+                    type: string
+                language:
+                    type: string
+                    description: 支持 go 和 python。
+                source:
+                    type: string
+                    description: 源码最多 65536 字节。
+        submission.v1.Submission:
+            type: object
+            properties:
+                id:
+                    type: string
+                slug:
+                    type: string
+                problemVersionId:
+                    type: string
+                language:
+                    type: string
+                source:
+                    type: string
+                state:
+                    type: string
+                    description: queued、compiling、running、judged 或 failed。
+                verdict:
+                    type: string
+                    description: 尚无裁决时为空。
+                createdAt:
+                    type: string
+                    format: date-time
 tags:
     - name: AuthService
     - name: ProblemService
     - name: RunService
+    - name: SubmissionService

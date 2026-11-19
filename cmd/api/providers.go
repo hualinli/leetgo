@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
+	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
 	v1 "github.com/hualinli/leetgo/api/user/v1"
 	authdata "github.com/hualinli/leetgo/internal/auth/data"
 	authservice "github.com/hualinli/leetgo/internal/auth/service"
@@ -35,6 +36,10 @@ func newUserClient(conn *grpc.ClientConn) v1.UserServiceClient {
 
 func newProblemClient(conn *grpc.ClientConn) problemv1.ProblemServiceClient {
 	return problemv1.NewProblemServiceClient(conn)
+}
+
+func newSubmissionClient(conn *grpc.ClientConn) submissionv1.InternalSubmissionServiceClient {
+	return submissionv1.NewInternalSubmissionServiceClient(conn)
 }
 
 func newRedis(c *conf.Auth) (*redis.Client, func(), error) {

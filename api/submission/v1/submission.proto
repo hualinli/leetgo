@@ -2,9 +2,38 @@ syntax = "proto3";
 
 package submission.v1;
 
+import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/hualinli/leetgo/api/submission/v1;v1";
+
+service SubmissionService {
+  // 为当前发布版本创建一条待判题的提交。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CreateSubmission(CreateSubmissionRequest) returns (Submission) {
+    option (google.api.http) = {post: "/v1/submissions" body: "*"};
+  }
+
+  // 查询当前用户自己的提交。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetSubmission(GetSubmissionRequest) returns (Submission) {
+    option (google.api.http) = {get: "/v1/submissions/{id}"};
+  }
+}
+
+message CreateSubmissionRequest {
+  string slug = 1;
+  // 支持 go 和 python。
+  string language = 2;
+  // 源码最多 65536 字节。
+  string source = 3;
+}
+
+message GetSubmissionRequest {
+  string id = 1;
+}
 
 // 只在 core 的内部 gRPC 端口注册。用户身份由 api 进程验证后传入。
 service InternalSubmissionService {
