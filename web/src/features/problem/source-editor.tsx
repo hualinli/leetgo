@@ -9,9 +9,9 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 export type Language = 'python' | 'go'
 
 const layout = EditorView.theme({
-  '&': { height: '18rem', borderRadius: 'inherit', fontSize: '0.875rem' },
+  '&': { height: 'clamp(14rem, 42dvh, 30rem)', fontSize: '0.875rem' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { borderRadius: 'inherit', fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
+  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
   '.cm-content': { padding: '0.75rem 0' },
   '.cm-line': { padding: '0 0.75rem' },
 })
@@ -64,10 +64,5 @@ export function SourceEditor({ initialSource, language, readOnly, onChange }: So
     ]) })
   }, [editability, readOnly])
 
-  return (
-    <div className="min-w-0 text-sm text-muted">
-      {label}
-      <div ref={host} className="mt-2 rounded-xl border border-line focus-within:border-accent/60" />
-    </div>
-  )
+  return <div ref={host} className="min-w-0 border-y border-line focus-within:border-accent/60" />
 }

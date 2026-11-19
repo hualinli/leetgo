@@ -126,26 +126,28 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
   }
 
   return (
-    <section className="mt-10 border-t border-line pt-7">
-      <h2 className="text-xl font-semibold text-ink">代码编辑器</h2>
-      <form onSubmit={run} className="mt-4 space-y-4">
-        <label className="block text-sm text-muted">
-          语言
-          <select
-            value={language}
-            disabled={pending || submitting}
-            onChange={(event) => {
-              setLanguage(event.target.value === 'go' ? 'go' : 'python')
-              setResult(undefined)
-              setError('')
-              setSubmissionError('')
-            }}
-            className="ml-2 rounded-lg border border-line bg-panel p-2 text-ink"
-          >
-            <option value="python">Python</option>
-            <option value="go">Go</option>
-          </select>
-        </label>
+    <div className="flex min-h-0 min-w-0 flex-col gap-4 lg:h-full">
+      <form onSubmit={run} aria-labelledby="code-editor-title" className="min-w-0 shrink-0 rounded-2xl border border-line bg-panel">
+        <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <h2 id="code-editor-title" className="text-base font-semibold text-ink">代码编辑器</h2>
+          <label className="flex items-center gap-2 text-sm text-muted">
+            语言
+            <select
+              value={language}
+              disabled={pending || submitting}
+              onChange={(event) => {
+                setLanguage(event.target.value === 'go' ? 'go' : 'python')
+                setResult(undefined)
+                setError('')
+                setSubmissionError('')
+              }}
+              className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-ink"
+            >
+              <option value="python">Python</option>
+              <option value="go">Go</option>
+            </select>
+          </label>
+        </header>
         <SourceEditor
           key={language}
           language={language}
@@ -156,7 +158,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
             setSubmissionError('')
           }}
         />
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div className="flex flex-wrap items-center gap-3">
             {hasSamples && language === 'python' && (
               <label className="block text-sm text-muted">
@@ -207,45 +209,61 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
           </Button>
         </div>
       </form>
-      {submissionError && <p role="alert" className="mt-4 text-sm text-danger">{submissionError}</p>}
-      {receipt && (
-        <div role="status" aria-label="提交状态" className="mt-5 rounded-xl border border-accent/25 bg-panel p-4">
-          <p className="font-medium text-accent">
-            {alreadySubmitted ? '已提交' : '上次提交'}
-            {receipt.state === 'queued' && '，等待判题'}
-          </p>
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-muted">
-            提交 ID <code className="font-mono text-ink">{receipt.id}</code>
-          </p>
-        </div>
-      )}
-      {error && <p role="alert" className="mt-4 text-sm text-danger">试跑失败 · {error}</p>}
-      {result && (
-        <div role="status" aria-label="试跑结果" className="mt-5 space-y-3 rounded-xl border border-line bg-panel p-4">
-          <h3 className="text-sm text-muted">试跑结果</h3>
-          <p className="font-medium text-ink">{verdictLabels[result.verdict] ?? result.verdict}</p>
-          {result.compileMs !== undefined && <p className="text-sm text-muted">编译耗时 {result.compileMs} ms</p>}
-          {result.cases?.length ? result.cases.map((item) => (
-            <section key={item.sampleNumber} className="space-y-2 border-t border-line pt-3">
-              <h4 className="text-sm font-medium text-ink">
-                样例 {item.sampleNumber} · {verdictLabels[item.verdict] ?? item.verdict}
-              </h4>
-              <RunOutput label="实际输出" value={item.stdout} />
-              <RunOutput label="期望输出" value={item.expectedOutput} />
-              {item.stderr && <RunOutput label="标准错误" value={item.stderr} />}
-            </section>
-          )) : (
-            <>
-              {result.verdict !== 'CE' && <RunOutput label="实际输出" value={result.stdout} />}
-              {language === 'python' && runSample && (
-                <RunOutput label="期望输出" value={result.expectedOutput} />
+      <section
+        aria-labelledby="code-output-title"
+        tabIndex={0}
+        className="min-h-0 min-w-0 flex-1 rounded-2xl border border-line bg-panel lg:overflow-y-auto"
+      >
+        <h2 id="code-output-title" className="rounded-t-2xl border-b border-line bg-panel px-4 py-3 text-base font-semibold text-ink sm:px-5 lg:sticky lg:top-0 lg:z-10">
+          运行与提交
+        </h2>
+        <div className="space-y-3 px-4 py-4 sm:px-5">
+          {!pending && !submitting && !error && !submissionError && !receipt && !result && (
+            <p className="text-sm text-muted">试跑输出和提交状态会显示在这里。</p>
+          )}
+          {submitting && <p role="status" className="text-sm text-muted">正在提交…</p>}
+          {submissionError && <p role="alert" className="text-sm text-danger">{submissionError}</p>}
+          {receipt && (
+            <div role="status" aria-label="提交状态" className="rounded-xl border border-accent/25 bg-canvas p-3">
+              <p className="font-medium text-accent">
+                {alreadySubmitted ? '已提交' : '上次提交'}
+                {receipt.state === 'queued' && '，等待判题'}
+              </p>
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-muted">
+                提交 ID <code className="font-mono wrap-anywhere text-ink">{receipt.id}</code>
+              </p>
+            </div>
+          )}
+          {pending && <p role="status" className="text-sm text-muted">正在试跑…</p>}
+          {error && <p role="alert" className="text-sm text-danger">试跑失败 · {error}</p>}
+          {result && (
+            <div role="status" aria-label="试跑结果" className="space-y-3 rounded-xl border border-line bg-canvas p-3">
+              <h3 className="text-sm text-muted">试跑结果</h3>
+              <p className="font-medium text-ink">{verdictLabels[result.verdict] ?? result.verdict}</p>
+              {result.compileMs !== undefined && <p className="text-sm text-muted">编译耗时 {result.compileMs} ms</p>}
+              {result.cases?.length ? result.cases.map((item) => (
+                <section key={item.sampleNumber} className="space-y-2 border-t border-line pt-3">
+                  <h4 className="text-sm font-medium text-ink">
+                    样例 {item.sampleNumber} · {verdictLabels[item.verdict] ?? item.verdict}
+                  </h4>
+                  <RunOutput label="实际输出" value={item.stdout} />
+                  <RunOutput label="期望输出" value={item.expectedOutput} />
+                  {item.stderr && <RunOutput label="标准错误" value={item.stderr} />}
+                </section>
+              )) : (
+                <>
+                  {result.verdict !== 'CE' && <RunOutput label="实际输出" value={result.stdout} />}
+                  {language === 'python' && runSample && (
+                    <RunOutput label="期望输出" value={result.expectedOutput} />
+                  )}
+                  {result.stderr && <RunOutput label={result.verdict === 'CE' ? '编译诊断' : '标准错误'} value={result.stderr} />}
+                </>
               )}
-              {result.stderr && <RunOutput label={result.verdict === 'CE' ? '编译诊断' : '标准错误'} value={result.stderr} />}
-            </>
+            </div>
           )}
         </div>
-      )}
-    </section>
+      </section>
+    </div>
   )
 }
 

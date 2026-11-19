@@ -26,14 +26,16 @@ it('runs Python source alone and displays stdout', async () => {
   render(<CodeEditor slug="first-occurrence" />)
 
   expect(pythonEditor().state.doc.toString()).toBe('print(123)')
-  await userEvent.setup().click(screen.getByRole('button', { name: '试跑' }))
+  const editor = screen.getByRole('form', { name: '代码编辑器' })
+  const output = screen.getByRole('region', { name: '运行与提交' })
+  await userEvent.setup().click(within(editor).getByRole('button', { name: '试跑' }))
 
   expect(authorizedRequest).toHaveBeenCalledWith('/v1/runs', {
     signal: expect.any(AbortSignal),
     method: 'POST',
     body: { source: 'print(123)' },
   })
-  expect(within(await screen.findByRole('status', { name: '试跑结果' })).getByText('123')).toBeInTheDocument()
+  expect(within(await within(output).findByRole('status', { name: '试跑结果' })).getByText('123')).toBeInTheDocument()
 })
 
 it('runs Go against all samples and renders the expected and actual output', async () => {
