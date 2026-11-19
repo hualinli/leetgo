@@ -30,6 +30,7 @@ func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher) (*kratos.App, func())
 			stop()
 			wg.Wait()
 		}
+		dispatcher.Wait()
 	}
 }
 func main() {
