@@ -156,6 +156,7 @@ PO 转换统一叫 `xToBiz`（如 `userToBiz`）。
 ## 提交与安全
 
 - 使用 Conventional Commits，如 `feat:`、`fix:`、`refactor:`、`chore(deps):`、`docs:` 和 `test:`。重新生成的文件与其源文件一起提交。
+- 提交尽量小，每次只包含一项可独立验证的改动。能独立运行的数据库迁移、API 和前端改动分开提交，完成并验证一步再做下一步。
 - 禁止把真实凭据提交到 `configs/`。
 - 每次提交前确保提交的版本可以运行，无论有没有 CI/CD。
 
