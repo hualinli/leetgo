@@ -42,8 +42,7 @@ export function useLogin() {
   return useMutation({
     mutationFn: loginWithPassword,
     onSuccess: () => {
-      // The login response only carries tokens; drop the visitor state so the
-      // route guard refetches /v1/users/me before rendering the account page.
+      // 登录响应没有个人资料，清除访客缓存以便账户页重新查询。
       queryClient.removeQueries({ queryKey: authKeys.session })
     },
   })

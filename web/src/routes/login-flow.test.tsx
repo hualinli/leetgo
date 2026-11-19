@@ -113,6 +113,69 @@ describe('login flow', () => {
     expect(screen.getAllByText('ada@example.com').length).toBeGreaterThan(0)
     expect(await screen.findByText('已登录')).toBeInTheDocument()
     expect(window.localStorage.length).toBe(1)
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login', '/v1/users/me',
+    ])
+  })
+
+  it('uses the administrator destination returned by login', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path === '/v1/auth/login') return json({ ...tokens, redirectTo: '/admin' })
+      if (path === '/v1/admin/access') {
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token')
+        return json({})
+      }
+      throw new Error(`unexpected request: ${path}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { router } = renderApp('/login?redirect=%2Fproblems')
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: '登录 LeetGo' })
+    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
+    await user.type(screen.getByLabelText('密码'), 'correct horse')
+    await user.click(screen.getByRole('button', { name: '登录' }))
+
+    expect(await screen.findByRole('heading', { name: '管理后台' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin')
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/auth/login', '/v1/admin/access',
+    ])
+    expect(JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')).toEqual(tokens)
+  })
+
+  it('preserves the admin destination when a visitor needs to sign in', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { router } = renderApp('/admin')
+
+    expect(await screen.findByRole('heading', { name: '登录 LeetGo' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.search).toMatchObject({ redirect: '/admin' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { status: 200, path: '/admin', heading: '管理后台' },
+    { status: 403, path: '/', heading: '你好，Ada' },
+    { status: 503, path: '/admin', heading: '页面加载失败' },
+  ])('checks access on direct navigation to /admin ($status)', async ({ status, path, heading }) => {
+    storeSession()
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/v1/admin/access') return json({}, status)
+      if (url === '/v1/users/me') return json(profile)
+      throw new Error(`unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { router } = renderApp('/admin')
+
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(path)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/v1/admin/access', expect.anything())
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).not.toBeNull()
   })
 
   it('edits the profile and changes the password from the account page', async () => {

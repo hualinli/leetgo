@@ -13,6 +13,7 @@ import (
 	v1 "github.com/hualinli/leetgo/api/auth/v1"
 	"github.com/hualinli/leetgo/internal/auth/biz"
 	"go.einride.tech/aip/fieldmask"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -60,11 +61,16 @@ func (s *AuthService) Register(ctx context.Context, r *v1.RegisterRequest) (*v1.
 	return &v1.TokenPair{AccessToken: p.AccessToken, RefreshToken: p.RefreshToken, AccessExpiresAt: timestamppb.New(p.AccessExpiresAt)}, nil
 }
 func (s *AuthService) Login(ctx context.Context, r *v1.LoginRequest) (*v1.TokenPair, error) {
-	p, err := s.uc.Login(biz.WithLoginSource(ctx, s.loginPeer(ctx)), r.GetEmail(), r.GetPassword())
+	result, err := s.uc.Login(biz.WithLoginSource(ctx, s.loginPeer(ctx)), r.GetEmail(), r.GetPassword())
 	if err != nil {
 		return nil, err
 	}
-	return &v1.TokenPair{AccessToken: p.AccessToken, RefreshToken: p.RefreshToken, AccessExpiresAt: timestamppb.New(p.AccessExpiresAt)}, nil
+	p := result.Tokens
+	response := &v1.TokenPair{AccessToken: p.AccessToken, RefreshToken: p.RefreshToken, AccessExpiresAt: timestamppb.New(p.AccessExpiresAt)}
+	if result.IsAdmin {
+		response.RedirectTo = proto.String("/admin")
+	}
+	return response, nil
 }
 func (s *AuthService) Refresh(ctx context.Context, r *v1.RefreshRequest) (*v1.TokenPair, error) {
 	p, err := s.uc.Refresh(ctx, r.GetRefreshToken(), r.GetNextSecret())

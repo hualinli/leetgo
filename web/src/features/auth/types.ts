@@ -30,6 +30,10 @@ export type TokenPairResponse = {
   accessExpiresAt?: WireTimestamp | string
 }
 
+export type LoginResponse = TokenPairResponse & {
+  redirectTo?: string
+}
+
 export type UserProfileResponse = {
   id?: string
   email?: string

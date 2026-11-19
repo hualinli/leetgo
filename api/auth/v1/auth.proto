@@ -40,5 +40,11 @@ message ChangePasswordRequest { string old_password = 1; string new_password = 2
 message UpdateMeRequest { string nickname = 1; string avatar_url = 2; google.protobuf.FieldMask update_mask = 3; }
 message CheckAdminAccessRequest {}
 message CheckAdminAccessResponse {}
-message TokenPair { string access_token = 1; string refresh_token = 2; google.protobuf.Timestamp access_expires_at = 3; }
+message TokenPair {
+  string access_token = 1;
+  string refresh_token = 2;
+  google.protobuf.Timestamp access_expires_at = 3;
+  // 仅管理员通过 Login 登录成功时返回，用于导航到管理员页面。
+  optional string redirect_to = 4;
+}
 message UserProfile { string id = 1; string email = 2; string nickname = 3; string avatar_url = 4; google.protobuf.Timestamp created_at = 5; google.protobuf.Timestamp updated_at = 6; }

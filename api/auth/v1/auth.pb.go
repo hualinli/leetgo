@@ -631,8 +631,10 @@ type TokenPair struct {
 	AccessToken     string                 `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
 	RefreshToken    string                 `protobuf:"bytes,2,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`
 	AccessExpiresAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=access_expires_at,json=accessExpiresAt,proto3" json:"access_expires_at,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// 仅管理员通过 Login 登录成功时返回，用于导航到管理员页面。
+	RedirectTo    *string `protobuf:"bytes,4,opt,name=redirect_to,json=redirectTo,proto3,oneof" json:"redirect_to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TokenPair) Reset() {
@@ -684,6 +686,13 @@ func (x *TokenPair) GetAccessExpiresAt() *timestamppb.Timestamp {
 		return x.AccessExpiresAt
 	}
 	return nil
+}
+
+func (x *TokenPair) GetRedirectTo() string {
+	if x != nil && x.RedirectTo != nil {
+		return *x.RedirectTo
+	}
+	return ""
 }
 
 type UserProfile struct {
@@ -807,11 +816,14 @@ const file_auth_v1_auth_proto_rawDesc = "" +
 	"\vupdate_mask\x18\x03 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
 	"updateMask\"\x19\n" +
 	"\x17CheckAdminAccessRequest\"\x1a\n" +
-	"\x18CheckAdminAccessResponse\"\x9b\x01\n" +
+	"\x18CheckAdminAccessResponse\"\xd1\x01\n" +
 	"\tTokenPair\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12#\n" +
 	"\rrefresh_token\x18\x02 \x01(\tR\frefreshToken\x12F\n" +
-	"\x11access_expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x0faccessExpiresAt\"\xe4\x01\n" +
+	"\x11access_expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x0faccessExpiresAt\x12$\n" +
+	"\vredirect_to\x18\x04 \x01(\tH\x00R\n" +
+	"redirectTo\x88\x01\x01B\x0e\n" +
+	"\f_redirect_to\"\xe4\x01\n" +
 	"\vUserProfile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1a\n" +
@@ -909,6 +921,7 @@ func file_auth_v1_auth_proto_init() {
 	if File_auth_v1_auth_proto != nil {
 		return
 	}
+	file_auth_v1_auth_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

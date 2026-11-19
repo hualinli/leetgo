@@ -71,6 +71,13 @@ type TokenPair struct {
 	AccessToken, RefreshToken string
 	AccessExpiresAt           time.Time
 }
+type LoginResult struct {
+	Tokens  *TokenPair
+	IsAdmin bool
+}
+
+const adminRole = "admin"
+
 type Usecase struct {
 	users                 Users
 	sessions              Sessions
@@ -254,7 +261,7 @@ func loginSource(ctx context.Context) string {
 	return source
 }
 
-func (u *Usecase) Login(ctx context.Context, email, password string) (*TokenPair, error) {
+func (u *Usecase) Login(ctx context.Context, email, password string) (*LoginResult, error) {
 	email, err := emailAddress(email)
 	if err != nil {
 		return nil, ErrUnauthorized
@@ -290,7 +297,11 @@ func (u *Usecase) Login(ctx context.Context, email, password string) (*TokenPair
 	if err = u.sessions.RefundLogin(ctx, source, email); err != nil {
 		return nil, err
 	}
-	return u.newSession(ctx, user)
+	tokens, err := u.newSession(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	return &LoginResult{Tokens: tokens, IsAdmin: user.Role == adminRole}, nil
 }
 func (u *Usecase) newSession(ctx context.Context, user *User) (*TokenPair, error) {
 	sid, err := random()
@@ -483,7 +494,7 @@ func (u *Usecase) RequireAdmin(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if user.Role != "admin" {
+	if user.Role != adminRole {
 		return ErrAdminRequired
 	}
 	return nil

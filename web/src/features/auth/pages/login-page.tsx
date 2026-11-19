@@ -23,7 +23,7 @@ export function LoginPage() {
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
@@ -32,9 +32,9 @@ export function LoginPage() {
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null)
     try {
-      await login.mutateAsync(values)
+      const redirectTo = await login.mutateAsync(values)
       toast.success('登录成功', { description: '欢迎回到 LeetGo。' })
-      await navigate({ href: safeRedirect(redirect), replace: true })
+      await navigate({ href: redirectTo ?? safeRedirect(redirect), replace: true })
     } catch (error) {
       setFormError(describeAuthError(error, 'login'))
     }
@@ -119,10 +119,10 @@ export function LoginPage() {
           type="submit"
           size="lg"
           className="w-full"
-          loading={login.isPending}
+          loading={isSubmitting}
         >
           登录
-          {login.isPending ? null : (
+          {isSubmitting ? null : (
             <ArrowRight className="size-4" aria-hidden="true" />
           )}
         </Button>

@@ -9,6 +9,7 @@ import {
   Outlet,
 } from '@tanstack/react-router'
 import { sessionQueryOptions } from './features/auth/queries'
+import { authorizedRequest, clearSessionIfCurrent, getStoredSession } from './features/auth/session'
 import { ProblemListPage, type ProblemList } from './features/problem/problem-list-page'
 import { ProblemPage, type Problem } from './features/problem/problem-page'
 import { ApiError, apiRequest } from './lib/http'
@@ -56,6 +57,27 @@ const accountRoute = createRoute({
     () => import('./features/account/account-page'),
     'AccountPage',
   ),
+})
+
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin',
+  beforeLoad: async ({ abortController, location }) => {
+    const session = getStoredSession()
+    try {
+      await authorizedRequest<void>('/v1/admin/access', { signal: abortController.signal })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearSessionIfCurrent(session)
+        throw redirect({ to: '/login', search: { redirect: location.href }, replace: true })
+      }
+      if (error instanceof ApiError && error.status === 403) {
+        throw redirect({ to: '/', replace: true })
+      }
+      throw error
+    }
+  },
+  component: lazyRouteComponent(() => import('./features/admin/admin-page'), 'AdminPage'),
 })
 
 const problemListRoute = createRoute({
@@ -165,6 +187,7 @@ const forgotPasswordRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   authedRoute.addChildren([accountRoute]),
+  adminRoute,
   loginRoute,
   registerRoute,
   forgotPasswordRoute,

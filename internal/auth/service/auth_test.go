@@ -3,6 +3,9 @@ package service
 import (
 	"net"
 	"testing"
+
+	v1 "github.com/hualinli/leetgo/api/auth/v1"
+	"github.com/hualinli/leetgo/internal/auth/biz"
 )
 
 func cidrs(t *testing.T, raw ...string) []*net.IPNet {
@@ -87,5 +90,33 @@ func TestClientIPResolvesForwardedClientBehindProxy(t *testing.T) {
 	}
 	if got := clientIP("", nil, policy); got != "unknown" {
 		t.Fatalf("missing peer: %q", got)
+	}
+}
+
+func TestLoginReturnsAdminDestination(t *testing.T) {
+	for _, tc := range []struct {
+		role       string
+		redirectTo string
+	}{
+		{role: "admin", redirectTo: "/admin"},
+		{role: "user"},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			const email, password = "ada@example.com", "correct horse"
+			users := &limiterUsers{users: map[string]*biz.User{
+				email: {ID: "ada", Role: tc.role, PasswordHash: limiterPassword(t, password)},
+			}}
+			svc := NewAuthService(biz.New(users, newLimiterStore(), nil, limiterTokens{}), ProxyPolicy{})
+			response, err := svc.Login(t.Context(), &v1.LoginRequest{Email: email, Password: password})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.GetAccessToken() == "" || response.GetRefreshToken() == "" {
+				t.Fatal("login response has no credentials")
+			}
+			if response.GetRedirectTo() != tc.redirectTo || (tc.redirectTo == "" && response.RedirectTo != nil) {
+				t.Fatalf("redirect = %q, want %q", response.GetRedirectTo(), tc.redirectTo)
+			}
+		})
 	}
 }

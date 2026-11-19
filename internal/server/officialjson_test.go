@@ -11,6 +11,7 @@ import (
 	"github.com/go-kratos/kratos/v3/encoding"
 	khttp "github.com/go-kratos/kratos/v3/transport/http"
 	v1 "github.com/hualinli/leetgo/api/auth/v1"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -37,6 +38,15 @@ func TestJSONCodecUsesProtoJSON(t *testing.T) {
 	}
 	if strings.Contains(text, "access_token") {
 		t.Fatalf("stdlib JSON codec won the registration order: %s", text)
+	}
+	if strings.Contains(text, "redirectTo") {
+		t.Fatalf("token pair without a login destination included redirectTo: %s", text)
+	}
+	pair := probeTokenPair()
+	pair.RedirectTo = proto.String("/admin")
+	body, err = codec.Marshal(pair)
+	if err != nil || !strings.Contains(string(body), `"redirectTo":"/admin"`) {
+		t.Fatalf("token pair with admin destination encoded as %s, %v", body, err)
 	}
 
 	for _, input := range []string{

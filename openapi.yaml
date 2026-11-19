@@ -331,6 +331,9 @@ components:
                 accessExpiresAt:
                     type: string
                     format: date-time
+                redirectTo:
+                    type: string
+                    description: 仅管理员通过 Login 登录成功时返回，用于导航到管理员页面。
         auth.v1.UpdateMeRequest:
             type: object
             properties:

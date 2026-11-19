@@ -3,6 +3,7 @@ import { queryClient } from '../../lib/query-client'
 import type {
   ChangePasswordInput,
   LoginInput,
+  LoginResponse,
   ProfileUpdate,
   RegisterInput,
   ResetPasswordInput,
@@ -13,7 +14,7 @@ import type {
   VerificationPurpose,
 } from './types'
 import { VERIFICATION_PURPOSE_REGISTER } from './types'
-import { toTokenPair, toUpdateMeBody, toUserProfile } from './wire'
+import { toLoginRedirect, toTokenPair, toUpdateMeBody, toUserProfile } from './wire'
 
 export const SESSION_STORAGE_KEY = 'leetgo.auth.session.v1'
 /** Query key for the profile restored from the stored tokens. */
@@ -505,8 +506,7 @@ export async function restoreSession(): Promise<UserProfile | null> {
   }
 }
 
-async function persistTokenPair(request: Promise<TokenPairResponse>) {
-  const response = await request
+function persistTokenPair(response: TokenPairResponse) {
   const pair = toTokenPair(response)
   if (!pair) {
     throw new ApiError(502, { message: '服务器返回了无效的登录凭证' })
@@ -515,21 +515,20 @@ async function persistTokenPair(request: Promise<TokenPairResponse>) {
 }
 
 export async function loginWithPassword(input: LoginInput) {
-  await persistTokenPair(
-    apiRequest<TokenPairResponse>('/v1/auth/login', {
-      method: 'POST',
-      body: input,
-    }),
-  )
+  const response = await apiRequest<LoginResponse>('/v1/auth/login', {
+    method: 'POST',
+    body: input,
+  })
+  persistTokenPair(response)
+  return toLoginRedirect(response)
 }
 
 export async function registerAccount(input: RegisterInput) {
-  await persistTokenPair(
-    apiRequest<TokenPairResponse>('/v1/auth/register', {
-      method: 'POST',
-      body: input,
-    }),
-  )
+  const response = await apiRequest<TokenPairResponse>('/v1/auth/register', {
+    method: 'POST',
+    body: input,
+  })
+  persistTokenPair(response)
 }
 
 export async function sendVerificationCode(

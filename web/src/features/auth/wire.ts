@@ -1,4 +1,5 @@
 import type {
+  LoginResponse,
   ProfileUpdate,
   TokenPair,
   TokenPairResponse,
@@ -35,6 +36,10 @@ export function toTokenPair(response: TokenPairResponse): TokenPair | null {
   if (!accessToken || !refreshToken || !accessExpiresAt) return null
 
   return { accessToken, refreshToken, accessExpiresAt }
+}
+
+export function toLoginRedirect(response: LoginResponse): '/admin' | undefined {
+  return response.redirectTo === '/admin' ? '/admin' : undefined
 }
 
 export function toUserProfile(response: UserProfileResponse): UserProfile | null {

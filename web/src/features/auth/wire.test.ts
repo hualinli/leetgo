@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { timestampToIso, toTokenPair, toUserProfile } from './wire'
+import { timestampToIso, toLoginRedirect, toTokenPair, toUserProfile } from './wire'
 
 describe('timestampToIso', () => {
   it('accepts a legacy { seconds, nanos } timestamp object', () => {
@@ -19,6 +19,12 @@ describe('timestampToIso', () => {
 })
 
 describe('wire mapping', () => {
+  it('accepts only the administrator route as a login destination', () => {
+    expect(toLoginRedirect({ redirectTo: '/admin' })).toBe('/admin')
+    expect(toLoginRedirect({ redirectTo: '//example.com/admin' })).toBeUndefined()
+    expect(toLoginRedirect({})).toBeUndefined()
+  })
+
   it('maps the protobuf JSON token pair and rejects incomplete payloads', () => {
     expect(
       toTokenPair({
