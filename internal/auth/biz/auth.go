@@ -29,6 +29,7 @@ var (
 	ErrPasswordMismatch  = kerrors.BadRequest(v1.ErrorReason_AUTH_PASSWORD_MISMATCH.String(), "current password is incorrect")
 	ErrPasswordUnchanged = kerrors.BadRequest(v1.ErrorReason_AUTH_PASSWORD_UNCHANGED.String(), "new password must differ from current")
 	ErrInvalidSession    = errors.New("invalid session")
+	ErrAdminRequired     = kerrors.Forbidden(v1.ErrorReason_AUTH_ADMIN_REQUIRED.String(), "administrator role required")
 )
 
 type User struct {
@@ -473,6 +474,21 @@ func (u *Usecase) Verify(token string) (string, error) {
 	}
 	return id, nil
 }
+
+func (u *Usecase) RequireAdmin(ctx context.Context, id string) error {
+	user, err := u.users.ByID(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return ErrUnauthorized
+	}
+	if err != nil {
+		return err
+	}
+	if user.Role != "admin" {
+		return ErrAdminRequired
+	}
+	return nil
+}
+
 func (u *Usecase) Me(ctx context.Context, id string) (*User, error) { return u.users.ByID(ctx, id) }
 func (u *Usecase) UpdateMe(ctx context.Context, id string, update UserUpdate) (*User, error) {
 	return u.users.Update(ctx, id, update)

@@ -19,6 +19,7 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationAuthServiceChangePassword = "/auth.v1.AuthService/ChangePassword"
+const OperationAuthServiceCheckAdminAccess = "/auth.v1.AuthService/CheckAdminAccess"
 const OperationAuthServiceGetMe = "/auth.v1.AuthService/GetMe"
 const OperationAuthServiceLogin = "/auth.v1.AuthService/Login"
 const OperationAuthServiceLogout = "/auth.v1.AuthService/Logout"
@@ -30,6 +31,8 @@ const OperationAuthServiceUpdateMe = "/auth.v1.AuthService/UpdateMe"
 
 type AuthServiceHTTPServer interface {
 	ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error)
+	// CheckAdminAccess 检查当前登录用户能否访问管理员页面。
+	CheckAdminAccess(context.Context, *CheckAdminAccessRequest) (*CheckAdminAccessResponse, error)
 	GetMe(context.Context, *emptypb.Empty) (*UserProfile, error)
 	Login(context.Context, *LoginRequest) (*TokenPair, error)
 	Logout(context.Context, *LogoutRequest) (*emptypb.Empty, error)
@@ -51,6 +54,7 @@ func RegisterAuthServiceHTTPServer(s *http.Server, srv AuthServiceHTTPServer) {
 	r.Handle("POST", "/v1/auth/change-password", _AuthService_ChangePassword0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/users/me", _AuthService_GetMe0_HTTP_Handler(srv))
 	r.Handle("PATCH", "/v1/users/me", _AuthService_UpdateMe0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/admin/access", _AuthService_CheckAdminAccess0_HTTP_Handler(srv))
 }
 
 func _AuthService_SendVerificationCode0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx http.Context) error {
@@ -224,8 +228,29 @@ func _AuthService_UpdateMe0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx htt
 	}
 }
 
+func _AuthService_CheckAdminAccess0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CheckAdminAccessRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAuthServiceCheckAdminAccess)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CheckAdminAccess(ctx, req.(*CheckAdminAccessRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CheckAdminAccessResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AuthServiceHTTPClient interface {
 	ChangePassword(ctx context.Context, req *ChangePasswordRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// CheckAdminAccess 检查当前登录用户能否访问管理员页面。
+	CheckAdminAccess(ctx context.Context, req *CheckAdminAccessRequest, opts ...http.CallOption) (rsp *CheckAdminAccessResponse, err error)
 	GetMe(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *UserProfile, err error)
 	Login(ctx context.Context, req *LoginRequest, opts ...http.CallOption) (rsp *TokenPair, err error)
 	Logout(ctx context.Context, req *LogoutRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
@@ -255,6 +280,23 @@ func (c *AuthServiceHTTPClientImpl) ChangePassword(ctx context.Context, in *Chan
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckAdminAccess 检查当前登录用户能否访问管理员页面。
+func (c *AuthServiceHTTPClientImpl) CheckAdminAccess(ctx context.Context, in *CheckAdminAccessRequest, opts ...http.CallOption) (*CheckAdminAccessResponse, error) {
+	var out CheckAdminAccessResponse
+	pattern := "/v1/admin/access"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationAuthServiceCheckAdminAccess),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

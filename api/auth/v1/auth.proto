@@ -16,6 +16,10 @@ service AuthService {
   rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty) { option (google.api.http) = { post: "/v1/auth/change-password" body: "*" }; }
   rpc GetMe(google.protobuf.Empty) returns (UserProfile) { option (google.api.http) = { get: "/v1/users/me" }; }
   rpc UpdateMe(UpdateMeRequest) returns (UserProfile) { option (google.api.http) = { patch: "/v1/users/me" body: "*" }; }
+  // 检查当前登录用户能否访问管理员页面。
+  rpc CheckAdminAccess(CheckAdminAccessRequest) returns (CheckAdminAccessResponse) {
+    option (google.api.http) = { get: "/v1/admin/access" };
+  }
 }
 enum VerificationPurpose { VERIFICATION_PURPOSE_UNSPECIFIED = 0; VERIFICATION_PURPOSE_REGISTER = 1; VERIFICATION_PURPOSE_RESET_PASSWORD = 2; }
 message SendVerificationCodeRequest { string email = 1; VerificationPurpose purpose = 2; }
@@ -34,5 +38,7 @@ message LogoutRequest { string refresh_token = 1; }
 message ResetPasswordRequest { string email = 1; string code = 2; string new_password = 3; }
 message ChangePasswordRequest { string old_password = 1; string new_password = 2; }
 message UpdateMeRequest { string nickname = 1; string avatar_url = 2; google.protobuf.FieldMask update_mask = 3; }
+message CheckAdminAccessRequest {}
+message CheckAdminAccessResponse {}
 message TokenPair { string access_token = 1; string refresh_token = 2; google.protobuf.Timestamp access_expires_at = 3; }
 message UserProfile { string id = 1; string email = 2; string nickname = 3; string avatar_url = 4; google.protobuf.Timestamp created_at = 5; google.protobuf.Timestamp updated_at = 6; }

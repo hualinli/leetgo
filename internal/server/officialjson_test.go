@@ -153,7 +153,9 @@ func TestHTTPRejectsMalformedJSON(t *testing.T) {
 	}
 }
 
-type authHTTPProbe struct{}
+type authHTTPProbe struct {
+	v1.UnimplementedAuthServiceServer
+}
 
 func (authHTTPProbe) ChangePassword(context.Context, *v1.ChangePasswordRequest) (*emptypb.Empty, error) {
 	return &emptypb.Empty{}, nil

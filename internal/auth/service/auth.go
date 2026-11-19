@@ -148,6 +148,24 @@ func (s *AuthService) UpdateMe(ctx context.Context, r *v1.UpdateMeRequest) (*v1.
 	return &v1.UserProfile{Id: u.ID, Email: u.Email, Nickname: u.Nickname, AvatarUrl: u.AvatarURL, CreatedAt: timestamppb.New(u.CreatedAt), UpdatedAt: timestamppb.New(u.UpdatedAt)}, nil
 }
 
+func (s *AuthService) CheckAdminAccess(ctx context.Context, _ *v1.CheckAdminAccessRequest) (*v1.CheckAdminAccessResponse, error) {
+	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {
+		tr.ReplyHeader().Set("Cache-Control", "no-store")
+	}
+	if err := s.RequireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return &v1.CheckAdminAccessResponse{}, nil
+}
+
+func (s *AuthService) RequireAdmin(ctx context.Context) error {
+	id, err := s.Subject(ctx)
+	if err != nil {
+		return err
+	}
+	return s.uc.RequireAdmin(ctx, id)
+}
+
 // Subject verifies the bearer token on the current request.
 func (s *AuthService) Subject(ctx context.Context) (string, error) {
 	tr, ok := transport.FromServerContext(ctx)

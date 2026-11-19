@@ -554,6 +554,78 @@ func (x *UpdateMeRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 	return nil
 }
 
+type CheckAdminAccessRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckAdminAccessRequest) Reset() {
+	*x = CheckAdminAccessRequest{}
+	mi := &file_auth_v1_auth_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckAdminAccessRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckAdminAccessRequest) ProtoMessage() {}
+
+func (x *CheckAdminAccessRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_auth_v1_auth_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckAdminAccessRequest.ProtoReflect.Descriptor instead.
+func (*CheckAdminAccessRequest) Descriptor() ([]byte, []int) {
+	return file_auth_v1_auth_proto_rawDescGZIP(), []int{9}
+}
+
+type CheckAdminAccessResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckAdminAccessResponse) Reset() {
+	*x = CheckAdminAccessResponse{}
+	mi := &file_auth_v1_auth_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckAdminAccessResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckAdminAccessResponse) ProtoMessage() {}
+
+func (x *CheckAdminAccessResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_auth_v1_auth_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckAdminAccessResponse.ProtoReflect.Descriptor instead.
+func (*CheckAdminAccessResponse) Descriptor() ([]byte, []int) {
+	return file_auth_v1_auth_proto_rawDescGZIP(), []int{10}
+}
+
 type TokenPair struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	AccessToken     string                 `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
@@ -565,7 +637,7 @@ type TokenPair struct {
 
 func (x *TokenPair) Reset() {
 	*x = TokenPair{}
-	mi := &file_auth_v1_auth_proto_msgTypes[9]
+	mi := &file_auth_v1_auth_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -577,7 +649,7 @@ func (x *TokenPair) String() string {
 func (*TokenPair) ProtoMessage() {}
 
 func (x *TokenPair) ProtoReflect() protoreflect.Message {
-	mi := &file_auth_v1_auth_proto_msgTypes[9]
+	mi := &file_auth_v1_auth_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -590,7 +662,7 @@ func (x *TokenPair) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenPair.ProtoReflect.Descriptor instead.
 func (*TokenPair) Descriptor() ([]byte, []int) {
-	return file_auth_v1_auth_proto_rawDescGZIP(), []int{9}
+	return file_auth_v1_auth_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TokenPair) GetAccessToken() string {
@@ -628,7 +700,7 @@ type UserProfile struct {
 
 func (x *UserProfile) Reset() {
 	*x = UserProfile{}
-	mi := &file_auth_v1_auth_proto_msgTypes[10]
+	mi := &file_auth_v1_auth_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -640,7 +712,7 @@ func (x *UserProfile) String() string {
 func (*UserProfile) ProtoMessage() {}
 
 func (x *UserProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_auth_v1_auth_proto_msgTypes[10]
+	mi := &file_auth_v1_auth_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -653,7 +725,7 @@ func (x *UserProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserProfile.ProtoReflect.Descriptor instead.
 func (*UserProfile) Descriptor() ([]byte, []int) {
-	return file_auth_v1_auth_proto_rawDescGZIP(), []int{10}
+	return file_auth_v1_auth_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UserProfile) GetId() string {
@@ -733,7 +805,9 @@ const file_auth_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"avatar_url\x18\x02 \x01(\tR\tavatarUrl\x12;\n" +
 	"\vupdate_mask\x18\x03 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"\x9b\x01\n" +
+	"updateMask\"\x19\n" +
+	"\x17CheckAdminAccessRequest\"\x1a\n" +
+	"\x18CheckAdminAccessResponse\"\x9b\x01\n" +
 	"\tTokenPair\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12#\n" +
 	"\rrefresh_token\x18\x02 \x01(\tR\frefreshToken\x12F\n" +
@@ -751,7 +825,7 @@ const file_auth_v1_auth_proto_rawDesc = "" +
 	"\x13VerificationPurpose\x12$\n" +
 	" VERIFICATION_PURPOSE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dVERIFICATION_PURPOSE_REGISTER\x10\x01\x12'\n" +
-	"#VERIFICATION_PURPOSE_RESET_PASSWORD\x10\x022\xe9\x06\n" +
+	"#VERIFICATION_PURPOSE_RESET_PASSWORD\x10\x022\xdc\a\n" +
 	"\vAuthService\x12\x8a\x01\n" +
 	"\x14SendVerificationCode\x12$.auth.v1.SendVerificationCodeRequest\x1a%.auth.v1.SendVerificationCodeResponse\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/auth/verification-code\x12V\n" +
 	"\bRegister\x12\x18.auth.v1.RegisterRequest\x1a\x12.auth.v1.TokenPair\"\x1c\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/v1/auth/register\x12M\n" +
@@ -761,7 +835,8 @@ const file_auth_v1_auth_proto_rawDesc = "" +
 	"\rResetPassword\x12\x1d.auth.v1.ResetPasswordRequest\x1a\x16.google.protobuf.Empty\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/auth/reset-password\x12m\n" +
 	"\x0eChangePassword\x12\x1e.auth.v1.ChangePasswordRequest\x1a\x16.google.protobuf.Empty\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/auth/change-password\x12K\n" +
 	"\x05GetMe\x12\x16.google.protobuf.Empty\x1a\x14.auth.v1.UserProfile\"\x14\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/users/me\x12S\n" +
-	"\bUpdateMe\x12\x18.auth.v1.UpdateMeRequest\x1a\x14.auth.v1.UserProfile\"\x17\x82\xd3\xe4\x93\x02\x11:\x01*2\f/v1/users/meB+Z)github.com/hualinli/leetgo/api/auth/v1;v1b\x06proto3"
+	"\bUpdateMe\x12\x18.auth.v1.UpdateMeRequest\x1a\x14.auth.v1.UserProfile\"\x17\x82\xd3\xe4\x93\x02\x11:\x01*2\f/v1/users/me\x12q\n" +
+	"\x10CheckAdminAccess\x12 .auth.v1.CheckAdminAccessRequest\x1a!.auth.v1.CheckAdminAccessResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/admin/accessB+Z)github.com/hualinli/leetgo/api/auth/v1;v1b\x06proto3"
 
 var (
 	file_auth_v1_auth_proto_rawDescOnce sync.Once
@@ -776,7 +851,7 @@ func file_auth_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_auth_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_auth_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_auth_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_auth_v1_auth_proto_goTypes = []any{
 	(VerificationPurpose)(0),             // 0: auth.v1.VerificationPurpose
 	(*SendVerificationCodeRequest)(nil),  // 1: auth.v1.SendVerificationCodeRequest
@@ -788,18 +863,20 @@ var file_auth_v1_auth_proto_goTypes = []any{
 	(*ResetPasswordRequest)(nil),         // 7: auth.v1.ResetPasswordRequest
 	(*ChangePasswordRequest)(nil),        // 8: auth.v1.ChangePasswordRequest
 	(*UpdateMeRequest)(nil),              // 9: auth.v1.UpdateMeRequest
-	(*TokenPair)(nil),                    // 10: auth.v1.TokenPair
-	(*UserProfile)(nil),                  // 11: auth.v1.UserProfile
-	(*fieldmaskpb.FieldMask)(nil),        // 12: google.protobuf.FieldMask
-	(*timestamppb.Timestamp)(nil),        // 13: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                // 14: google.protobuf.Empty
+	(*CheckAdminAccessRequest)(nil),      // 10: auth.v1.CheckAdminAccessRequest
+	(*CheckAdminAccessResponse)(nil),     // 11: auth.v1.CheckAdminAccessResponse
+	(*TokenPair)(nil),                    // 12: auth.v1.TokenPair
+	(*UserProfile)(nil),                  // 13: auth.v1.UserProfile
+	(*fieldmaskpb.FieldMask)(nil),        // 14: google.protobuf.FieldMask
+	(*timestamppb.Timestamp)(nil),        // 15: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                // 16: google.protobuf.Empty
 }
 var file_auth_v1_auth_proto_depIdxs = []int32{
 	0,  // 0: auth.v1.SendVerificationCodeRequest.purpose:type_name -> auth.v1.VerificationPurpose
-	12, // 1: auth.v1.UpdateMeRequest.update_mask:type_name -> google.protobuf.FieldMask
-	13, // 2: auth.v1.TokenPair.access_expires_at:type_name -> google.protobuf.Timestamp
-	13, // 3: auth.v1.UserProfile.created_at:type_name -> google.protobuf.Timestamp
-	13, // 4: auth.v1.UserProfile.updated_at:type_name -> google.protobuf.Timestamp
+	14, // 1: auth.v1.UpdateMeRequest.update_mask:type_name -> google.protobuf.FieldMask
+	15, // 2: auth.v1.TokenPair.access_expires_at:type_name -> google.protobuf.Timestamp
+	15, // 3: auth.v1.UserProfile.created_at:type_name -> google.protobuf.Timestamp
+	15, // 4: auth.v1.UserProfile.updated_at:type_name -> google.protobuf.Timestamp
 	1,  // 5: auth.v1.AuthService.SendVerificationCode:input_type -> auth.v1.SendVerificationCodeRequest
 	3,  // 6: auth.v1.AuthService.Register:input_type -> auth.v1.RegisterRequest
 	4,  // 7: auth.v1.AuthService.Login:input_type -> auth.v1.LoginRequest
@@ -807,19 +884,21 @@ var file_auth_v1_auth_proto_depIdxs = []int32{
 	6,  // 9: auth.v1.AuthService.Logout:input_type -> auth.v1.LogoutRequest
 	7,  // 10: auth.v1.AuthService.ResetPassword:input_type -> auth.v1.ResetPasswordRequest
 	8,  // 11: auth.v1.AuthService.ChangePassword:input_type -> auth.v1.ChangePasswordRequest
-	14, // 12: auth.v1.AuthService.GetMe:input_type -> google.protobuf.Empty
+	16, // 12: auth.v1.AuthService.GetMe:input_type -> google.protobuf.Empty
 	9,  // 13: auth.v1.AuthService.UpdateMe:input_type -> auth.v1.UpdateMeRequest
-	2,  // 14: auth.v1.AuthService.SendVerificationCode:output_type -> auth.v1.SendVerificationCodeResponse
-	10, // 15: auth.v1.AuthService.Register:output_type -> auth.v1.TokenPair
-	10, // 16: auth.v1.AuthService.Login:output_type -> auth.v1.TokenPair
-	10, // 17: auth.v1.AuthService.Refresh:output_type -> auth.v1.TokenPair
-	14, // 18: auth.v1.AuthService.Logout:output_type -> google.protobuf.Empty
-	14, // 19: auth.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
-	14, // 20: auth.v1.AuthService.ChangePassword:output_type -> google.protobuf.Empty
-	11, // 21: auth.v1.AuthService.GetMe:output_type -> auth.v1.UserProfile
-	11, // 22: auth.v1.AuthService.UpdateMe:output_type -> auth.v1.UserProfile
-	14, // [14:23] is the sub-list for method output_type
-	5,  // [5:14] is the sub-list for method input_type
+	10, // 14: auth.v1.AuthService.CheckAdminAccess:input_type -> auth.v1.CheckAdminAccessRequest
+	2,  // 15: auth.v1.AuthService.SendVerificationCode:output_type -> auth.v1.SendVerificationCodeResponse
+	12, // 16: auth.v1.AuthService.Register:output_type -> auth.v1.TokenPair
+	12, // 17: auth.v1.AuthService.Login:output_type -> auth.v1.TokenPair
+	12, // 18: auth.v1.AuthService.Refresh:output_type -> auth.v1.TokenPair
+	16, // 19: auth.v1.AuthService.Logout:output_type -> google.protobuf.Empty
+	16, // 20: auth.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
+	16, // 21: auth.v1.AuthService.ChangePassword:output_type -> google.protobuf.Empty
+	13, // 22: auth.v1.AuthService.GetMe:output_type -> auth.v1.UserProfile
+	13, // 23: auth.v1.AuthService.UpdateMe:output_type -> auth.v1.UserProfile
+	11, // 24: auth.v1.AuthService.CheckAdminAccess:output_type -> auth.v1.CheckAdminAccessResponse
+	15, // [15:25] is the sub-list for method output_type
+	5,  // [5:15] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name
@@ -836,7 +915,7 @@ func file_auth_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_auth_v1_auth_proto_rawDesc), len(file_auth_v1_auth_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

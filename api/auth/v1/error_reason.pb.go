@@ -32,6 +32,8 @@ const (
 	ErrorReason_AUTH_USER_NOT_FOUND      ErrorReason = 5
 	ErrorReason_AUTH_PASSWORD_MISMATCH   ErrorReason = 6
 	ErrorReason_AUTH_PASSWORD_UNCHANGED  ErrorReason = 7
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	ErrorReason_AUTH_ADMIN_REQUIRED ErrorReason = 8
 )
 
 // Enum value maps for ErrorReason.
@@ -45,6 +47,7 @@ var (
 		5: "AUTH_USER_NOT_FOUND",
 		6: "AUTH_PASSWORD_MISMATCH",
 		7: "AUTH_PASSWORD_UNCHANGED",
+		8: "AUTH_ADMIN_REQUIRED",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED": 0,
@@ -55,6 +58,7 @@ var (
 		"AUTH_USER_NOT_FOUND":      5,
 		"AUTH_PASSWORD_MISMATCH":   6,
 		"AUTH_PASSWORD_UNCHANGED":  7,
+		"AUTH_ADMIN_REQUIRED":      8,
 	}
 )
 
@@ -89,7 +93,7 @@ var File_auth_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_auth_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1aauth/v1/error_reason.proto\x12\aauth.v1*\xe0\x01\n" +
+	"\x1aauth/v1/error_reason.proto\x12\aauth.v1*\xf9\x01\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15AUTH_INVALID_ARGUMENT\x10\x01\x12\x18\n" +
@@ -98,7 +102,8 @@ const file_auth_v1_error_reason_proto_rawDesc = "" +
 	"\x11AUTH_EMAIL_EXISTS\x10\x04\x12\x17\n" +
 	"\x13AUTH_USER_NOT_FOUND\x10\x05\x12\x1a\n" +
 	"\x16AUTH_PASSWORD_MISMATCH\x10\x06\x12\x1b\n" +
-	"\x17AUTH_PASSWORD_UNCHANGED\x10\aB+Z)github.com/hualinli/leetgo/api/auth/v1;v1b\x06proto3"
+	"\x17AUTH_PASSWORD_UNCHANGED\x10\a\x12\x17\n" +
+	"\x13AUTH_ADMIN_REQUIRED\x10\bB+Z)github.com/hualinli/leetgo/api/auth/v1;v1b\x06proto3"
 
 var (
 	file_auth_v1_error_reason_proto_rawDescOnce sync.Once

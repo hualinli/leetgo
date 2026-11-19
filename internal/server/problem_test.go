@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	kerrors "github.com/go-kratos/kratos/v3/errors"
+	authv1 "github.com/hualinli/leetgo/api/auth/v1"
 	v1 "github.com/hualinli/leetgo/api/problem/v1"
 	authbiz "github.com/hualinli/leetgo/internal/auth/biz"
 	authdata "github.com/hualinli/leetgo/internal/auth/data"
@@ -25,14 +27,14 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-func TestCreateProblemRequiresAdminOnHTTPAndGRPC(t *testing.T) {
+func TestAdminAccessAndCreateProblemOnHTTPAndGRPC(t *testing.T) {
 	jwt, err := authdata.NewJWT(strings.Repeat("a", 32))
 	if err != nil {
 		t.Fatal(err)
 	}
 	users := publishUsers{roles: map[string]string{"member": "user", "owner": "admin"}}
 	auth := authservice.NewAuthService(authbiz.New(users, nil, nil, jwt), authservice.ProxyPolicy{})
-	problems := gateway.NewProblems(publishClient{}, auth, users)
+	problems := gateway.NewProblems(publishClient{}, auth)
 	config := &conf.Server{}
 	runs := &gateway.Runs{}
 	httpServer := NewAPIHTTPServer(config, auth, problems, runs)
@@ -47,6 +49,7 @@ func TestCreateProblemRequiresAdminOnHTTPAndGRPC(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	client := v1.NewProblemServiceClient(conn)
+	authClient := authv1.NewAuthServiceClient(conn)
 
 	problem := &v1.CreateProblemRequest{Slug: "new-problem"}
 	body, err := protojson.Marshal(problem)
@@ -64,6 +67,7 @@ func TestCreateProblemRequiresAdminOnHTTPAndGRPC(t *testing.T) {
 		{"admin", "owner", http.StatusOK, codes.OK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			access := httptest.NewRequest(http.MethodGet, "/v1/admin/access", nil)
 			req := httptest.NewRequest(http.MethodPost, "/v1/admin/problems", bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -73,9 +77,24 @@ func TestCreateProblemRequiresAdminOnHTTPAndGRPC(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				access.Header.Set("Authorization", "Bearer "+token)
 				req.Header.Set("Authorization", "Bearer "+token)
 				ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 			}
+
+			accessRec := httptest.NewRecorder()
+			httpServer.ServeHTTP(accessRec, access)
+			if accessRec.Code != tc.httpCode || accessRec.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("admin access HTTP status = %d, headers = %v, body = %s", accessRec.Code, accessRec.Header(), accessRec.Body.String())
+			}
+			if tc.httpCode == http.StatusOK && strings.TrimSpace(accessRec.Body.String()) != "{}" {
+				t.Errorf("admin access response = %s, want {}", accessRec.Body.String())
+			}
+			_, accessErr := authClient.CheckAdminAccess(ctx, &authv1.CheckAdminAccessRequest{})
+			if status.Code(accessErr) != tc.grpcCode {
+				t.Errorf("admin access gRPC status = %v, want %v", accessErr, tc.grpcCode)
+			}
+
 			rec := httptest.NewRecorder()
 			httpServer.ServeHTTP(rec, req)
 			if rec.Code != tc.httpCode {
@@ -84,6 +103,14 @@ func TestCreateProblemRequiresAdminOnHTTPAndGRPC(t *testing.T) {
 			got, err := client.CreateProblem(ctx, problem)
 			if status.Code(err) != tc.grpcCode {
 				t.Errorf("gRPC status = %v, want %v", err, tc.grpcCode)
+			}
+			if tc.grpcCode == codes.PermissionDenied {
+				if kerrors.FromError(accessErr).Reason != authv1.ErrorReason_AUTH_ADMIN_REQUIRED.String() {
+					t.Errorf("admin access error = %v, want AUTH_ADMIN_REQUIRED", accessErr)
+				}
+				if kerrors.FromError(err).Reason != v1.ErrorReason_PROBLEM_ADMIN_REQUIRED.String() {
+					t.Errorf("create problem error = %v, want PROBLEM_ADMIN_REQUIRED", err)
+				}
 			}
 			if tc.grpcCode == codes.OK {
 				var httpProblem v1.Problem

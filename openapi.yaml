@@ -6,6 +6,19 @@ info:
     title: LeetGo API
     version: 0.0.1
 paths:
+    /v1/admin/access:
+        get:
+            tags:
+                - AuthService
+            description: 检查当前登录用户能否访问管理员页面。
+            operationId: AuthService_CheckAdminAccess
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/auth.v1.CheckAdminAccessResponse'
     /v1/admin/problems:
         post:
             tags:
@@ -250,6 +263,9 @@ components:
                     type: string
                 newPassword:
                     type: string
+        auth.v1.CheckAdminAccessResponse:
+            type: object
+            properties: {}
         auth.v1.LoginRequest:
             type: object
             properties:
