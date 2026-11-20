@@ -178,25 +178,36 @@ func (u *Usecase) SendCode(ctx context.Context, email, purpose string) error {
 	if purpose != "register" && purpose != "reset" {
 		return ErrInvalid
 	}
-	source := loginSource(ctx)
-	if err = u.limited(ctx, "send-source:"+source, sendSourceMax, time.Hour); err != nil {
+	sourceKey := "send-source:" + loginSource(ctx)
+	if err = u.limited(ctx, sourceKey, sendSourceMax, time.Hour); err != nil {
 		return err
 	}
-	if err = u.limited(ctx, "send:"+email, 5, time.Hour); err != nil {
+	if purpose == "register" {
+		_, lookupErr := u.users.ByEmail(ctx, email)
+		switch {
+		case lookupErr == nil:
+			return ErrEmailExists
+		case !errors.Is(lookupErr, ErrNotFound):
+			u.refundAllow(ctx, sourceKey)
+			return lookupErr
+		}
+	}
+	addressKey := "send:" + email
+	if err = u.limited(ctx, addressKey, 5, time.Hour); err != nil {
 		return err
 	}
 	code, err := u.verificationCode()
 	if err != nil {
-		u.refundAllow(ctx, "send-source:"+source, "send:"+email)
+		u.refundAllow(ctx, sourceKey, addressKey)
 		return err
 	}
 	if err = u.sessions.PutCode(ctx, purpose+":"+email, code, codeTTL); err != nil {
-		u.refundAllow(ctx, "send-source:"+source, "send:"+email)
+		u.refundAllow(ctx, sourceKey, addressKey)
 		return err
 	}
 	if err = u.mailer.Enqueue(ctx, email, purpose, code); err != nil {
 		// Nothing was delivered, so the caller did not spend a send.
-		u.refundAllow(ctx, "send-source:"+source, "send:"+email)
+		u.refundAllow(ctx, sourceKey, addressKey)
 		return err
 	}
 	return nil

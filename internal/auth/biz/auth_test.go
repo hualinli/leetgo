@@ -20,8 +20,13 @@ type testUsers struct {
 	setPasswordCalls int
 }
 
-func (u *testUsers) Create(context.Context, User) (*User, error)               { return u.user, u.err }
-func (u *testUsers) ByEmail(context.Context, string) (*User, error)            { return u.user, u.err }
+func (u *testUsers) Create(context.Context, User) (*User, error) { return u.user, u.err }
+func (u *testUsers) ByEmail(context.Context, string) (*User, error) {
+	if u.user == nil && u.err == nil {
+		return nil, ErrNotFound
+	}
+	return u.user, u.err
+}
 func (u *testUsers) ByID(context.Context, string) (*User, error)               { return u.user, u.err }
 func (u *testUsers) Update(context.Context, string, UserUpdate) (*User, error) { return u.user, u.err }
 func (u *testUsers) SetPassword(context.Context, string, string) error {
@@ -218,8 +223,8 @@ func (m *capturedMail) Enqueue(_ context.Context, email, purpose, code string) e
 func TestSendCodeQueuesCodeAndRegistrationConsumesIt(t *testing.T) {
 	sessions := &codeSessions{testSessions: newTestSessions(), codes: map[string]string{}}
 	mailer := &capturedMail{}
-	user := &User{ID: "created", Email: "user@example.com"}
-	uc := New(&testUsers{user: user}, sessions, mailer, testTokens{})
+	users := &testUsers{}
+	uc := New(users, sessions, mailer, testTokens{})
 	// Keep the leading zero explicit: OTPs must remain strings end to end.
 	uc.verificationCode = func() (string, error) { return "004219", nil }
 	if err := uc.SendCode(context.Background(), " User@Example.com ", "register"); err != nil {
@@ -234,11 +239,47 @@ func TestSendCodeQueuesCodeAndRegistrationConsumesIt(t *testing.T) {
 	if _, err := uc.Register(context.Background(), "user@example.com", "password", "bad-code", "Test"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("wrong code: %v", err)
 	}
+	users.user = &User{ID: "created", Email: "user@example.com"}
 	if _, err := uc.Register(context.Background(), "user@example.com", "password", mailer.code, "Test"); err != nil {
 		t.Fatalf("registration with delivered code: %v", err)
 	}
 	if _, err := uc.Register(context.Background(), "user@example.com", "password", mailer.code, "Test"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("reused code: %v", err)
+	}
+}
+
+func TestSendRegistrationCodeStopsBeforeSending(t *testing.T) {
+	lookupFailure := errors.New("directory unavailable")
+	tests := []struct {
+		name        string
+		users       *testUsers
+		want        error
+		sourceCount int
+	}{
+		{"existing email", &testUsers{user: &User{ID: "existing", Email: "user@example.com"}}, ErrEmailExists, 1},
+		{"lookup failure", &testUsers{err: lookupFailure}, lookupFailure, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sessions := newQuotaSessions()
+			mailer := &capturedMail{}
+			uc := New(tt.users, sessions, mailer, testTokens{})
+			generated := false
+			uc.verificationCode = func() (string, error) { generated = true; return "123456", nil }
+			ctx := WithLoginSource(context.Background(), "10.0.0.1")
+			if err := uc.SendCode(ctx, " User@Example.com ", "register"); !errors.Is(err, tt.want) {
+				t.Errorf("SendCode = %v, want %v", err, tt.want)
+			}
+			if generated || mailer.calls != 0 {
+				t.Errorf("verification code generated = %v, queued mail = %d", generated, mailer.calls)
+			}
+			if got := sessions.count("send:user@example.com"); got != 0 {
+				t.Errorf("address quota used = %d, want 0", got)
+			}
+			if got := sessions.count("send-source:10.0.0.1"); got != tt.sourceCount {
+				t.Errorf("source quota used = %d, want %d", got, tt.sourceCount)
+			}
+		})
 	}
 }
 
@@ -626,13 +667,14 @@ func TestSendCodeLimitsVerificationMailPerSource(t *testing.T) {
 
 func TestRegisterRestoresCodeWhenCreateFails(t *testing.T) {
 	sessions := &codeSessions{testSessions: newTestSessions(), codes: map[string]string{}}
-	users := &testUsers{err: errors.New("postgres down")}
+	users := &testUsers{}
 	uc := New(users, sessions, &capturedMail{}, testTokens{})
 	uc.verificationCode = func() (string, error) { return "654321", nil }
 	ctx := context.Background()
 	if err := uc.SendCode(ctx, "a@example.com", "register"); err != nil {
 		t.Fatal(err)
 	}
+	users.err = errors.New("postgres down")
 	if _, err := uc.Register(ctx, "a@example.com", "password123", "654321", "Test"); err == nil {
 		t.Fatal("expected create error")
 	}

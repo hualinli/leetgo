@@ -77,6 +77,22 @@ describe('login flow', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('shows that an email is already registered before starting the send countdown', async () => {
+    const fetchMock = vi.fn(async () => json({ reason: 'AUTH_EMAIL_EXISTS' }, 409))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/register')
+
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: '创建 LeetGo 账号' })
+    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('该邮箱已注册，请直接登录。')
+    expect(screen.getByRole('button', { name: '获取验证码' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /后重发/ })).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/v1/auth/verification-code', expect.anything())
+  })
+
   it('returns to the problem list after sign-in and links to the account page', async () => {
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
