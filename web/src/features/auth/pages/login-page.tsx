@@ -139,7 +139,7 @@ export function LoginPage() {
       </p>
 
       <p className="mt-6 border-t border-dashed border-line pt-4 text-center text-[11px] leading-5 text-muted/60">
-        <Link to="/problems" search={{}} className="font-medium text-accent hover:underline">
+        <Link to="/" search={{}} className="font-medium text-accent hover:underline">
           先浏览题库
         </Link>
       </p>

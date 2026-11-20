@@ -76,7 +76,7 @@ describe('login flow', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('signs in, loads the profile, and renders the account page', async () => {
+  it('returns to the problem list after sign-in and links to the account page', async () => {
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
@@ -94,12 +94,13 @@ describe('login flow', () => {
           )
           return json(profile)
         }
+        if (url === '/v1/problems') return json({ problems: [] })
         throw new Error(`unexpected request: ${url}`)
       },
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    renderApp()
+    const { router } = renderApp()
     const user = userEvent.setup()
 
     await screen.findByRole('heading', { name: '登录 LeetGo' })
@@ -107,14 +108,18 @@ describe('login flow', () => {
     await user.type(screen.getByLabelText('密码'), 'correct horse')
     await user.click(screen.getByRole('button', { name: '登录' }))
 
+    expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    await user.click(await screen.findByRole('link', { name: '我的账户' }))
     expect(
       await screen.findByRole('heading', { name: '你好，Ada' }),
     ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/account')
     expect(screen.getAllByText('ada@example.com').length).toBeGreaterThan(0)
     expect(await screen.findByText('已登录')).toBeInTheDocument()
     expect(window.localStorage.length).toBe(1)
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/v1/auth/login', '/v1/users/me',
+      '/v1/auth/login', '/v1/problems', '/v1/users/me',
     ])
   })
 
@@ -160,7 +165,7 @@ describe('login flow', () => {
 
   it.each([
     { status: 200, path: '/admin', heading: '管理后台' },
-    { status: 403, path: '/', heading: '你好，Ada' },
+    { status: 403, path: '/', heading: '题库' },
     { status: 503, path: '/admin', heading: '页面加载失败' },
   ])('checks access on direct navigation to /admin ($status)', async ({ status, path, heading }) => {
     storeSession()
@@ -213,7 +218,7 @@ describe('login flow', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    renderApp('/')
+    renderApp('/account')
     const user = userEvent.setup()
     expect(
       await screen.findByRole('heading', { name: '你好，Ada' }),
@@ -261,7 +266,7 @@ describe('login flow', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    renderApp('/')
+    renderApp('/account')
     const user = userEvent.setup()
     expect(
       await screen.findByRole('heading', { name: '你好，Ada' }),
@@ -274,7 +279,7 @@ describe('login flow', () => {
     expect(patches).toBe(0)
   })
 
-  it('lists public problems and links to their details and the next page', async () => {
+  it('shows the public problem list on the homepage without requiring login', async () => {
     const fetchMock = vi.fn(async () => json({
       problems: [{
         slug: 'range-sum-queries',
@@ -286,17 +291,33 @@ describe('login flow', () => {
       nextAfterNo: 2,
     }))
     vi.stubGlobal('fetch', fetchMock)
-    renderApp('/problems')
+    const { router } = renderApp('/')
 
     expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(await screen.findByRole('link', { name: '登录' })).toHaveAttribute('href', '/login')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/v1/problems', expect.anything())
     expect(screen.getByRole('link', { name: /区间和查询/ })).toHaveAttribute('href', '/problems/range-sum-queries')
-    expect(screen.getByRole('link', { name: '前缀和' })).toHaveAttribute('href', '/problems?tag=%E5%89%8D%E7%BC%80%E5%92%8C')
-    expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute('href', '/problems?afterNo=2')
+    expect(screen.getByRole('link', { name: '前缀和' })).toHaveAttribute('href', '/?tag=%E5%89%8D%E7%BC%80%E5%92%8C')
+    expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute('href', '/?afterNo=2')
     expect(screen.getByText('2', { selector: 'span' })).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('link', { name: '前缀和' }))
     expect(await screen.findByText('标签：前缀和')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/v1/problems?tag=%E5%89%8D%E7%BC%80%E5%92%8C', expect.anything())
     expect(screen.getByRole('link', { name: '下一页' }).getAttribute('href')).toContain('tag=%E5%89%8D%E7%BC%80%E5%92%8C')
+  })
+
+  it('preserves the cursor and tag from legacy problem list links', async () => {
+    const fetchMock = vi.fn(async () => json({ problems: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { router } = renderApp('/problems?afterNo=2&tag=arrays')
+
+    expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toMatchObject({ afterNo: 2, tag: 'arrays' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/v1/problems?afterNo=2&tag=arrays', expect.anything())
   })
 
   it('shows the public problem and prompts anonymous visitors to sign in before running or submitting', async () => {
@@ -416,13 +437,13 @@ describe('login flow', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const { router } = renderApp('/')
+    const { router } = renderApp('/account')
 
     expect(
       await screen.findByRole('heading', { name: '登录 LeetGo' }),
     ).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
-    expect(router.state.location.search).toMatchObject({ redirect: '/' })
+    expect(router.state.location.search).toMatchObject({ redirect: '/account' })
     expect(fetchMock).not.toHaveBeenCalled()
 
     const user = userEvent.setup()
@@ -433,7 +454,7 @@ describe('login flow', () => {
     expect(
       await screen.findByRole('heading', { name: '你好，Ada' }),
     ).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.pathname).toBe('/account')
   })
 
   it('restores a persisted session without visiting the login page', async () => {
@@ -450,7 +471,7 @@ describe('login flow', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    renderApp('/')
+    renderApp('/account')
 
     expect(
       await screen.findByRole('heading', { name: '你好，Ada' }),

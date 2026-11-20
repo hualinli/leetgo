@@ -66,7 +66,7 @@ export function AccountPage() {
           <Link
             to="/"
             className="rounded-lg"
-            aria-label="LeetGo 控制台首页"
+            aria-label="LeetGo 题库首页"
           >
             <Brand />
           </Link>
@@ -111,7 +111,7 @@ export function AccountPage() {
             账号已就绪。
           </p>
           <Link
-            to="/problems"
+            to="/"
             search={{}}
             className="mt-4 inline-block text-sm font-medium text-accent hover:underline"
           >

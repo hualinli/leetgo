@@ -25,7 +25,7 @@ export function AdminPage() {
     <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">管理后台</h1>
-        <Link to="/problems" search={{}} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <Link to="/" search={{}} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
           公开题库<ArrowUpRight className="size-4" aria-hidden="true" />
         </Link>
       </header>

@@ -32,7 +32,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
           <a href="#problem-editor" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'lg:hidden' })}>
             写代码
           </a>
-          <Link to="/problems" search={{}} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+          <Link to="/" search={{}} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
             <span aria-hidden="true">←</span> 返回题库
           </Link>
         </div>
