@@ -80,12 +80,9 @@ export function ResetPasswordPage() {
   return (
     <AuthLayout>
       <div>
-        <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.22em] text-accent">
-          Reset password
-        </p>
-        <h2 className="mt-3 text-[1.75rem] font-semibold tracking-[-0.025em] text-ink">
+        <h1 className="text-[1.75rem] font-semibold tracking-[-0.025em] text-ink">
           重置密码
-        </h2>
+        </h1>
         <p className="mt-2 text-sm leading-6 text-muted">
           验证邮箱后设置新密码，验证码 10 分钟内有效。
         </p>
@@ -106,7 +103,7 @@ export function ResetPasswordPage() {
         >
           <div className="relative">
             <Mail
-              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted/50"
+              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted"
               aria-hidden="true"
             />
             <Input
@@ -164,7 +161,7 @@ export function ResetPasswordPage() {
         >
           <div className="relative">
             <LockKeyhole
-              className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted/50"
+              className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted"
               aria-hidden="true"
             />
             <PasswordInput
@@ -190,7 +187,7 @@ export function ResetPasswordPage() {
         >
           <div className="relative">
             <LockKeyhole
-              className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted/50"
+              className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted"
               aria-hidden="true"
             />
             <PasswordInput

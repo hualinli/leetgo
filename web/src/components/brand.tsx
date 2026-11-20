@@ -10,7 +10,7 @@ export function Brand({ className }: BrandProps) {
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <span
         aria-hidden="true"
-        className="grid size-8 place-items-center rounded-[10px] bg-accent text-accent-ink shadow-[0_0_26px_-8px_var(--color-accent)]"
+        className="grid size-8 place-items-center rounded-[10px] bg-accent text-accent-ink"
       >
         <Code2 className="size-4.5" strokeWidth={2.4} />
       </span>

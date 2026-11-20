@@ -26,7 +26,7 @@ export function Field({
       <div className="flex items-baseline justify-between gap-3">
         <label
           htmlFor={htmlFor}
-          className="text-[13px] font-medium text-ink/90"
+          className="text-[13px] font-medium text-ink"
         >
           {label}
         </label>
@@ -43,7 +43,7 @@ export function Field({
           {error}
         </p>
       ) : hint ? (
-        <div id={`${htmlFor}-hint`} className="text-xs leading-5 text-muted/80">
+        <div id={`${htmlFor}-hint`} className="text-xs leading-5 text-muted">
           {hint}
         </div>
       ) : null}
@@ -61,7 +61,7 @@ export function FormAlert({ children, className }: AlertProps) {
     <div
       role="alert"
       className={cn(
-        'flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger/[0.07] px-3.5 py-3 text-[13px] leading-5 text-[#ffb3b3]',
+        'flex items-start gap-2.5 rounded-lg border border-danger-line bg-danger-soft px-3.5 py-3 text-[13px] leading-5 text-danger',
         className,
       )}
     >

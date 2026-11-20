@@ -7,8 +7,6 @@ import { cn } from '../lib/utils'
 export function NotFoundPage() {
   return (
     <div className="relative grid min-h-dvh place-items-center overflow-hidden px-5 py-12">
-      <div className="pointer-events-none absolute inset-0 bg-dotgrid opacity-30 [mask-image:radial-gradient(ellipse_at_center,black,transparent_68%)]" />
-
       <div className="relative w-full max-w-md animate-rise text-center">
         <div className="flex justify-center">
           <Brand />

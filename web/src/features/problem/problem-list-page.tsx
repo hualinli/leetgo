@@ -9,9 +9,9 @@ const listColumns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-3 px-3.5 
 
 const difficultyStyles: Record<keyof typeof difficultyLabels, string> = {
   DIFFICULTY_UNSPECIFIED: 'bg-elevated text-muted',
-  DIFFICULTY_EASY: 'bg-accent/10 text-accent',
-  DIFFICULTY_MEDIUM: 'bg-warning/10 text-warning',
-  DIFFICULTY_HARD: 'bg-danger/10 text-danger',
+  DIFFICULTY_EASY: 'bg-accent-soft text-accent',
+  DIFFICULTY_MEDIUM: 'bg-warning-soft text-warning',
+  DIFFICULTY_HARD: 'bg-danger-soft text-danger',
 }
 
 export type ProblemList = {
@@ -53,7 +53,7 @@ export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; aft
         <section aria-label="题目列表" className="mt-5 overflow-hidden rounded-2xl border border-line bg-panel sm:mt-7">
           {tag && (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3.5 py-3 text-sm sm:px-6">
-              <span className="min-w-0 rounded-md bg-accent/10 px-2.5 py-1 text-accent wrap-anywhere">标签：{tag}</span>
+              <span className="min-w-0 rounded-md bg-accent-soft px-2.5 py-1 text-accent wrap-anywhere">标签：{tag}</span>
               <Link to="/" search={{}} className="shrink-0 text-sm text-muted underline underline-offset-4 hover:text-accent">查看全部</Link>
             </div>
           )}
@@ -83,7 +83,7 @@ export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; aft
                             aria-current={tag === item ? 'true' : undefined}
                             className={cn(
                               'max-w-full rounded-md border px-2 py-0.5 text-xs leading-5 wrap-anywhere transition-colors',
-                              tag === item ? 'border-accent/30 bg-accent/10 text-accent' : 'border-line-strong text-muted hover:border-accent/40 hover:text-accent',
+                              tag === item ? 'border-accent-line bg-accent-soft text-accent' : 'border-line-strong text-muted hover:border-accent-line hover:text-accent',
                             )}
                           >
                             {item}

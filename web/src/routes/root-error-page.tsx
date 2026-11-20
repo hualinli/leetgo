@@ -15,15 +15,13 @@ export function RootErrorPage({ error }: ErrorComponentProps) {
 
   return (
     <div className="relative grid min-h-dvh place-items-center overflow-hidden px-5 py-12">
-      <div className="pointer-events-none absolute inset-0 bg-dotgrid opacity-30 [mask-image:radial-gradient(ellipse_at_center,black,transparent_68%)]" />
-
       <div className="relative w-full max-w-md animate-rise text-center">
         <div className="flex justify-center">
           <Brand />
         </div>
 
         <div className="mt-10 flex justify-center">
-          <span className="grid size-11 place-items-center rounded-xl border border-danger/25 bg-danger/[0.07] text-danger">
+          <span className="grid size-11 place-items-center rounded-xl border border-danger-line bg-danger-soft text-danger">
             <TriangleAlert className="size-5" aria-hidden="true" />
           </span>
         </div>
@@ -35,7 +33,7 @@ export function RootErrorPage({ error }: ErrorComponentProps) {
         </p>
 
         {import.meta.env.DEV ? (
-          <pre className="mt-5 overflow-x-auto rounded-lg border border-line bg-panel/80 p-3 text-left font-mono text-[11px] leading-5 text-danger/80">
+          <pre className="mt-5 overflow-x-auto rounded-lg border border-danger-line bg-danger-soft p-3 text-left font-mono text-[11px] leading-5 text-danger">
             {detail}
           </pre>
         ) : null}

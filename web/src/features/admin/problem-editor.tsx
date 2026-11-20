@@ -151,7 +151,7 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
           </details>
         </fieldset>
 
-        <div className="sticky bottom-0 mt-3 flex items-center justify-end border-t border-line bg-canvas/95 py-4">
+        <div className="sticky bottom-0 mt-3 flex items-center justify-end border-t border-line bg-canvas py-4">
           <Button type="submit" size="lg" loading={isSubmitting}>发布题目</Button>
         </div>
       </form>

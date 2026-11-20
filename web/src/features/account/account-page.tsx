@@ -59,9 +59,7 @@ export function AccountPage() {
 
   return (
     <div className="relative min-h-dvh">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_at_top,rgba(200,245,106,0.06),transparent_65%)]" />
-
-      <header className="sticky top-0 z-20 border-b border-line bg-canvas/80 backdrop-blur-md">
+      <header className="sticky top-0 z-20 border-b border-line bg-panel">
         <div className="relative mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-5 sm:px-8">
           <Link
             to="/"
@@ -100,16 +98,10 @@ export function AccountPage() {
       </header>
 
       <main className="relative mx-auto max-w-5xl px-5 py-10 sm:px-8 lg:py-14">
-        <section className="animate-rise">
-          <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.24em] text-accent">
-            Account / 账号
-          </p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">
+        <section>
+          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">
             你好，{name}
           </h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-muted">
-            账号已就绪。
-          </p>
           <Link
             to="/"
             search={{}}
@@ -126,25 +118,22 @@ export function AccountPage() {
 
           <Card className="flex flex-col p-6 lg:col-span-2">
             <div className="flex items-center justify-between gap-3">
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted/60">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
                 Session
               </p>
-              <span className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/[0.06] px-2.5 py-1 text-[11px] text-accent">
-                <span className="relative flex size-1.5" aria-hidden="true">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-                  <span className="relative inline-flex size-1.5 rounded-full bg-accent" />
-                </span>
+              <span className="inline-flex items-center gap-2 rounded-full border border-accent-line bg-accent-soft px-2.5 py-1 text-[11px] text-accent">
+                <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
                 已登录
               </span>
             </div>
 
             <ul className="mt-6 space-y-4 text-[13px] leading-5 text-muted">
               <SessionNote icon={<KeyRound className="size-4" />}>
-                <span className="text-ink/90">访问令牌</span>{' '}
+                <span className="text-ink">访问令牌</span>{' '}
                 15 分钟后过期，请求前自动续期。
               </SessionNote>
               <SessionNote icon={<RefreshCw className="size-4" />}>
-                <span className="text-ink/90">刷新令牌</span>{' '}
+                <span className="text-ink">刷新令牌</span>{' '}
                 30 天有效，使用后自动轮换。
               </SessionNote>
               <SessionNote icon={<MonitorSmartphone className="size-4" />}>
@@ -170,7 +159,7 @@ export function AccountPage() {
           <PasswordSection />
         </div>
 
-        <footer className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-line pt-5 text-[11px] text-muted/50 sm:flex-row sm:items-center sm:gap-3">
+        <footer className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-line pt-5 text-[11px] text-muted sm:flex-row sm:items-center sm:gap-3">
           <span className="font-mono uppercase tracking-[0.18em]">
             LeetGo · Account
           </span>
@@ -335,7 +324,7 @@ function ProfileSection({ user }: { user: UserProfile }) {
       ) : (
         <dl className="mt-7 divide-y divide-line border-t border-line">
           <DetailRow label="昵称">
-            <span className="font-mono text-xs text-ink/80">
+            <span className="font-mono text-xs text-ink">
               {user.nickname || '—'}
             </span>
           </DetailRow>
@@ -507,7 +496,7 @@ function DetailRow({
   return (
     <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <dt className="text-xs text-muted">{label}</dt>
-      <dd className="min-w-0 break-words text-[13px] text-ink/90 sm:text-right">
+      <dd className="min-w-0 break-words text-[13px] text-ink sm:text-right">
         {children}
       </dd>
     </div>
@@ -523,7 +512,7 @@ function SessionNote({
 }) {
   return (
     <li className="flex gap-3">
-      <span className="mt-0.5 shrink-0 text-muted/70">{icon}</span>
+      <span className="mt-0.5 shrink-0 text-muted">{icon}</span>
       <span>{children}</span>
     </li>
   )
@@ -557,7 +546,7 @@ function Avatar({
     <span
       aria-hidden="true"
       className={cn(
-        'grid shrink-0 place-items-center border border-accent/20 bg-accent/10 font-mono font-semibold uppercase text-accent',
+        'grid shrink-0 place-items-center border border-accent-line bg-accent-soft font-mono font-semibold uppercase text-accent',
         className,
       )}
     >

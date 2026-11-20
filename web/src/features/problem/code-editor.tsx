@@ -141,7 +141,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
                 setError('')
                 setSubmissionError('')
               }}
-              className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-ink"
+              className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
             >
               <option value="python">Python</option>
               <option value="go">Go</option>
@@ -171,7 +171,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
                     setResult(undefined)
                     setError('')
                   }}
-                  className="ml-2 rounded-lg border border-line bg-panel p-2 text-ink"
+                  className="ml-2 rounded-lg border border-line-strong bg-panel p-2 text-ink"
                 >
                   <option value={0}>自由运行</option>
                   {Array.from({ length: sampleCount }, (_, index) => (
@@ -191,7 +191,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
                     setResult(undefined)
                     setError('')
                   }}
-                  className="ml-2 rounded-lg border border-line bg-panel p-2 text-ink"
+                  className="ml-2 rounded-lg border border-line-strong bg-panel p-2 text-ink"
                 >
                   <option value="free">自由运行</option>
                   <option value="all">全部样例</option>
@@ -224,7 +224,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
           {submitting && <p role="status" className="text-sm text-muted">正在提交…</p>}
           {submissionError && <p role="alert" className="text-sm text-danger">{submissionError}</p>}
           {receipt && (
-            <div role="status" aria-label="提交状态" className="rounded-xl border border-accent/25 bg-canvas p-3">
+            <div role="status" aria-label="提交状态" className="rounded-xl border border-accent-line bg-accent-soft p-3">
               <p className="font-medium text-accent">
                 {alreadySubmitted ? '已提交' : '上次提交'}
                 {receipt.state === 'queued' && '，等待判题'}

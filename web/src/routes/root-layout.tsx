@@ -6,14 +6,14 @@ export function RootLayout() {
     <>
       <Outlet />
       <Toaster
-        theme="dark"
+        theme="light"
         position="top-center"
         offset={16}
         toastOptions={{
           style: {
-            background: '#0c1017',
-            border: '1px solid #1d2532',
-            color: '#e7ebf1',
+            background: 'var(--color-panel)',
+            border: '1px solid var(--color-line)',
+            color: 'var(--color-ink)',
           },
         }}
       />

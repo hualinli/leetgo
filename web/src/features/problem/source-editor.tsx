@@ -2,18 +2,29 @@ import { go } from '@codemirror/lang-go'
 import { python } from '@codemirror/lang-python'
 import { indentUnit } from '@codemirror/language'
 import { Compartment, EditorState } from '@codemirror/state'
-import { oneDark } from '@codemirror/theme-one-dark'
 import { basicSetup, EditorView } from 'codemirror'
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 
 export type Language = 'python' | 'go'
 
 const layout = EditorView.theme({
-  '&': { height: 'clamp(14rem, 42dvh, 30rem)', fontSize: '0.875rem' },
+  '&': {
+    height: 'clamp(14rem, 42dvh, 30rem)',
+    fontSize: '0.875rem',
+    backgroundColor: 'var(--color-panel)',
+    color: 'var(--color-ink)',
+  },
   '&.cm-focused': { outline: 'none' },
+  '.cm-gutters': { backgroundColor: 'var(--color-canvas)', color: 'var(--color-muted)', borderColor: 'var(--color-line)' },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--color-elevated)' },
   '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
   '.cm-content': { padding: '0.75rem 0' },
   '.cm-line': { padding: '0 0.75rem' },
+  '.cm-tooltip': { backgroundColor: 'var(--color-panel)', borderColor: 'var(--color-line-strong)' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+    backgroundColor: 'var(--color-accent-soft)',
+    color: 'var(--color-ink)',
+  },
 })
 
 type SourceEditorProps = {
@@ -37,7 +48,6 @@ export function SourceEditor({ initialSource, language, readOnly, onChange }: So
       doc,
       extensions: [
         basicSetup,
-        oneDark,
         layout,
         language === 'go' ? go() : python(),
         indentUnit.of(language === 'go' ? '\t' : '    '),
@@ -64,5 +74,5 @@ export function SourceEditor({ initialSource, language, readOnly, onChange }: So
     ]) })
   }, [editability, readOnly])
 
-  return <div ref={host} className="min-w-0 border-y border-line focus-within:border-accent/60" />
+  return <div ref={host} className="min-w-0 border-y border-line focus-within:border-accent" />
 }

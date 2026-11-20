@@ -133,7 +133,7 @@ function ProblemManagement({ userId }: { userId: string | undefined }) {
       </header>
 
       {completed && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/25 bg-accent/5 px-4 py-3 text-sm">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent-line bg-accent-soft px-4 py-3 text-sm">
           <span>已{completed.action} <span className="font-semibold">{completed.problem.no}. {completed.problem.title}</span></span>
           {completed.action !== '下架' && (
             <Link to="/problems/$slug" params={{ slug: completed.problem.slug }} className="font-medium text-accent hover:underline">
@@ -153,7 +153,7 @@ function ProblemManagement({ userId }: { userId: string | undefined }) {
       ) : problems.data.problems?.length ? (
         <div className="overflow-x-auto rounded-xl border border-line bg-panel">
           <table aria-label="已发布题目" className="w-full min-w-[42rem] text-left text-sm">
-            <thead className="border-b border-line bg-elevated/60 text-muted">
+            <thead className="border-b border-line bg-elevated text-muted">
               <tr>
                 <th scope="col" className="w-20 px-4 py-3 font-medium">题号</th>
                 <th scope="col" className="px-4 py-3 font-medium">题目</th>
@@ -186,7 +186,7 @@ function ProblemManagement({ userId }: { userId: string | undefined }) {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-danger hover:bg-danger/10 hover:text-danger"
+                            className="text-danger hover:bg-danger-soft hover:text-danger"
                             disabled={archive.isPending}
                             aria-label={`下架 ${problem.title}`}
                             aria-expanded={confirming}
@@ -204,7 +204,7 @@ function ProblemManagement({ userId }: { userId: string | undefined }) {
                     </tr>
                     {confirming && (
                       <tr>
-                        <td colSpan={5} className="bg-danger/5 px-4 py-4">
+                        <td colSpan={5} className="bg-danger-soft px-4 py-4">
                           <section id={confirmationId} aria-label="确认下架" className="space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div>
@@ -216,7 +216,7 @@ function ProblemManagement({ userId }: { userId: string | undefined }) {
                                 <Button
                                   variant="secondary"
                                   size="sm"
-                                  className="border-danger/30 text-danger hover:bg-danger/10"
+                                  className="border-danger-line text-danger hover:bg-danger-soft"
                                   loading={archive.isPending}
                                   onClick={() => archive.mutate(problem)}
                                 >

@@ -124,7 +124,7 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
             error={errors.samples?.message}
           />
         </fieldset>
-        <div className="sticky bottom-0 mt-3 flex justify-end border-t border-line bg-canvas/95 py-4">
+        <div className="sticky bottom-0 mt-3 flex justify-end border-t border-line bg-canvas py-4">
           <Button type="submit" size="lg" disabled={!isDirty} loading={isSubmitting}>保存新版本</Button>
         </div>
       </form>

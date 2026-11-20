@@ -7,7 +7,7 @@ export function PendingPage() {
       <div className="flex flex-col items-center gap-5 animate-fade">
         <Brand />
         <Loader2 className="size-5 animate-spin text-accent" aria-hidden="true" />
-        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted/60">
+        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
           正在载入会话
         </p>
       </div>
