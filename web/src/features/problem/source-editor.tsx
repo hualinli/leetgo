@@ -16,10 +16,17 @@ const layout = EditorView.theme({
   },
   '&.cm-focused': { outline: 'none' },
   '.cm-gutters': { backgroundColor: 'var(--color-canvas)', color: 'var(--color-muted)', borderColor: 'var(--color-line)' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--color-elevated)' },
+  // 选区绘制在文字下方，当前行的底色要透出选区。
+  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--color-elevated) 45%, transparent)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--color-elevated)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+    backgroundColor: 'var(--color-accent-line)',
+  },
   '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
   '.cm-content': { padding: '0.75rem 0' },
   '.cm-line': { padding: '0 0.75rem' },
+  // CodeMirror 单独绘制浅色选区，选中文字使用深色正文色。
+  '.cm-line::selection, .cm-line ::selection': { color: 'var(--color-ink)' },
   '.cm-tooltip': { backgroundColor: 'var(--color-panel)', borderColor: 'var(--color-line-strong)' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
     backgroundColor: 'var(--color-accent-soft)',
