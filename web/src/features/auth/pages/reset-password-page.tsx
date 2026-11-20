@@ -69,7 +69,7 @@ export function ResetPasswordPage() {
         password: values.password,
       })
       toast.success('密码已重置', { description: '请使用新密码登录。' })
-      await navigate({ to: '/login', replace: true })
+      await navigate({ to: '/', search: { login: true }, replace: true })
     } catch (error) {
       setFormError(describeAuthError(error, 'resetPassword'))
     }
@@ -224,7 +224,8 @@ export function ResetPasswordPage() {
       <p className="mt-6 text-center text-sm text-muted">
         想起密码了？{' '}
         <Link
-          to="/login"
+          to="/"
+          search={{ login: true }}
           className="font-medium text-ink underline decoration-line-strong decoration-1 underline-offset-4 transition-colors hover:text-accent hover:decoration-accent"
         >
           返回登录

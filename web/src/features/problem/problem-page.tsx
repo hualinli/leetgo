@@ -1,5 +1,5 @@
-import { Link } from '@tanstack/react-router'
-import { lazy, Suspense } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { lazy, Suspense, useState } from 'react'
 import { Brand } from '../../components/brand'
 import { buttonVariants } from '../../components/ui/button-variants'
 import { useSession } from '../auth/queries'
@@ -22,7 +22,18 @@ export type Problem = {
 
 export function ProblemPage({ problem }: { problem: Problem }) {
   const session = useSession()
+  const navigate = useNavigate()
+  const accountId = session.data?.id
+  const [editorIdentity, setEditorIdentity] = useState({ accountId, revision: 0 })
+  if (editorIdentity.accountId !== accountId) {
+    // 保留访客登录时的草稿，切换离开已登录账号时清理其编辑状态。
+    setEditorIdentity({ accountId, revision: editorIdentity.revision + (editorIdentity.accountId ? 1 : 0) })
+  }
   const sampleCount = problem.mode === 'stdin_stdout' ? (problem.samples?.length ?? 0) : 0
+
+  function openLogin() {
+    void navigate({ to: '.', search: (previous) => ({ ...previous, login: true }), replace: true, resetScroll: false })
+  }
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[96rem] flex-col gap-4 px-4 py-4 sm:px-6 lg:h-dvh lg:min-h-[36rem] lg:px-8 lg:py-5">
@@ -70,38 +81,21 @@ export function ProblemPage({ problem }: { problem: Problem }) {
           </div>
         </article>
         <div id="problem-editor" tabIndex={-1} className="min-h-0 min-w-0 scroll-mt-4">
-          {session.data ? (
-            <Suspense fallback={<EditorPlaceholder>正在加载代码编辑器…</EditorPlaceholder>}>
-              <CodeEditor
-                key={`${session.data.id}/${problem.slug}`}
-                slug={problem.slug}
-                defaultSource={problem.templates?.python}
-                goSource={problem.templates?.go}
-                sampleCount={sampleCount}
-              />
-            </Suspense>
-          ) : session.isPending ? (
-            <EditorPlaceholder>正在检查登录状态…</EditorPlaceholder>
-          ) : (
-            <section aria-labelledby="guest-editor-title" className="rounded-2xl border border-line bg-panel p-5 sm:p-7">
-              <h2 id="guest-editor-title" className="text-lg font-semibold text-ink">代码编辑器</h2>
-              <Link
-                to="/login"
-                search={{ redirect: `/problems/${encodeURIComponent(problem.slug)}` }}
-                className={buttonVariants({ className: 'mt-4' })}
-              >
-                登录后试跑或提交代码
-              </Link>
-            </section>
-          )}
+          <Suspense fallback={<p role="status" className="rounded-2xl border border-line bg-panel p-5 text-sm text-muted">正在加载代码编辑器…</p>}>
+            <CodeEditor
+              key={`${problem.slug}/${editorIdentity.revision}`}
+              slug={problem.slug}
+              defaultSource={problem.templates?.python}
+              goSource={problem.templates?.go}
+              sampleCount={sampleCount}
+              signedIn={Boolean(accountId)}
+              onLoginRequired={openLogin}
+            />
+          </Suspense>
         </div>
       </div>
     </main>
   )
-}
-
-function EditorPlaceholder({ children }: { children: string }) {
-  return <p role="status" className="rounded-2xl border border-line bg-panel p-5 text-sm text-muted">{children}</p>
 }
 
 function SampleBlock({ label, value }: { label: string; value?: string }) {

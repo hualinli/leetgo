@@ -1,24 +1,32 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowRight, LockKeyhole, Mail } from 'lucide-react'
-import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { ArrowRight, LockKeyhole, Mail, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Field, FormAlert } from '../../../components/ui/field'
 import { Input } from '../../../components/ui/input'
 import { PasswordInput } from '../../../components/ui/password-input'
 import { Button } from '../../../components/ui/button'
-import { safeRedirect } from '../../../lib/utils'
-import { AuthLayout } from '../components/auth-layout'
 import { describeAuthError } from '../errors'
 import { useLogin } from '../queries'
 import { loginSchema, type LoginValues } from '../validation'
 
-export function LoginPage() {
-  const navigate = useNavigate()
-  const { redirect } = useSearch({ from: '/login' })
+export function LoginDialog({ onClose, onSuccess }: {
+  onClose: () => void
+  onSuccess: (adminDestination?: string) => Promise<void>
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const login = useLogin()
   const [formError, setFormError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    dialog.showModal()
+    dialog.querySelector<HTMLInputElement>('#login-email')?.focus()
+    return () => dialog.close()
+  }, [])
 
   const {
     register,
@@ -34,22 +42,26 @@ export function LoginPage() {
     try {
       const redirectTo = await login.mutateAsync(values)
       toast.success('登录成功', { description: '欢迎回到 LeetGo。' })
-      await navigate({ href: redirectTo ?? safeRedirect(redirect), replace: true })
+      await onSuccess(redirectTo)
     } catch (error) {
       setFormError(describeAuthError(error, 'login'))
     }
   })
 
   return (
-    <AuthLayout>
-      <div>
-        <h1 className="text-[1.75rem] font-semibold tracking-[-0.025em] text-ink">
-          登录 LeetGo
-        </h1>
-        <p className="mt-2 text-sm leading-6 text-muted">
-          继续你的算法训练，从上次停下的地方开始。
-        </p>
-      </div>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="login-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!isSubmitting) onClose()
+      }}
+      className="m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-2xl border border-line bg-panel p-6 text-ink shadow-xl backdrop:bg-black/30 sm:p-8"
+    >
+      <h2 id="login-title" className="pr-9 text-2xl font-semibold tracking-tight">登录 LeetGo</h2>
+      <Button variant="ghost" size="icon" className="absolute right-4 top-4" aria-label="关闭登录" onClick={onClose} disabled={isSubmitting}>
+        <X className="size-5" aria-hidden="true" />
+      </Button>
 
       <form
         className="mt-7 space-y-5"
@@ -87,6 +99,7 @@ export function LoginPage() {
           action={
             <Link
               to="/forgot-password"
+              search={{}}
               className="text-xs font-medium text-muted transition-colors hover:text-accent"
             >
               忘记密码？
@@ -129,17 +142,13 @@ export function LoginPage() {
         还没有账号？{' '}
         <Link
           to="/register"
+          search={{}}
           className="font-medium text-ink underline decoration-line-strong decoration-1 underline-offset-4 transition-colors hover:text-accent hover:decoration-accent"
         >
           创建一个
         </Link>
       </p>
 
-      <p className="mt-6 border-t border-dashed border-line pt-4 text-center text-[11px] leading-5 text-muted">
-        <Link to="/" search={{}} className="font-medium text-accent hover:underline">
-          先浏览题库
-        </Link>
-      </p>
-    </AuthLayout>
+    </dialog>
   )
 }

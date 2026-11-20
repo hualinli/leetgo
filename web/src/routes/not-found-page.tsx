@@ -31,7 +31,8 @@ export function NotFoundPage() {
             返回首页
           </Link>
           <Link
-            to="/login"
+            to="/"
+            search={{ login: true }}
             className={cn(
               buttonVariants({ variant: 'secondary', size: 'lg' }),
               'gap-2',

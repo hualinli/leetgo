@@ -248,7 +248,8 @@ export function RegisterPage() {
       <p className="mt-6 text-center text-sm text-muted">
         已经有账号？{' '}
         <Link
-          to="/login"
+          to="/"
+          search={{ login: true }}
           className="font-medium text-ink underline decoration-line-strong decoration-1 underline-offset-4 transition-colors hover:text-accent hover:decoration-accent"
         >
           直接登录

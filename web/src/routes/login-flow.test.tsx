@@ -4,8 +4,9 @@ import {
   createMemoryHistory,
   createRouter,
 } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { EditorView } from 'codemirror'
 import { describe, expect, it, vi } from 'vitest'
 import { routeTree } from '../router'
 import type {
@@ -41,7 +42,7 @@ function storeSession(session: TokenPairResponse = tokens) {
   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
 }
 
-function renderApp(path = '/login') {
+function renderApp(path = '/?login=true') {
   // The app uses this singleton in session.ts, the route guards, and the
   // provider. A per-test client would hide sign-out cache interactions.
   queryClient.clear()
@@ -100,15 +101,17 @@ describe('login flow', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const { router } = renderApp()
+    const { router } = renderApp('/')
     const user = userEvent.setup()
 
-    await screen.findByRole('heading', { name: '登录 LeetGo' })
-    await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')
-    await user.type(screen.getByLabelText('密码'), 'correct horse')
-    await user.click(screen.getByRole('button', { name: '登录' }))
+    await user.click(await screen.findByRole('link', { name: '登录' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '登录 LeetGo' }))
+    await user.type(dialog.getByLabelText('邮箱'), 'ada@example.com')
+    await user.type(dialog.getByLabelText('密码'), 'correct horse')
+    await user.click(dialog.getByRole('button', { name: '登录' }))
 
     expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(router.state.location.pathname).toBe('/')
     await user.click(await screen.findByRole('link', { name: '我的账户' }))
     expect(
@@ -119,7 +122,7 @@ describe('login flow', () => {
     expect(await screen.findByText('已登录')).toBeInTheDocument()
     expect(window.localStorage.length).toBe(1)
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/v1/auth/login', '/v1/problems', '/v1/users/me',
+      '/v1/problems', '/v1/auth/login', '/v1/users/me',
     ])
   })
 
@@ -127,6 +130,7 @@ describe('login flow', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path === '/v1/auth/login') return json({ ...tokens, redirectTo: '/admin' })
+      if (path === '/v1/users/me') return json(profile)
       if (path === '/v1/admin/access') {
         expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token')
         return json({})
@@ -147,20 +151,20 @@ describe('login flow', () => {
     expect(await screen.findByText('暂无已发布题目。')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/admin')
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/v1/auth/login', '/v1/admin/access', '/v1/problems',
+      '/v1/problems', '/v1/auth/login', '/v1/users/me', '/v1/admin/access', '/v1/problems',
     ])
     expect(JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')).toEqual(tokens)
   })
 
   it('preserves the admin destination when a visitor needs to sign in', async () => {
-    const fetchMock = vi.fn()
+    const fetchMock = vi.fn(async () => json({ problems: [] }))
     vi.stubGlobal('fetch', fetchMock)
     const { router } = renderApp('/admin')
 
     expect(await screen.findByRole('heading', { name: '登录 LeetGo' })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/login')
-    expect(router.state.location.search).toMatchObject({ redirect: '/admin' })
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toMatchObject({ login: true, redirect: '/admin' })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/v1/problems', expect.anything())
   })
 
   it.each([
@@ -213,6 +217,7 @@ describe('login flow', () => {
           })
           return json({})
         }
+        if (url === '/v1/problems') return json({ problems: [] })
         throw new Error(`unexpected request: ${method} ${url}`)
       },
     )
@@ -295,7 +300,7 @@ describe('login flow', () => {
 
     expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
-    expect(await screen.findByRole('link', { name: '登录' })).toHaveAttribute('href', '/login')
+    expect(await screen.findByRole('link', { name: '登录' })).toHaveAttribute('href', '/?login=true')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith('/v1/problems', expect.anything())
     expect(screen.getByRole('link', { name: /区间和查询/ })).toHaveAttribute('href', '/problems/range-sum-queries')
@@ -320,36 +325,73 @@ describe('login flow', () => {
     expect(fetchMock).toHaveBeenCalledWith('/v1/problems?afterNo=2&tag=arrays', expect.anything())
   })
 
-  it('shows the public problem and prompts anonymous visitors to sign in before running or submitting', async () => {
-    const fetchMock = vi.fn(async () => json({
-      no: 1,
-      slug: 'first-occurrence',
-      title: '有序数组中目标值的第一个下标',
-      difficulty: 'DIFFICULTY_EASY',
-      statementMd: '返回目标值第一次出现的下标。',
-      timeLimitMs: 1000,
-      memoryLimitKb: 65536,
-      samples: [{ input: '5 2\n1 2 2 2 4', expectedOutput: '1' }],
-    }))
+  it('lets guests edit and opens sign-in in place for trial and submission', async () => {
+    const path = '/problems/first-occurrence'
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      switch (String(input)) {
+        case '/v1' + path:
+          return json({
+            no: 1, slug: 'first-occurrence', title: '有序数组中目标值的第一个下标',
+            difficulty: 'DIFFICULTY_EASY', statementMd: '返回目标值第一次出现的下标。',
+            timeLimitMs: 1000, memoryLimitKb: 65536,
+            samples: [{ input: '5 2\n1 2 2 2 4', expectedOutput: '1' }],
+          })
+        case '/v1/auth/login':
+          return json({ ...tokens, redirectTo: '/admin' })
+        case '/v1/users/me':
+          return json(profile)
+        case '/v1/runs':
+          expect(JSON.parse(String(init?.body))).toEqual({ source: 'print(42)' })
+          expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token')
+          return json({ verdict: 'OK', stdout: '42' })
+        default:
+          throw new Error(`unexpected request: ${input}`)
+      }
+    })
     vi.stubGlobal('fetch', fetchMock)
-    renderApp('/problems/first-occurrence')
+    const { router } = renderApp(path)
+    const user = userEvent.setup()
 
     expect(await screen.findByRole('heading', { name: '有序数组中目标值的第一个下标' })).toBeInTheDocument()
     expect(screen.getByText('1', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText('返回目标值第一次出现的下标。')).toBeInTheDocument()
     expect(screen.getByText('1', { selector: 'pre' })).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: '登录后试跑或提交代码' })).toHaveAttribute(
-      'href', '/login?redirect=%2Fproblems%2Ffirst-occurrence',
-    )
-    expect(screen.queryByRole('textbox', { name: 'Python 源码' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '提交' })).not.toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith('/v1/problems/first-occurrence', expect.anything())
+    const source = await screen.findByRole('textbox', { name: 'Python 源码' })
+    expect(source).toHaveAttribute('contenteditable', 'true')
+    const editor = EditorView.findFromDOM(source)
+    if (!editor) throw new Error('找不到源码编辑器')
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'print(42)' } }))
+
+    await user.click(screen.getByRole('button', { name: '试跑' }))
+    await screen.findByRole('dialog', { name: '登录 LeetGo' })
+    expect(router.state.location.pathname).toBe(path)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/v1' + path, expect.anything())
+    await user.click(screen.getByRole('button', { name: '关闭登录' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: '提交' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '登录 LeetGo' }))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await user.type(dialog.getByLabelText('邮箱'), 'ada@example.com')
+    await user.type(dialog.getByLabelText('密码'), 'correct horse')
+    await user.click(dialog.getByRole('button', { name: '登录' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(router.state.location.pathname).toBe(path)
+    expect(screen.getByRole('textbox', { name: 'Python 源码' })).toBe(source)
+    expect(editor.state.doc.toString()).toBe('print(42)')
+    expect(fetchMock.mock.calls.map(([requestPath]) => requestPath)).toEqual([
+      '/v1' + path, '/v1/auth/login', '/v1/users/me',
+    ])
+    await user.click(screen.getByRole('button', { name: '试跑' }))
+    expect(await screen.findByRole('status', { name: '试跑结果' })).toHaveTextContent('42')
   })
 
   it('shows a friendly error for invalid credentials', async () => {
     const fetchMock = vi.fn(
-      async () =>
-        json(
+      async (input: RequestInfo | URL) => String(input) === '/v1/problems'
+        ? json({ problems: [] })
+        : json(
           {
             code: 401,
             reason: 'AUTH_UNAUTHENTICATED',
@@ -395,6 +437,7 @@ describe('login flow', () => {
           })
           return json({})
         }
+        if (url === '/v1/problems') return json({ problems: [] })
         throw new Error(`unexpected request: ${url}`)
       },
     )
@@ -420,7 +463,7 @@ describe('login flow', () => {
     expect(
       await screen.findByRole('heading', { name: '登录 LeetGo' }),
     ).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('redirects anonymous visitors to login and returns to the target after sign-in', async () => {
@@ -432,6 +475,7 @@ describe('login flow', () => {
           return json(tokens)
         }
         if (url === '/v1/users/me') return json(profile)
+        if (url === '/v1/problems') return json({ problems: [] })
         throw new Error(`unexpected request: ${url}`)
       },
     )
@@ -442,9 +486,9 @@ describe('login flow', () => {
     expect(
       await screen.findByRole('heading', { name: '登录 LeetGo' }),
     ).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/login')
-    expect(router.state.location.search).toMatchObject({ redirect: '/account' })
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toMatchObject({ login: true, redirect: '/account' })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/v1/problems', expect.anything())
 
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('邮箱'), 'ada@example.com')

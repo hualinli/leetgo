@@ -41,9 +41,10 @@ export function useLogin() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: loginWithPassword,
-    onSuccess: () => {
-      // 登录响应没有个人资料，清除访客缓存以便账户页重新查询。
-      queryClient.removeQueries({ queryKey: authKeys.session })
+    onSuccess: async () => {
+      // 弹窗登录后原页面仍挂载，刷新资料以更新当前用户状态。
+      await queryClient.invalidateQueries({ queryKey: authKeys.session, refetchType: 'none' })
+      await queryClient.prefetchQuery(sessionQueryOptions)
     },
   })
 }

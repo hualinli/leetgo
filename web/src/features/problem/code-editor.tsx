@@ -26,11 +26,13 @@ const verdictLabels: Record<string, string> = {
   RE: '运行错误',
 }
 
-export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
+export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, signedIn, onLoginRequired }: {
   slug: string
   defaultSource?: string
   goSource?: string
   sampleCount?: number
+  signedIn: boolean
+  onLoginRequired: () => void
 }) {
   const hasSamples = sampleCount > 0
   const [sampleNumber, setSampleNumber] = useState(hasSamples ? 1 : 0)
@@ -65,9 +67,15 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
     }
   }, [])
 
+  function requireSignIn() {
+    if (signedIn) return true
+    onLoginRequired()
+    return false
+  }
+
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (activeRun.current || !canSend) return
+    if (activeRun.current || !canSend || !requireSignIn()) return
     const controller = new AbortController()
     activeRun.current = controller
     const body = language === 'go'
@@ -89,7 +97,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
       if (!controller.signal.aborted) setResult(response)
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setError(cause instanceof Error ? cause.message : '请重试。')
+        if (cause instanceof ApiError && cause.status === 401) onLoginRequired()
+        else setError(cause instanceof Error ? cause.message : '请重试。')
       }
     } finally {
       if (activeRun.current === controller) {
@@ -100,7 +109,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
   }
 
   async function submit() {
-    if (activeSubmission.current || !canSubmit) return
+    if (activeSubmission.current || !canSubmit || !requireSignIn()) return
     activeSubmission.current = true
     setSubmitting(true)
     setSubmissionError('')
@@ -118,7 +127,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
         [language]: { id: response.id, state: response.state, source },
       }))
     } catch (cause) {
-      setSubmissionError(describeSubmissionError(cause))
+      if (cause instanceof ApiError && cause.status === 401) onLoginRequired()
+      else setSubmissionError(describeSubmissionError(cause))
     } finally {
       activeSubmission.current = false
       setSubmitting(false)
@@ -270,7 +280,6 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0 }: {
 function describeSubmissionError(cause: unknown) {
   if (cause instanceof NetworkError) return '连接中断，暂时无法确认提交结果。'
   if (cause instanceof ApiError) {
-    if (cause.status === 401) return '登录已失效，请重新登录后再提交。'
     if (cause.status === 404) return '提交失败，题目已下架或不存在。'
     if (cause.reason === 'ERROR_REASON_SUBMISSION_INVALID_SOURCE') {
       return '提交失败，源码须包含有效内容，且最多 64 KiB。'

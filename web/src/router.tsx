@@ -24,6 +24,10 @@ export type RouterContext = {
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
+  validateSearch: (search: Record<string, unknown>): { login?: true; redirect?: string } => ({
+    login: search.login === true ? true : undefined,
+    redirect: typeof search.redirect === 'string' ? search.redirect : undefined,
+  }),
   component: RootLayout,
   errorComponent: RootErrorPage,
   notFoundComponent: NotFoundPage,
@@ -40,8 +44,8 @@ const authedRoute = createRoute({
     )
     if (!session) {
       throw redirect({
-        to: '/login',
-        search: { redirect: location.href },
+        to: '/',
+        search: { login: true, redirect: location.href },
         replace: true,
       })
     }
@@ -69,7 +73,7 @@ const adminRoute = createRoute({
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         clearSessionIfCurrent(session)
-        throw redirect({ to: '/login', search: { redirect: location.href }, replace: true })
+        throw redirect({ to: '/', search: { login: true, redirect: location.href }, replace: true })
       }
       if (error instanceof ApiError && error.status === 403) {
         throw redirect({ to: '/', replace: true })
@@ -92,7 +96,7 @@ const problemListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: validateProblemListSearch,
-  loaderDeps: ({ search }) => search,
+  loaderDeps: ({ search: { afterNo, tag } }) => ({ afterNo, tag }),
   loader: ({ deps: { afterNo, tag }, abortController }) => {
     const query = new URLSearchParams()
     if (afterNo !== undefined) query.set('afterNo', String(afterNo))
@@ -135,32 +139,18 @@ const problemRoute = createRoute({
   },
 })
 
-type LoginSearch = {
-  redirect?: string
-}
-
-function validateLoginSearch(search: Record<string, unknown>): LoginSearch {
-  return {
-    redirect: typeof search.redirect === 'string' ? search.redirect : undefined,
-  }
-}
-
-const loginRoute = createRoute({
+const legacyLoginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
-  validateSearch: validateLoginSearch,
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, search }) => {
     const session = await context.queryClient.ensureQueryData(
       sessionQueryOptions,
     )
     if (session) {
       throw redirect({ to: '/', replace: true })
     }
+    throw redirect({ to: '/', search: { login: true, redirect: search.redirect }, replace: true })
   },
-  component: lazyRouteComponent(
-    () => import('./features/auth/pages/login-page'),
-    'LoginPage',
-  ),
 })
 
 const registerRoute = createRoute({
@@ -200,7 +190,7 @@ const forgotPasswordRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   authedRoute.addChildren([accountRoute]),
   adminRoute,
-  loginRoute,
+  legacyLoginRoute,
   registerRoute,
   forgotPasswordRoute,
   problemListRoute,

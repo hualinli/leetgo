@@ -56,7 +56,7 @@ export function RootErrorPage({ error }: ErrorComponentProps) {
             size="lg"
             onClick={() => {
               clearSession()
-              void router.navigate({ href: '/login', replace: true })
+              void router.navigate({ to: '/', search: { login: true }, replace: true })
             }}
           >
             重新登录

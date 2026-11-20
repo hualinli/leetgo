@@ -105,8 +105,7 @@ export function clearSession() {
   persistSession(null)
   void forgetRotation()
   // Route guards read this cache through ensureQueryData. Clearing only the
-  // tokens would let /login redirect a signed-out user back to the account
-  // page (and keep showing the previous profile on a shared machine).
+  // tokens would let protected routes keep showing the previous profile.
   queryClient.setQueryData(sessionQueryKey, null)
 }
 

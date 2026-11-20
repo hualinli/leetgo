@@ -46,7 +46,7 @@ export function AccountPage() {
   const user = session.data
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    return <Navigate to="/" replace />
   }
 
   const name = displayName(user.nickname, user.email)
@@ -54,7 +54,7 @@ export function AccountPage() {
   const onLogout = async () => {
     await logout.mutateAsync()
     toast.success('已退出登录')
-    await navigate({ to: '/login', replace: true })
+    await navigate({ to: '/', replace: true })
   }
 
   return (
@@ -392,7 +392,7 @@ function PasswordSection() {
       // useChangePassword dropped this tab's session (and every cached
       // response) once the server revoked the refresh sessions.
       toast.success('密码已更新', { description: '请使用新密码重新登录。' })
-      await navigate({ to: '/login', replace: true })
+      await navigate({ to: '/', search: { login: true }, replace: true })
     } catch (error) {
       setFormError(describeAuthError(error))
     }

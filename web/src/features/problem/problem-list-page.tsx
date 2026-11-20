@@ -37,7 +37,15 @@ export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; aft
           {session.data ? (
             <Link to="/account" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>我的账户</Link>
           ) : !session.isPending ? (
-            <Link to="/login" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>登录</Link>
+            <Link
+              to="/"
+              search={(previous) => ({ ...previous, login: true })}
+              replace
+              resetScroll={false}
+              className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+            >
+              登录
+            </Link>
           ) : null}
         </nav>
       </header>

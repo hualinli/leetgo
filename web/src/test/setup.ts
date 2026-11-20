@@ -23,6 +23,10 @@ window.scrollTo = () => {}
 Range.prototype.getClientRects ??= () => document.createElement('div').getClientRects()
 Range.prototype.getBoundingClientRect ??= () => new DOMRect()
 
+// jsdom 仅保留 dialog 的 open 属性。
+HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
+HTMLDialogElement.prototype.close ??= function () { this.open = false }
+
 class ResizeObserverStub {
   observe() {}
   unobserve() {}

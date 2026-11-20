@@ -10,6 +10,8 @@ vi.mock('../auth/session', () => ({
   authorizedRequest: vi.fn(),
 }))
 
+const signedIn = { signedIn: true, onLoginRequired: vi.fn() }
+
 function pythonEditor() {
   const content = screen.getByRole('textbox', { name: 'Python 源码' })
   const view = EditorView.findFromDOM(content)
@@ -23,7 +25,7 @@ function replaceSource(view: EditorView, source: string) {
 
 it('runs Python source alone and displays stdout', async () => {
   vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict: 'OK', stdout: '123\n' })
-  render(<CodeEditor slug="first-occurrence" />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" />)
 
   expect(pythonEditor().state.doc.toString()).toBe('print(123)')
   const editor = screen.getByRole('form', { name: '代码编辑器' })
@@ -43,7 +45,7 @@ it('runs Go against all samples and renders the expected and actual output', asy
     verdict: 'WA', compileMs: 321,
     cases: [{ sampleNumber: 1, verdict: 'WA', stdout: 'actual', expectedOutput: 'expected' }],
   })
-  render(<CodeEditor slug="first-occurrence" sampleCount={1} goSource="package main" />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource="package main" />)
   const user = userEvent.setup()
   await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
   expect(within(screen.getByRole('textbox', { name: 'Go 源码' })).getByText('package', { selector: 'span' })).toBeInTheDocument()
@@ -60,7 +62,7 @@ it('runs Go against all samples and renders the expected and actual output', asy
 
 it('runs Go freely without samples', async () => {
   vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict: 'OK', stdout: '42\n', compileMs: 163 })
-  render(<CodeEditor slug="first-occurrence" sampleCount={1} goSource="package main" />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource="package main" />)
   const user = userEvent.setup()
   await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
   await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
@@ -79,7 +81,7 @@ it.each([
   ['WA', '2', '输出不匹配'],
 ])('shows %s and compares the selected Python sample', async (verdict, stdout, label) => {
   vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict, stdout, expectedOutput: '1' })
-  render(<CodeEditor slug="first-occurrence" sampleCount={2} />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={2} />)
   const user = userEvent.setup()
   await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), '2')
   await user.click(screen.getByRole('button', { name: '试跑样例' }))
@@ -100,7 +102,7 @@ it.each(['unmount', 'pagehide'] as const)('cancels an in-flight run on %s', asyn
       options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true })
     }),
   )
-  const { unmount } = render(<CodeEditor slug="first-occurrence" />)
+  const { unmount } = render(<CodeEditor {...signedIn} slug="first-occurrence" />)
   await userEvent.setup().click(screen.getByRole('button', { name: '试跑' }))
   const signal = vi.mocked(authorizedRequest).mock.lastCall?.[1]?.signal
   expect(signal?.aborted).toBe(false)
@@ -122,7 +124,7 @@ it('submits the selected language and keeps the submission receipt separate from
   request
     .mockImplementationOnce(() => new Promise((resolve) => { completeSubmission = resolve }))
     .mockResolvedValueOnce({ verdict: 'OK', stdout: '试跑输出\n' })
-  render(<CodeEditor slug="first-occurrence" sampleCount={1} goSource={'package main\n'} />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource={'package main\n'} />)
   const user = userEvent.setup()
   await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
   await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
@@ -155,7 +157,7 @@ it('preserves edited source when submission is rejected and allows another attem
   request
     .mockRejectedValueOnce(new ApiError(400, { reason: 'ERROR_REASON_SUBMISSION_INVALID_SOURCE' }))
     .mockResolvedValueOnce({ id: 'submission-43', state: 'queued' })
-  render(<CodeEditor slug="first-occurrence" />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" />)
   const user = userEvent.setup()
   const editor = pythonEditor()
   replaceSource(editor, '')
@@ -180,7 +182,7 @@ it('submits unchanged source only once per language and enables submission after
     .mockResolvedValueOnce({ id: 'python-first', state: 'queued' })
     .mockResolvedValueOnce({ id: 'go-first', state: 'queued' })
     .mockResolvedValueOnce({ id: 'python-edited', state: 'queued' })
-  render(<CodeEditor slug="first-occurrence" />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" />)
   const user = userEvent.setup()
   const language = screen.getByRole('combobox', { name: '语言' })
   await user.click(screen.getByRole('button', { name: '提交' }))
@@ -215,7 +217,7 @@ it('submits unchanged source only once per language and enables submission after
 it('offers Python completions and submits the completed source', async () => {
   const request = vi.mocked(authorizedRequest).mockClear()
   request.mockResolvedValueOnce({ id: 'completed', state: 'queued' })
-  render(<CodeEditor slug="first-occurrence" defaultSource={'if True:\n    pri'} />)
+  render(<CodeEditor {...signedIn} slug="first-occurrence" defaultSource={'if True:\n    pri'} />)
   const editor = pythonEditor()
   expect(within(editor.contentDOM).getByText('if', { selector: 'span' })).toBeInTheDocument()
   act(() => {
