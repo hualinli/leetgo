@@ -1,3 +1,4 @@
+import { Check, Play, Send, Terminal } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/button'
 import { ApiError, NetworkError } from '../../lib/http'
@@ -55,6 +56,10 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
   const canSubmit = canSend && !alreadySubmitted
   const runSample = hasSamples && sampleNumber > 0
   const runAllSamples = hasSamples && goMode === 'all'
+  const runLabel = language === 'go'
+    ? runAllSamples ? '试跑全部样例' : '试跑'
+    : runSample ? '试跑样例' : '试跑'
+  const SubmitIcon = alreadySubmitted ? Check : Send
 
   useEffect(() => {
     const abortRun = () => activeRun.current?.abort()
@@ -138,8 +143,45 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-4 lg:h-full">
       <form onSubmit={run} aria-labelledby="code-editor-title" className="min-w-0 shrink-0 rounded-2xl border border-line bg-panel">
-        <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl bg-elevated px-4 py-2.5 sm:px-5">
           <h2 id="code-editor-title" className="text-base font-semibold text-ink">代码编辑器</h2>
+          <div role="group" aria-label="代码操作" className="ml-auto inline-flex shrink-0 items-center gap-2">
+            <Button
+              type="submit"
+              variant="secondary"
+              size="icon"
+              className="text-accent"
+              aria-label={runLabel}
+              title={runLabel}
+              loading={pending}
+              disabled={!canSend}
+            >
+              {!pending && <Play className="size-4 fill-current" strokeWidth={1.5} aria-hidden="true" />}
+            </Button>
+            <Button
+              type="button"
+              variant={alreadySubmitted ? 'secondary' : 'primary'}
+              size="sm"
+              onClick={submit}
+              loading={submitting}
+              disabled={!canSubmit}
+            >
+              {!submitting && <SubmitIcon className="size-4" aria-hidden="true" />}
+              {submitting ? '提交中…' : alreadySubmitted ? '已提交' : '提交'}
+            </Button>
+          </div>
+        </header>
+        <SourceEditor
+          key={language}
+          language={language}
+          initialSource={source}
+          readOnly={pending || submitting}
+          onChange={(nextSource) => {
+            (language === 'go' ? setGo : setPython)(nextSource)
+            setSubmissionError('')
+          }}
+        />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-b-2xl bg-canvas px-4 py-2.5 sm:px-5">
           <label className="flex items-center gap-2 text-sm text-muted">
             语言
             <select
@@ -157,66 +199,44 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
               <option value="go">Go</option>
             </select>
           </label>
-        </header>
-        <SourceEditor
-          key={language}
-          language={language}
-          initialSource={source}
-          readOnly={pending || submitting}
-          onChange={(nextSource) => {
-            (language === 'go' ? setGo : setPython)(nextSource)
-            setSubmissionError('')
-          }}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-center gap-3">
-            {hasSamples && language === 'python' && (
-              <label className="block text-sm text-muted">
-                试跑方式
-                <select
-                  value={sampleNumber}
-                  disabled={pending}
-                  onChange={(event) => {
-                    setSampleNumber(Number(event.target.value))
-                    setResult(undefined)
-                    setError('')
-                  }}
-                  className="ml-2 rounded-lg border border-line-strong bg-panel p-2 text-ink"
-                >
-                  <option value={0}>自由运行</option>
-                  {Array.from({ length: sampleCount }, (_, index) => (
-                    <option key={index + 1} value={index + 1}>样例 {index + 1}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {hasSamples && language === 'go' && (
-              <label className="block text-sm text-muted">
-                试跑方式
-                <select
-                  value={goMode}
-                  disabled={pending}
-                  onChange={(event) => {
-                    setGoMode(event.target.value === 'all' ? 'all' : 'free')
-                    setResult(undefined)
-                    setError('')
-                  }}
-                  className="ml-2 rounded-lg border border-line-strong bg-panel p-2 text-ink"
-                >
-                  <option value="free">自由运行</option>
-                  <option value="all">全部样例</option>
-                </select>
-              </label>
-            )}
-            <Button type="submit" variant="secondary" loading={pending} disabled={!canSend}>
-              {language === 'go'
-                ? runAllSamples ? '试跑全部样例' : '试跑'
-                : runSample ? '试跑样例' : '试跑'}
-            </Button>
-          </div>
-          <Button type="button" className="ml-auto" onClick={submit} loading={submitting} disabled={!canSubmit}>
-            {submitting ? '提交中…' : alreadySubmitted ? '已提交' : '提交'}
-          </Button>
+          {hasSamples && language === 'python' && (
+            <label className="flex items-center gap-2 text-sm text-muted">
+              试跑方式
+              <select
+                value={sampleNumber}
+                disabled={pending}
+                onChange={(event) => {
+                  setSampleNumber(Number(event.target.value))
+                  setResult(undefined)
+                  setError('')
+                }}
+                className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
+              >
+                <option value={0}>自由运行</option>
+                {Array.from({ length: sampleCount }, (_, index) => (
+                  <option key={index + 1} value={index + 1}>样例 {index + 1}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {hasSamples && language === 'go' && (
+            <label className="flex items-center gap-2 text-sm text-muted">
+              试跑方式
+              <select
+                value={goMode}
+                disabled={pending}
+                onChange={(event) => {
+                  setGoMode(event.target.value === 'all' ? 'all' : 'free')
+                  setResult(undefined)
+                  setError('')
+                }}
+                className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
+              >
+                <option value="free">自由运行</option>
+                <option value="all">全部样例</option>
+              </select>
+            </label>
+          )}
         </div>
       </form>
       <section
@@ -224,7 +244,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
         tabIndex={0}
         className="min-h-0 min-w-0 flex-1 rounded-2xl border border-line bg-panel lg:overflow-y-auto"
       >
-        <h2 id="code-output-title" className="rounded-t-2xl border-b border-line bg-panel px-4 py-3 text-base font-semibold text-ink sm:px-5 lg:sticky lg:top-0 lg:z-10">
+        <h2 id="code-output-title" className="flex items-center gap-2 rounded-t-2xl border-b border-line bg-elevated px-4 py-3 text-base font-semibold text-ink sm:px-5 lg:sticky lg:top-0 lg:z-10">
+          <Terminal className="size-4 text-muted" aria-hidden="true" />
           运行与提交
         </h2>
         <div className="space-y-3 px-4 py-4 sm:px-5">

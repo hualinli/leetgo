@@ -128,14 +128,17 @@ it('submits the selected language and keeps the submission receipt separate from
   const user = userEvent.setup()
   await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
   await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
-  await user.click(screen.getByRole('button', { name: '提交' }))
+  const actions = within(screen.getByRole('group', { name: '代码操作' }))
+  const play = actions.getByRole('button', { name: '试跑' })
+  expect(play).toHaveAttribute('title', '试跑')
+  await user.click(actions.getByRole('button', { name: '提交' }))
 
   const submitting = screen.getByRole('button', { name: '提交中…' })
   expect(submitting).toBeDisabled()
   expect(screen.getByRole('textbox', { name: 'Go 源码' })).toHaveAttribute('aria-readonly', 'true')
   expect(screen.queryByRole('status', { name: '提交状态' })).not.toBeInTheDocument()
   await user.click(submitting)
-  await user.click(screen.getByRole('button', { name: '试跑' }))
+  await user.click(play)
 
   expect(request).toHaveBeenCalledTimes(2)
   expect(request).toHaveBeenNthCalledWith(1, '/v1/submissions', {
