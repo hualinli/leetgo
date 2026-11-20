@@ -38,15 +38,12 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[96rem] flex-col gap-4 px-4 py-4 sm:px-6 lg:h-dvh lg:min-h-[36rem] lg:px-8 lg:py-5">
       <nav aria-label="题目导航" className="flex shrink-0 items-center justify-between gap-3">
-        <Brand />
-        <div className="flex shrink-0 items-center gap-1.5">
-          <a href="#problem-editor" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'lg:hidden' })}>
-            写代码
-          </a>
-          <Link to="/" search={{}} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
-            <span aria-hidden="true">←</span> 返回题库
-          </Link>
-        </div>
+        <Link to="/" search={{}} aria-label="LeetGo 题库首页" className="rounded-lg">
+          <Brand />
+        </Link>
+        <a href="#problem-editor" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'lg:hidden' })}>
+          写代码
+        </a>
       </nav>
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] lg:grid-rows-[minmax(0,1fr)]">
         <article
