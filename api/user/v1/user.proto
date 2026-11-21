@@ -32,8 +32,22 @@ message User {
   // 只读角色，由数据库维护。
   string role = 9;
 }
-message CreateUserRequest { string email = 1; string nickname = 2; string password_hash = 3; }
-message GetUserRequest { string id = 1; }
-message GetUserByEmailRequest { string email = 1; }
-message UpdateUserRequest { User user = 1; google.protobuf.FieldMask update_mask = 2; }
-message UpdatePasswordRequest { string id = 1; string password_hash = 2; }
+message CreateUserRequest {
+  string email = 1;
+  string nickname = 2;
+  string password_hash = 3;
+}
+message GetUserRequest {
+  string id = 1;
+}
+message GetUserByEmailRequest {
+  string email = 1;
+}
+message UpdateUserRequest {
+  User user = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+message UpdatePasswordRequest {
+  string id = 1;
+  string password_hash = 2;
+}

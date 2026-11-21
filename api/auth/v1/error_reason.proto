@@ -1,5 +1,6 @@
 syntax = "proto3";
 package auth.v1;
+
 option go_package = "github.com/hualinli/leetgo/api/auth/v1;v1";
 enum ErrorReason {
   ERROR_REASON_UNSPECIFIED = 0;

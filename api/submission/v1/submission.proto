@@ -12,7 +12,10 @@ service SubmissionService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CreateSubmission(CreateSubmissionRequest) returns (Submission) {
-    option (google.api.http) = {post: "/v1/submissions" body: "*"};
+    option (google.api.http) = {
+      post: "/v1/submissions"
+      body: "*"
+    };
   }
 
   // 查询当前用户自己的提交。

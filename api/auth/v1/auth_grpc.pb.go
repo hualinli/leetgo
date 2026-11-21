@@ -41,7 +41,9 @@ type AuthServiceClient interface {
 	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*TokenPair, error)
 	Refresh(ctx context.Context, in *RefreshRequest, opts ...grpc.CallOption) (*TokenPair, error)
 	Logout(ctx context.Context, in *LogoutRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 用邮件验证码重置密码，适用于未登录的「忘记密码」
 	ResetPassword(ctx context.Context, in *ResetPasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 凭旧密码修改密码，需要登录。
 	ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	GetMe(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*UserProfile, error)
 	UpdateMe(ctx context.Context, in *UpdateMeRequest, opts ...grpc.CallOption) (*UserProfile, error)
@@ -166,7 +168,9 @@ type AuthServiceServer interface {
 	Login(context.Context, *LoginRequest) (*TokenPair, error)
 	Refresh(context.Context, *RefreshRequest) (*TokenPair, error)
 	Logout(context.Context, *LogoutRequest) (*emptypb.Empty, error)
+	// 用邮件验证码重置密码，适用于未登录的「忘记密码」
 	ResetPassword(context.Context, *ResetPasswordRequest) (*emptypb.Empty, error)
+	// 凭旧密码修改密码，需要登录。
 	ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error)
 	GetMe(context.Context, *emptypb.Empty) (*UserProfile, error)
 	UpdateMe(context.Context, *UpdateMeRequest) (*UserProfile, error)

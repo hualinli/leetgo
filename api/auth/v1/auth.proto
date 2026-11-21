@@ -1,43 +1,120 @@
 syntax = "proto3";
 package auth.v1;
+
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/hualinli/leetgo/api/auth/v1;v1";
 
 service AuthService {
-  rpc SendVerificationCode(SendVerificationCodeRequest) returns (SendVerificationCodeResponse) { option (google.api.http) = { post: "/v1/auth/verification-code" body: "*" }; }
-  rpc Register(RegisterRequest) returns (TokenPair) { option (google.api.http) = { post: "/v1/auth/register" body: "*" }; }
-  rpc Login(LoginRequest) returns (TokenPair) { option (google.api.http) = { post: "/v1/auth/login" body: "*" }; }
-  rpc Refresh(RefreshRequest) returns (TokenPair) { option (google.api.http) = { post: "/v1/auth/refresh" body: "*" }; }
-  rpc Logout(LogoutRequest) returns (google.protobuf.Empty) { option (google.api.http) = { post: "/v1/auth/logout" body: "*" }; }
-  rpc ResetPassword(ResetPasswordRequest) returns (google.protobuf.Empty) { option (google.api.http) = { post: "/v1/auth/reset-password" body: "*" }; }
-  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty) { option (google.api.http) = { post: "/v1/auth/change-password" body: "*" }; }
-  rpc GetMe(google.protobuf.Empty) returns (UserProfile) { option (google.api.http) = { get: "/v1/users/me" }; }
-  rpc UpdateMe(UpdateMeRequest) returns (UserProfile) { option (google.api.http) = { patch: "/v1/users/me" body: "*" }; }
+  rpc SendVerificationCode(SendVerificationCodeRequest) returns (SendVerificationCodeResponse) {
+    option (google.api.http) = {
+      post: "/v1/auth/verification-code"
+      body: "*"
+    };
+  }
+  rpc Register(RegisterRequest) returns (TokenPair) {
+    option (google.api.http) = {
+      post: "/v1/auth/register"
+      body: "*"
+    };
+  }
+  rpc Login(LoginRequest) returns (TokenPair) {
+    option (google.api.http) = {
+      post: "/v1/auth/login"
+      body: "*"
+    };
+  }
+  rpc Refresh(RefreshRequest) returns (TokenPair) {
+    option (google.api.http) = {
+      post: "/v1/auth/refresh"
+      body: "*"
+    };
+  }
+  rpc Logout(LogoutRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/v1/auth/logout"
+      body: "*"
+    };
+  }
+  // 用邮件验证码重置密码，适用于未登录的「忘记密码」
+  rpc ResetPassword(ResetPasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/v1/auth/reset-password"
+      body: "*"
+    };
+  }
+  // 凭旧密码修改密码，需要登录。
+  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/v1/auth/change-password"
+      body: "*"
+    };
+  }
+  rpc GetMe(google.protobuf.Empty) returns (UserProfile) {
+    option (google.api.http) = {get: "/v1/users/me"};
+  }
+  rpc UpdateMe(UpdateMeRequest) returns (UserProfile) {
+    option (google.api.http) = {
+      patch: "/v1/users/me"
+      body: "*"
+    };
+  }
   // 检查当前登录用户能否访问管理员页面。
   rpc CheckAdminAccess(CheckAdminAccessRequest) returns (CheckAdminAccessResponse) {
-    option (google.api.http) = { get: "/v1/admin/access" };
+    option (google.api.http) = {get: "/v1/admin/access"};
   }
 }
-enum VerificationPurpose { VERIFICATION_PURPOSE_UNSPECIFIED = 0; VERIFICATION_PURPOSE_REGISTER = 1; VERIFICATION_PURPOSE_RESET_PASSWORD = 2; }
-message SendVerificationCodeRequest { string email = 1; VerificationPurpose purpose = 2; }
+enum VerificationPurpose {
+  VERIFICATION_PURPOSE_UNSPECIFIED = 0;
+  VERIFICATION_PURPOSE_REGISTER = 1;
+  VERIFICATION_PURPOSE_RESET_PASSWORD = 2;
+}
+message SendVerificationCodeRequest {
+  string email = 1;
+  VerificationPurpose purpose = 2;
+}
 // 发送验证码是异步操作，响应中不会返回验证码。
 message SendVerificationCodeResponse {
   reserved 1;
   reserved "simulated_code";
 }
-message RegisterRequest { string email = 1; string password = 2; string code = 3; string nickname = 4; }
-message LoginRequest { string email = 1; string password = 2; }
+message RegisterRequest {
+  string email = 1;
+  string password = 2;
+  string code = 3;
+  string nickname = 4;
+}
+message LoginRequest {
+  string email = 1;
+  string password = 2;
+}
 // next_secret 是客户端要轮换到的 32 字节 base64url 密钥。提前随请求提交该密钥
 // 可以让轮换保持幂等：使用同一组参数重试不算重放，因此响应丢失或第二个标签页
 // 都不会导致会话卡死。
-message RefreshRequest { string refresh_token = 1; string next_secret = 2; }
-message LogoutRequest { string refresh_token = 1; }
-message ResetPasswordRequest { string email = 1; string code = 2; string new_password = 3; }
-message ChangePasswordRequest { string old_password = 1; string new_password = 2; }
-message UpdateMeRequest { string nickname = 1; string avatar_url = 2; google.protobuf.FieldMask update_mask = 3; }
+message RefreshRequest {
+  string refresh_token = 1;
+  string next_secret = 2;
+}
+message LogoutRequest {
+  string refresh_token = 1;
+}
+message ResetPasswordRequest {
+  string email = 1;
+  string code = 2;
+  string new_password = 3;
+}
+message ChangePasswordRequest {
+  string old_password = 1;
+  string new_password = 2;
+}
+message UpdateMeRequest {
+  string nickname = 1;
+  string avatar_url = 2;
+  google.protobuf.FieldMask update_mask = 3;
+}
 message CheckAdminAccessRequest {}
 message CheckAdminAccessResponse {}
 message TokenPair {
@@ -47,4 +124,11 @@ message TokenPair {
   // 仅管理员通过 Login 登录成功时返回，用于导航到管理员页面。
   optional string redirect_to = 4;
 }
-message UserProfile { string id = 1; string email = 2; string nickname = 3; string avatar_url = 4; google.protobuf.Timestamp created_at = 5; google.protobuf.Timestamp updated_at = 6; }
+message UserProfile {
+  string id = 1;
+  string email = 2;
+  string nickname = 3;
+  string avatar_url = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}

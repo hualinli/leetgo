@@ -30,6 +30,7 @@ const OperationAuthServiceSendVerificationCode = "/auth.v1.AuthService/SendVerif
 const OperationAuthServiceUpdateMe = "/auth.v1.AuthService/UpdateMe"
 
 type AuthServiceHTTPServer interface {
+	// ChangePassword 凭旧密码修改密码，需要登录。
 	ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error)
 	// CheckAdminAccess 检查当前登录用户能否访问管理员页面。
 	CheckAdminAccess(context.Context, *CheckAdminAccessRequest) (*CheckAdminAccessResponse, error)
@@ -38,6 +39,7 @@ type AuthServiceHTTPServer interface {
 	Logout(context.Context, *LogoutRequest) (*emptypb.Empty, error)
 	Refresh(context.Context, *RefreshRequest) (*TokenPair, error)
 	Register(context.Context, *RegisterRequest) (*TokenPair, error)
+	// ResetPassword 用邮件验证码重置密码，适用于未登录的「忘记密码」
 	ResetPassword(context.Context, *ResetPasswordRequest) (*emptypb.Empty, error)
 	SendVerificationCode(context.Context, *SendVerificationCodeRequest) (*SendVerificationCodeResponse, error)
 	UpdateMe(context.Context, *UpdateMeRequest) (*UserProfile, error)
@@ -248,6 +250,7 @@ func _AuthService_CheckAdminAccess0_HTTP_Handler(srv AuthServiceHTTPServer) func
 }
 
 type AuthServiceHTTPClient interface {
+	// ChangePassword 凭旧密码修改密码，需要登录。
 	ChangePassword(ctx context.Context, req *ChangePasswordRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// CheckAdminAccess 检查当前登录用户能否访问管理员页面。
 	CheckAdminAccess(ctx context.Context, req *CheckAdminAccessRequest, opts ...http.CallOption) (rsp *CheckAdminAccessResponse, err error)
@@ -256,6 +259,7 @@ type AuthServiceHTTPClient interface {
 	Logout(ctx context.Context, req *LogoutRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	Refresh(ctx context.Context, req *RefreshRequest, opts ...http.CallOption) (rsp *TokenPair, err error)
 	Register(ctx context.Context, req *RegisterRequest, opts ...http.CallOption) (rsp *TokenPair, err error)
+	// ResetPassword 用邮件验证码重置密码，适用于未登录的「忘记密码」
 	ResetPassword(ctx context.Context, req *ResetPasswordRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	SendVerificationCode(ctx context.Context, req *SendVerificationCodeRequest, opts ...http.CallOption) (rsp *SendVerificationCodeResponse, err error)
 	UpdateMe(ctx context.Context, req *UpdateMeRequest, opts ...http.CallOption) (rsp *UserProfile, err error)
@@ -269,6 +273,7 @@ func NewAuthServiceHTTPClient(client *http.Client) AuthServiceHTTPClient {
 	return &AuthServiceHTTPClientImpl{client}
 }
 
+// ChangePassword 凭旧密码修改密码，需要登录。
 func (c *AuthServiceHTTPClientImpl) ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
 	var out emptypb.Empty
 	pattern := "/v1/auth/change-password"
@@ -387,6 +392,7 @@ func (c *AuthServiceHTTPClientImpl) Register(ctx context.Context, in *RegisterRe
 	return &out, nil
 }
 
+// ResetPassword 用邮件验证码重置密码，适用于未登录的「忘记密码」
 func (c *AuthServiceHTTPClientImpl) ResetPassword(ctx context.Context, in *ResetPasswordRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
 	var out emptypb.Empty
 	pattern := "/v1/auth/reset-password"

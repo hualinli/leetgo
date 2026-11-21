@@ -91,6 +91,7 @@ paths:
         post:
             tags:
                 - AuthService
+            description: 凭旧密码修改密码，需要登录。
             operationId: AuthService_ChangePassword
             requestBody:
                 content:
@@ -175,6 +176,7 @@ paths:
         post:
             tags:
                 - AuthService
+            description: 用邮件验证码重置密码，适用于未登录的「忘记密码」
             operationId: AuthService_ResetPassword
             requestBody:
                 content:
