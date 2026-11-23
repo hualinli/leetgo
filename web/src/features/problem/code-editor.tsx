@@ -4,6 +4,8 @@ import { Button } from '../../components/ui/button'
 import { ApiError, NetworkError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
 import { SourceEditor, type Language } from './source-editor'
+import { isSubmissionPending, type SubmissionReceipt } from './submission'
+import { OutputBlock, SubmissionStatusCard } from './submission-status'
 
 type RunResult = {
   verdict: string
@@ -14,7 +16,19 @@ type RunResult = {
   cases?: { sampleNumber: number; verdict: string; stdout?: string; stderr?: string; expectedOutput?: string }[]
 }
 
-type SubmissionReceipt = { id: string; state: string }
+type RunDisplay = RunResult & {
+  ranSampleNumber?: number
+  sampleInput?: string
+}
+
+type SampleItem = {
+  input?: string
+  expectedOutput?: string
+}
+
+const pollDelaysMs = [600, 1000, 1000, 1500, 2000]
+const maxPollAttempts = 40
+const maxConsecutivePollErrors = 5
 
 const verdictLabels: Record<string, string> = {
   OK: '运行成功',
@@ -27,31 +41,42 @@ const verdictLabels: Record<string, string> = {
   RE: '运行错误',
 }
 
-export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, signedIn, onLoginRequired }: {
+export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, samples, signedIn, onLoginRequired }: {
   slug: string
   defaultSource?: string
   goSource?: string
   sampleCount?: number
+  samples?: SampleItem[]
   signedIn: boolean
   onLoginRequired: () => void
 }) {
-  const hasSamples = sampleCount > 0
+  const totalSamples = samples ? samples.length : sampleCount
+  const hasSamples = totalSamples > 0
   const [sampleNumber, setSampleNumber] = useState(hasSamples ? 1 : 0)
   const [language, setLanguage] = useState<Language>('python')
   const [goMode, setGoMode] = useState<'free' | 'all'>('all')
   const [python, setPython] = useState(defaultSource?.trim() ? defaultSource : 'print(123)')
   const [go, setGo] = useState(goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n')
   const source = language === 'go' ? go : python
+  const [activePanel, setActivePanel] = useState<'run' | 'submit'>('run')
   const [pending, setPending] = useState(false)
-  const [result, setResult] = useState<RunResult>()
+  const [result, setResult] = useState<RunDisplay>()
   const [error, setError] = useState('')
   const activeRun = useRef<AbortController | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [latestSubmissions, setLatestSubmissions] = useState<Partial<Record<Language, SubmissionReceipt & { source: string }>>>({})
   const [submissionError, setSubmissionError] = useState('')
+  const [pollErrorState, setPollErrorState] = useState<{ id: string; message: string }>()
+  const [pollGeneration, setPollGeneration] = useState(0)
   const activeSubmission = useRef(false)
+  const onLoginRequiredRef = useRef(onLoginRequired)
+  useEffect(() => {
+    onLoginRequiredRef.current = onLoginRequired
+  }, [onLoginRequired])
   const receipt = latestSubmissions[language]
   const alreadySubmitted = receipt?.source === source
+  const pendingSubmissionId = receipt && isSubmissionPending(receipt.state) ? receipt.id : undefined
+  const activePollError = receipt && pollErrorState?.id === receipt.id ? pollErrorState.message : ''
   const canSend = Boolean(source.trim())
   const canSubmit = canSend && !alreadySubmitted
   const runSample = hasSamples && sampleNumber > 0
@@ -72,6 +97,87 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
     }
   }, [])
 
+  useEffect(() => {
+    if (!pendingSubmissionId) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let activeController: AbortController | null = null
+    let attempts = 0
+    let consecutiveErrors = 0
+
+    const abortPoll = () => activeController?.abort()
+    window.addEventListener('pagehide', abortPoll)
+
+    function scheduleNext() {
+      if (cancelled) return
+      const delay = pollDelaysMs[Math.min(attempts, pollDelaysMs.length - 1)]
+      timer = setTimeout(() => {
+        void pollOnce()
+      }, delay)
+    }
+
+    async function pollOnce() {
+      if (cancelled || !pendingSubmissionId) return
+      attempts += 1
+      const controller = new AbortController()
+      activeController = controller
+      try {
+        const next = await authorizedRequest<SubmissionReceipt>(
+          `/v1/submissions/${encodeURIComponent(pendingSubmissionId)}`,
+          { signal: controller.signal },
+        )
+        if (cancelled || controller.signal.aborted) return
+        consecutiveErrors = 0
+        setPollErrorState((previous) => (previous?.id === pendingSubmissionId ? undefined : previous))
+        setLatestSubmissions((previous) => {
+          const updated = { ...previous }
+          for (const key of Object.keys(updated) as Language[]) {
+            const entry = updated[key]
+            if (entry?.id === pendingSubmissionId) {
+              updated[key] = { ...next, source: entry.source }
+            }
+          }
+          return updated
+        })
+        if (!isSubmissionPending(next.state)) return
+        if (attempts >= maxPollAttempts) {
+          setPollErrorState({ id: pendingSubmissionId, message: '判题等待超时，请点击重新查询。' })
+          return
+        }
+        scheduleNext()
+      } catch (cause) {
+        if (cancelled || controller.signal.aborted) return
+        if (cause instanceof ApiError && cause.status === 401) {
+          onLoginRequiredRef.current()
+          return
+        }
+        if (cause instanceof ApiError && cause.status === 404) {
+          setPollErrorState({ id: pendingSubmissionId, message: '未找到该提交记录。' })
+          return
+        }
+        consecutiveErrors += 1
+        if (consecutiveErrors >= maxConsecutivePollErrors || attempts >= maxPollAttempts) {
+          setPollErrorState({ id: pendingSubmissionId, message: '暂无法刷新判题状态，请稍后重试。' })
+          return
+        }
+        scheduleNext()
+      } finally {
+        if (activeController === controller) {
+          activeController = null
+        }
+      }
+    }
+
+    scheduleNext()
+
+    return () => {
+      cancelled = true
+      if (timer !== undefined) clearTimeout(timer)
+      window.removeEventListener('pagehide', abortPoll)
+      activeController?.abort()
+    }
+  }, [pendingSubmissionId, pollGeneration])
+
   function requireSignIn() {
     if (signedIn) return true
     onLoginRequired()
@@ -83,6 +189,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
     if (activeRun.current || !canSend || !requireSignIn()) return
     const controller = new AbortController()
     activeRun.current = controller
+    const targetSample = language === 'python' && runSample ? sampleNumber : undefined
+    const targetInput = targetSample ? samples?.[targetSample - 1]?.input : undefined
     const body = language === 'go'
       ? runAllSamples
         ? { source, language, slug }
@@ -90,6 +198,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
       : runSample
         ? { source, slug, sampleNumber }
         : { source }
+    setActivePanel('run')
     setPending(true)
     setResult(undefined)
     setError('')
@@ -99,7 +208,9 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
         body,
         signal: controller.signal,
       })
-      if (!controller.signal.aborted) setResult(response)
+      if (!controller.signal.aborted) {
+        setResult({ ...response, ranSampleNumber: targetSample, sampleInput: targetInput })
+      }
     } catch (cause) {
       if (!controller.signal.aborted) {
         if (cause instanceof ApiError && cause.status === 401) onLoginRequired()
@@ -115,6 +226,13 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
 
   async function submit() {
     if (activeSubmission.current || !canSubmit || !requireSignIn()) return
+    const running = activeRun.current
+    activeRun.current = null
+    running?.abort()
+    setPending(false)
+    setResult(undefined)
+    setError('')
+    setActivePanel('submit')
     activeSubmission.current = true
     setSubmitting(true)
     setSubmissionError('')
@@ -129,8 +247,9 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
       }
       setLatestSubmissions((previous) => ({
         ...previous,
-        [language]: { id: response.id, state: response.state, source },
+        [language]: { ...response, source },
       }))
+      setPollErrorState(undefined)
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) onLoginRequired()
       else setSubmissionError(describeSubmissionError(cause))
@@ -188,10 +307,12 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
               value={language}
               disabled={pending || submitting}
               onChange={(event) => {
-                setLanguage(event.target.value === 'go' ? 'go' : 'python')
+                const nextLanguage = event.target.value === 'go' ? 'go' : 'python'
+                setLanguage(nextLanguage)
                 setResult(undefined)
                 setError('')
                 setSubmissionError('')
+                setActivePanel(latestSubmissions[nextLanguage] ? 'submit' : 'run')
               }}
               className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
             >
@@ -213,7 +334,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
                 className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
               >
                 <option value={0}>自由运行</option>
-                {Array.from({ length: sampleCount }, (_, index) => (
+                {Array.from({ length: totalSamples }, (_, index) => (
                   <option key={index + 1} value={index + 1}>样例 {index + 1}</option>
                 ))}
               </select>
@@ -249,48 +370,67 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sig
           运行与提交
         </h2>
         <div className="space-y-3 px-4 py-4 sm:px-5">
-          {!pending && !submitting && !error && !submissionError && !receipt && !result && (
-            <p className="text-sm text-muted">试跑输出和提交状态会显示在这里。</p>
-          )}
-          {submitting && <p role="status" className="text-sm text-muted">正在提交…</p>}
-          {submissionError && <p role="alert" className="text-sm text-danger">{submissionError}</p>}
-          {receipt && (
-            <div role="status" aria-label="提交状态" className="rounded-xl border border-accent-line bg-accent-soft p-3">
-              <p className="font-medium text-accent">
-                {alreadySubmitted ? '已提交' : '上次提交'}
-                {receipt.state === 'queued' && '，等待判题'}
-              </p>
-              <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-muted">
-                提交 ID <code className="font-mono wrap-anywhere text-ink">{receipt.id}</code>
-              </p>
-            </div>
-          )}
-          {pending && <p role="status" className="text-sm text-muted">正在试跑…</p>}
-          {error && <p role="alert" className="text-sm text-danger">试跑失败 · {error}</p>}
-          {result && (
-            <div role="status" aria-label="试跑结果" className="space-y-3 rounded-xl border border-line bg-canvas p-3">
-              <h3 className="text-sm text-muted">试跑结果</h3>
-              <p className="font-medium text-ink">{verdictLabels[result.verdict] ?? result.verdict}</p>
-              {result.compileMs !== undefined && <p className="text-sm text-muted">编译耗时 {result.compileMs} ms</p>}
-              {result.cases?.length ? result.cases.map((item) => (
-                <section key={item.sampleNumber} className="space-y-2 border-t border-line pt-3">
-                  <h4 className="text-sm font-medium text-ink">
-                    样例 {item.sampleNumber} · {verdictLabels[item.verdict] ?? item.verdict}
-                  </h4>
-                  <RunOutput label="实际输出" value={item.stdout} />
-                  <RunOutput label="期望输出" value={item.expectedOutput} />
-                  {item.stderr && <RunOutput label="标准错误" value={item.stderr} />}
-                </section>
-              )) : (
-                <>
-                  {result.verdict !== 'CE' && <RunOutput label="实际输出" value={result.stdout} />}
-                  {language === 'python' && runSample && (
-                    <RunOutput label="期望输出" value={result.expectedOutput} />
-                  )}
-                  {result.stderr && <RunOutput label={result.verdict === 'CE' ? '编译诊断' : '标准错误'} value={result.stderr} />}
-                </>
+          {activePanel === 'submit' ? (
+            <>
+              {!submitting && !submissionError && !receipt && (
+                <p className="text-sm text-muted">试跑输出和提交状态会显示在这里。</p>
               )}
-            </div>
+              {submitting && <p role="status" className="text-sm text-muted">正在提交…</p>}
+              {submissionError && <p role="alert" className="text-sm text-danger">{submissionError}</p>}
+              {receipt && (
+                <SubmissionStatusCard
+                  receipt={receipt}
+                  alreadySubmitted={alreadySubmitted}
+                  pollError={activePollError}
+                  onRetryPoll={() => {
+                    setPollErrorState(undefined)
+                    setPollGeneration((n) => n + 1)
+                  }}
+                />
+              )}
+            </>
+          ) : (
+            <>
+              {!pending && !error && !result && (
+                <p className="text-sm text-muted">试跑输出和提交状态会显示在这里。</p>
+              )}
+              {pending && <p role="status" className="text-sm text-muted">正在试跑…</p>}
+              {error && <p role="alert" className="text-sm text-danger">试跑失败 · {error}</p>}
+              {result && (
+                <div role="status" aria-label="试跑结果" className="space-y-3 rounded-xl border border-line bg-canvas p-3">
+                  <h3 className="text-sm text-muted">
+                    {result.ranSampleNumber !== undefined ? `试跑结果 · 样例 ${result.ranSampleNumber}` : '试跑结果'}
+                  </h3>
+                  <p className="font-medium text-ink">{verdictLabels[result.verdict] ?? result.verdict}</p>
+                  {result.compileMs !== undefined && <p className="text-sm text-muted">编译耗时 {result.compileMs} ms</p>}
+                  {result.cases?.length ? result.cases.map((item) => {
+                    const sample = samples?.[item.sampleNumber - 1]
+                    return (
+                      <section key={item.sampleNumber} className="space-y-2 border-t border-line pt-3">
+                        <h4 className="text-sm font-medium text-ink">
+                          样例 {item.sampleNumber} · {verdictLabels[item.verdict] ?? item.verdict}
+                        </h4>
+                        {sample && <OutputBlock label="输入" value={sample.input} />}
+                        <OutputBlock label="期望输出" value={item.expectedOutput} />
+                        <OutputBlock label="实际输出" value={item.stdout} />
+                        {item.stderr && <OutputBlock label="标准错误" value={item.stderr} />}
+                      </section>
+                    )
+                  }) : (
+                    <>
+                      {result.ranSampleNumber !== undefined && samples?.[result.ranSampleNumber - 1] && (
+                        <OutputBlock label="输入" value={result.sampleInput} />
+                      )}
+                      {result.ranSampleNumber !== undefined && (
+                        <OutputBlock label="期望输出" value={result.expectedOutput} />
+                      )}
+                      {result.verdict !== 'CE' && <OutputBlock label="实际输出" value={result.stdout} />}
+                      {result.stderr && <OutputBlock label={result.verdict === 'CE' ? '编译诊断' : '标准错误'} value={result.stderr} />}
+                    </>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
       </section>
@@ -308,13 +448,4 @@ function describeSubmissionError(cause: unknown) {
     if (cause.status >= 500) return '服务器暂时不可用，无法确认提交结果。'
   }
   return cause instanceof Error ? `提交失败 · ${cause.message}` : '提交失败，请重试。'
-}
-
-function RunOutput({ label, value }: { label: string; value?: string }) {
-  return (
-    <div>
-      <p className="text-sm text-muted">{label}</p>
-      <pre className="mt-1 overflow-x-auto font-mono text-sm text-ink">{value || '（空）'}</pre>
-    </div>
-  )
 }

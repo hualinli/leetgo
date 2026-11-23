@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from 'codemirror'
 import { expect, it, vi } from 'vitest'
-import { ApiError } from '../../lib/http'
+import { ApiError, NetworkError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
 import { CodeEditor } from './code-editor'
 
@@ -117,13 +117,14 @@ it.each(['unmount', 'pagehide'] as const)('cancels an in-flight run on %s', asyn
   expect(signal?.aborted).toBe(true)
 })
 
-it('submits the selected language and keeps the submission receipt separate from the sample output', async () => {
+it('shares the output panel exclusively between trial runs and submissions', async () => {
   const request = vi.mocked(authorizedRequest).mockClear()
   const receipt = { id: 'submission-42', state: 'queued' }
   let completeSubmission!: (response: typeof receipt) => void
   request
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '试跑输出 1\n' })
     .mockImplementationOnce(() => new Promise((resolve) => { completeSubmission = resolve }))
-    .mockResolvedValueOnce({ verdict: 'OK', stdout: '试跑输出\n' })
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '试跑输出 2\n' })
   render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource={'package main\n'} />)
   const user = userEvent.setup()
   await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
@@ -131,28 +132,70 @@ it('submits the selected language and keeps the submission receipt separate from
   const actions = within(screen.getByRole('group', { name: '代码操作' }))
   const play = actions.getByRole('button', { name: '试跑' })
   expect(play).toHaveAttribute('title', '试跑')
-  await user.click(actions.getByRole('button', { name: '提交' }))
 
+  // 先试跑：只显示试跑结果，不显示提交状态。
+  await user.click(play)
+  expect(within(await screen.findByRole('status', { name: '试跑结果' })).getByText('试跑输出 1')).toBeInTheDocument()
+  expect(screen.queryByRole('status', { name: '提交状态' })).not.toBeInTheDocument()
+
+  // 再点击提交：提交面板立刻完全覆盖试跑结果。
+  await user.click(actions.getByRole('button', { name: '提交' }))
+  expect(screen.queryByRole('status', { name: '试跑结果' })).not.toBeInTheDocument()
   const submitting = screen.getByRole('button', { name: '提交中…' })
   expect(submitting).toBeDisabled()
   expect(screen.getByRole('textbox', { name: 'Go 源码' })).toHaveAttribute('aria-readonly', 'true')
-  expect(screen.queryByRole('status', { name: '提交状态' })).not.toBeInTheDocument()
-  await user.click(submitting)
-  await user.click(play)
 
-  expect(request).toHaveBeenCalledTimes(2)
-  expect(request).toHaveBeenNthCalledWith(1, '/v1/submissions', {
-    method: 'POST', body: { slug: 'first-occurrence', language: 'go', source: 'package main\n' },
-  })
-  expect(request).toHaveBeenNthCalledWith(2, '/v1/runs', {
-    method: 'POST', body: { language: 'go', source: 'package main\n' }, signal: expect.any(AbortSignal),
-  })
   await act(async () => { completeSubmission(receipt) })
-
   const submissionStatus = screen.getByRole('status', { name: '提交状态' })
   expect(within(submissionStatus).getByText('已提交，等待判题')).toBeInTheDocument()
   expect(within(submissionStatus).getByText(receipt.id)).toBeInTheDocument()
-  expect(within(screen.getByRole('status', { name: '试跑结果' })).getByText('试跑输出')).toBeInTheDocument()
+  expect(screen.queryByRole('status', { name: '试跑结果' })).not.toBeInTheDocument()
+
+  // 再次试跑：试跑结果完全覆盖提交面板，同时提交按钮仍保持「已提交」。
+  await user.click(play)
+  expect(within(await screen.findByRole('status', { name: '试跑结果' })).getByText('试跑输出 2')).toBeInTheDocument()
+  expect(screen.queryByRole('status', { name: '提交状态' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
+  expect(request).toHaveBeenCalledTimes(3)
+})
+
+it('displays sample input, expected output, and actual output during Python and Go sample runs', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  const samples = [
+    { input: '1 2\n', expectedOutput: '3\n' },
+    { input: '4 5\n', expectedOutput: '9\n' },
+  ]
+  request
+    .mockResolvedValueOnce({ verdict: 'WA', stdout: '0\n', expectedOutput: '3\n' })
+    .mockResolvedValueOnce({
+      verdict: 'WA',
+      compileMs: 120,
+      cases: [
+        { sampleNumber: 1, verdict: 'AC', stdout: '3\n', expectedOutput: '3\n' },
+        { sampleNumber: 2, verdict: 'WA', stdout: '0\n', expectedOutput: '9\n' },
+      ],
+    })
+
+  render(<CodeEditor {...signedIn} slug="range-sum-queries" samples={samples} goSource="package main" />)
+  const user = userEvent.setup()
+
+  await user.click(screen.getByRole('button', { name: '试跑样例' }))
+  const pyRun = await screen.findByRole('status', { name: '试跑结果' })
+  expect(within(pyRun).getByText('试跑结果 · 样例 1')).toBeInTheDocument()
+  expect(within(pyRun).getByText('输出不匹配')).toBeInTheDocument()
+  expect(within(pyRun).getByText('输入').nextElementSibling).toHaveTextContent('1 2')
+  expect(within(pyRun).getByText('期望输出').nextElementSibling).toHaveTextContent('3')
+  expect(within(pyRun).getByText('实际输出').nextElementSibling).toHaveTextContent('0')
+
+  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  await user.click(screen.getByRole('button', { name: '试跑全部样例' }))
+  const goRun = await screen.findByRole('status', { name: '试跑结果' })
+  const inputLabels = within(goRun).getAllByText('输入')
+  expect(inputLabels).toHaveLength(2)
+  expect(inputLabels[0].nextElementSibling).toHaveTextContent('1 2')
+  expect(inputLabels[1].nextElementSibling).toHaveTextContent('4 5')
+  expect(within(goRun).getAllByText('期望输出')[1].nextElementSibling).toHaveTextContent('9')
+  expect(within(goRun).getAllByText('实际输出')[1].nextElementSibling).toHaveTextContent('0')
 })
 
 it('preserves edited source when submission is rejected and allows another attempt', async () => {
@@ -235,4 +278,201 @@ it('offers Python completions and submits the completed source', async () => {
   expect(request).toHaveBeenCalledWith('/v1/submissions', {
     method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'if True:\n    print' },
   })
+})
+
+it('polls queued submission until AC with 0ms metrics and stops polling', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const request = vi.mocked(authorizedRequest).mockClear()
+    request
+      .mockResolvedValueOnce({ id: 'sub-ac', state: 'queued' })
+      .mockResolvedValueOnce({ id: 'sub-ac', state: 'queued' })
+      .mockResolvedValueOnce({
+        id: 'sub-ac', state: 'judged', verdict: 'AC',
+        timeMs: 0, memoryKb: 2048, passedCases: 5, totalCases: 5,
+      })
+
+    render(<CodeEditor {...signedIn} slug="range-sum-queries" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+
+    expect(screen.getByText('已提交，等待判题')).toBeInTheDocument()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(request).toHaveBeenNthCalledWith(2, '/v1/submissions/sub-ac', { signal: expect.any(AbortSignal) })
+    expect(screen.getByText('已提交，等待判题')).toBeInTheDocument()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(request).toHaveBeenNthCalledWith(3, '/v1/submissions/sub-ac', { signal: expect.any(AbortSignal) })
+
+    const status = screen.getByRole('status', { name: '提交状态' })
+    expect(within(status).getByText('已提交 · 通过')).toBeInTheDocument()
+    expect(within(status).getByText('AC')).toBeInTheDocument()
+    expect(within(status).getByText('5 / 5')).toBeInTheDocument()
+    expect(within(status).getByText('0 ms')).toBeInTheDocument()
+    expect(within(status).getByText('2048 KB')).toBeInTheDocument()
+
+    // 进入终态后不再继续轮询。
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+    expect(request).toHaveBeenCalledTimes(3)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('renders WA verdict with first failed hidden case and truncation notice', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const request = vi.mocked(authorizedRequest).mockClear()
+    request
+      .mockResolvedValueOnce({ id: 'sub-wa', state: 'queued' })
+      .mockResolvedValueOnce({
+        id: 'sub-wa', state: 'judged', verdict: 'WA',
+        timeMs: 18, memoryKb: 4096, passedCases: 1, totalCases: 5,
+        failedCase: {
+          kind: 'hidden',
+          ordinal: 2,
+          input: '1 2',
+          expected: '3',
+          actual: '4',
+          stderr: 'trace msg',
+          truncated: true,
+        },
+      })
+
+    render(<CodeEditor {...signedIn} slug="range-sum-queries" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+
+    const status = screen.getByRole('status', { name: '提交状态' })
+    expect(within(status).getByText('已提交 · 解答错误')).toBeInTheDocument()
+    expect(within(status).getByText('1 / 5')).toBeInTheDocument()
+    expect(within(status).getByText('首个失败用例 · 隐藏用例 2')).toBeInTheDocument()
+    expect(within(status).getByText('部分字段超过 4 KiB 已截断')).toBeInTheDocument()
+    expect(within(status).getByText('输入').nextElementSibling).toHaveTextContent('1 2')
+    expect(within(status).getByText('期望输出').nextElementSibling).toHaveTextContent('3')
+    expect(within(status).getByText('实际输出').nextElementSibling).toHaveTextContent('4')
+    expect(within(status).getByText('标准错误').nextElementSibling).toHaveTextContent('trace msg')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('renders CE compile diagnostics without run metrics and handles failed/SE', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const request = vi.mocked(authorizedRequest).mockClear()
+    request
+      .mockResolvedValueOnce({ id: 'sub-ce', state: 'queued' })
+      .mockResolvedValueOnce({
+        id: 'sub-ce', state: 'judged', verdict: 'CE',
+        passedCases: 0, totalCases: 3, compileOutput: 'syntax error near :',
+      })
+      .mockResolvedValueOnce({ id: 'sub-se', state: 'queued' })
+      .mockResolvedValueOnce({ id: 'sub-se', state: 'failed', verdict: 'SE' })
+
+    render(<CodeEditor {...signedIn} slug="range-sum-queries" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+
+    const status = screen.getByRole('status', { name: '提交状态' })
+    expect(within(status).getByText('已提交 · 编译错误')).toBeInTheDocument()
+    expect(within(status).getByText('0 / 3')).toBeInTheDocument()
+    expect(within(status).getByText('编译诊断').nextElementSibling).toHaveTextContent('syntax error near :')
+    expect(within(status).queryByText('运行耗时')).not.toBeInTheDocument()
+    expect(within(status).queryByText('峰值内存')).not.toBeInTheDocument()
+
+    replaceSource(pythonEditor(), 'print(999)')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+
+    expect(within(screen.getByRole('status', { name: '提交状态' })).getByText('已提交 · 系统错误')).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('recovers from transient poll errors, supports manual retry, and stops on 401', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const onLoginRequired = vi.fn()
+    const request = vi.mocked(authorizedRequest).mockClear()
+    request
+      .mockResolvedValueOnce({ id: 'sub-retry', state: 'queued' })
+      .mockRejectedValueOnce(new NetworkError()) // 第 1 次失败，自动恢复
+      .mockResolvedValueOnce({ id: 'sub-retry', state: 'running' })
+      .mockRejectedValueOnce(new NetworkError()) // 连续 5 次失败触发暂停并显示手动重试
+      .mockRejectedValueOnce(new NetworkError())
+      .mockRejectedValueOnce(new NetworkError())
+      .mockRejectedValueOnce(new NetworkError())
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce({
+        id: 'sub-retry', state: 'judged', verdict: 'AC', timeMs: 5, memoryKb: 512, passedCases: 2, totalCases: 2,
+      })
+
+    render(<CodeEditor signedIn onLoginRequired={onLoginRequired} slug="range-sum-queries" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.getByText('已提交，判题中…')).toBeInTheDocument()
+
+    for (const delay of [1000, 1500, 2000, 2000, 2000]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay) })
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent('暂无法刷新判题状态，请稍后重试。')
+    const retryButton = screen.getByRole('button', { name: '重新查询' })
+
+    await act(async () => { fireEvent.click(retryButton) })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(screen.getByText('已提交 · 通过')).toBeInTheDocument()
+
+    // 验证 401 时停止轮询并回调登录。
+    request
+      .mockResolvedValueOnce({ id: 'sub-401', state: 'queued' })
+      .mockRejectedValueOnce(new ApiError(401))
+    replaceSource(pythonEditor(), 'print(2)')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(onLoginRequired).toHaveBeenCalledTimes(1)
+    const callsAt401 = request.mock.calls.length
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(request).toHaveBeenCalledTimes(callsAt401)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('cancels pending poll timer and request on language switch or unmount', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const request = vi.mocked(authorizedRequest).mockClear()
+    request
+      .mockResolvedValueOnce({ id: 'sub-py', state: 'queued' })
+      .mockImplementationOnce((_path, options) => new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true })
+      }))
+
+    const { unmount } = render(<CodeEditor {...signedIn} slug="range-sum-queries" goSource="package main" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+
+    // 切换到 Go 后，不再轮询已切走的 Python 提交。
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'go' } })
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    expect(request).toHaveBeenCalledTimes(1)
+
+    // 切回 Python 并触发在途轮询请求，卸载组件应中止该请求。
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'python' } })
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    const signal = request.mock.lastCall?.[1]?.signal
+    expect(signal?.aborted).toBe(false)
+    unmount()
+    expect(signal?.aborted).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -85,6 +85,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               defaultSource={problem.templates?.python}
               goSource={problem.templates?.go}
               sampleCount={sampleCount}
+              samples={problem.mode === 'stdin_stdout' ? problem.samples : undefined}
               signedIn={Boolean(accountId)}
               onLoginRequired={openLogin}
             />
