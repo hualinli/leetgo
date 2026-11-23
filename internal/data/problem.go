@@ -145,8 +145,8 @@ func insertProblemSamples(ctx context.Context, queries *sqlc.Queries, versionID 
 	for i, sample := range samples {
 		if err := queries.InsertProblemSample(ctx, sqlc.InsertProblemSampleParams{
 			ID: newRecordID(), ProblemVersionID: versionID, Ordinal: int32(i + 1),
-			SampleInput:    pgtype.Text{String: sample.Input, Valid: true},
-			SampleExpected: pgtype.Text{String: sample.ExpectedOutput, Valid: true},
+			Input:    pgtype.Text{String: sample.Input, Valid: true},
+			Expected: pgtype.Text{String: sample.ExpectedOutput, Valid: true},
 		}); err != nil {
 			return err
 		}

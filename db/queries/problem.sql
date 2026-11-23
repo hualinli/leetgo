@@ -2,7 +2,7 @@
 SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        COALESCE((
-           SELECT jsonb_agg(jsonb_build_object('input', c.sample_input, 'expected_output', c.sample_expected)
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
                             ORDER BY c.ordinal)
            FROM test_case c
            WHERE c.problem_version_id = v.id AND c.kind = 'sample'
@@ -30,7 +30,7 @@ VALUES (sqlc.arg(id), sqlc.arg(problem_id), 1, sqlc.arg(statement_md),
         sqlc.arg(memory_limit_kb), sqlc.arg(templates));
 
 -- name: InsertProblemSample :exec
-INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected)
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
 VALUES ($1, $2, 'sample', $3, $4, $5);
 
 -- name: PublishProblem :one
@@ -57,9 +57,9 @@ SELECT id FROM test_case
 WHERE problem_version_id = $1 AND (sqlc.arg(copy_samples)::boolean OR kind <> 'sample');
 
 -- name: CopyProblemVersionCases :exec
-INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected, input_ref, expected_ref)
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected, input_ref, expected_ref)
 SELECT ids.target_id, sqlc.arg(version_id), src.kind, src.ordinal,
-       src.sample_input, src.sample_expected, src.input_ref, src.expected_ref
+       src.input, src.expected, src.input_ref, src.expected_ref
 FROM (
     SELECT unnest(sqlc.arg(source_ids)::text[]) AS source_id,
            unnest(sqlc.arg(target_ids)::text[]) AS target_id

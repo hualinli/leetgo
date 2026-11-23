@@ -47,7 +47,7 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 	}
 
 	// 第二条样例写入失败时，题目、版本和第一条样例都应回滚。
-	if _, err := data.pool.Exec(ctx, `ALTER TABLE test_case ADD CONSTRAINT reject_test_sample CHECK (sample_expected <> 'blocked-for-test')`); err != nil {
+	if _, err := data.pool.Exec(ctx, `ALTER TABLE test_case ADD CONSTRAINT reject_test_sample CHECK (expected <> 'blocked-for-test')`); err != nil {
 		t.Fatal(err)
 	}
 	problem.Slug = "retry-publish"
@@ -99,6 +99,11 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 		newRecordID(), newRecordID(), originalVersionID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := data.pool.Exec(ctx, `INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
+		VALUES ($1, $3, 'hidden', 2, E'10 20\n', E'30\n'), ($2, $3, 'edge', 2, E'-5 5\n', E'0\n')`,
+		newRecordID(), newRecordID(), originalVersionID); err != nil {
+		t.Fatal(err)
+	}
 
 	want := original
 	want.StatementMD = "只修改题面。"
@@ -131,8 +136,8 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	}
 
 	var statement, sample, currentVersionID string
-	var versions, hidden, edge int
-	err = data.pool.QueryRow(ctx, `SELECT v.statement_md, c.sample_expected FROM problem_version v
+	var versions, hiddenRef, edgeRef, hiddenInline, edgeInline int
+	err = data.pool.QueryRow(ctx, `SELECT v.statement_md, c.expected FROM problem_version v
 		JOIN test_case c ON c.problem_version_id = v.id WHERE v.id = $1 AND c.kind = 'sample' AND c.ordinal = 1`,
 		originalVersionID).Scan(&statement, &sample)
 	if err != nil || statement != original.StatementMD || sample != original.Samples[0].ExpectedOutput {
@@ -140,14 +145,16 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	}
 	err = data.pool.QueryRow(ctx, `SELECT p.current_version_id,
 		(SELECT count(*) FROM problem_version WHERE problem_id = p.id AND contract_json->>'checker' = 'exact'),
-		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'hidden' AND input_ref = 'hidden.in' AND expected_ref = 'hidden.out'),
-		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'edge' AND input_ref = 'edge.in' AND expected_ref = 'edge.out')
-		FROM problem p WHERE p.id = $1`, problemID).Scan(&currentVersionID, &versions, &hidden, &edge)
-	if err != nil || currentVersionID == originalVersionID || versions != 4 || hidden != 1 || edge != 1 {
-		t.Fatalf("new version %q, versions = %d, hidden = %d, edge = %d, %v", currentVersionID, versions, hidden, edge, err)
+		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'hidden' AND ordinal = 1 AND input_ref = 'hidden.in' AND expected_ref = 'hidden.out'),
+		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'edge' AND ordinal = 1 AND input_ref = 'edge.in' AND expected_ref = 'edge.out'),
+		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'hidden' AND ordinal = 2 AND input = E'10 20\n' AND expected = E'30\n'),
+		(SELECT count(*) FROM test_case WHERE problem_version_id = p.current_version_id AND kind = 'edge' AND ordinal = 2 AND input = E'-5 5\n' AND expected = E'0\n')
+		FROM problem p WHERE p.id = $1`, problemID).Scan(&currentVersionID, &versions, &hiddenRef, &edgeRef, &hiddenInline, &edgeInline)
+	if err != nil || currentVersionID == originalVersionID || versions != 4 || hiddenRef != 1 || edgeRef != 1 || hiddenInline != 1 || edgeInline != 1 {
+		t.Fatalf("new version %q, versions = %d, hidden = (%d,%d), edge = (%d,%d), %v", currentVersionID, versions, hiddenRef, hiddenInline, edgeRef, edgeInline, err)
 	}
 
-	if _, err := data.pool.Exec(ctx, `ALTER TABLE test_case ADD CONSTRAINT reject_update_sample CHECK (sample_expected <> 'blocked-for-test')`); err != nil {
+	if _, err := data.pool.Exec(ctx, `ALTER TABLE test_case ADD CONSTRAINT reject_update_sample CHECK (expected <> 'blocked-for-test')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{Samples: []biz.ProblemSample{

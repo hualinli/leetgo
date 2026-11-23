@@ -54,7 +54,7 @@ JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
 WHERE p.status = 'staging' AND p.current_version_id IS NULL
 ON CONFLICT (problem_id, ver) DO NOTHING;
 
-INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected)
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
 SELECT sample.id, v.id, 'sample', sample.ordinal, sample.input, sample.expected
 FROM (VALUES
     ('01K00000000000000000000201', 'range-sum-queries', 1, E'5 3\n3 -2 4 1 -1\n0 4\n1 3\n2 2', E'5\n3\n4'),
@@ -69,6 +69,26 @@ JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
 JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = p.id
 WHERE p.status = 'staging' AND p.current_version_id IS NULL
 ON CONFLICT (problem_version_id, kind, ordinal) DO NOTHING;
+
+-- 为全新导入及尚未修改的已导入种子题目幂等补充隐藏与边界用例。
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
+SELECT hidden.id, v.id, hidden.kind, hidden.ordinal, hidden.input, hidden.expected
+FROM (VALUES
+    ('01K00000000000000000000211', 'range-sum-queries', 'hidden', 1, E'6 4\n-5 10 -3 7 -2 4\n0 5\n1 4\n0 0\n3 5', E'11\n12\n-5\n9'),
+    ('01K00000000000000000000212', 'range-sum-queries', 'edge', 1, E'4 2\n1000000000 1000000000 1000000000 1000000000\n0 3\n1 3', E'4000000000\n3000000000'),
+    ('01K00000000000000000000213', 'range-sum-queries', 'edge', 2, E'3 2\n-1000000000 0 -1000000000\n0 2\n1 1', E'-2000000000\n0'),
+    ('01K00000000000000000000214', 'longest-budget-window', 'hidden', 1, E'7 6\n5 5 1 2 1 1 1', '5'),
+    ('01K00000000000000000000215', 'longest-budget-window', 'edge', 1, E'4 3\n4 5 6 7', '0'),
+    ('01K00000000000000000000216', 'longest-budget-window', 'edge', 2, E'3 3000000000\n1000000000 1000000000 1000000000', '3'),
+    ('01K00000000000000000000217', 'minimum-grid-route-cost', 'hidden', 1, E'2 4\n1 10 1 1\n1 1 1 1', '5'),
+    ('01K00000000000000000000218', 'minimum-grid-route-cost', 'edge', 1, E'1 4\n1000000000 0 1000000000 1000000000', '3000000000'),
+    ('01K00000000000000000000219', 'minimum-grid-route-cost', 'edge', 2, E'4 1\n3\n0\n4\n2', '9')
+) AS hidden(id, slug, kind, ordinal, input, expected)
+JOIN seed_problems seed ON seed.slug = hidden.slug
+JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
+JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = p.id
+WHERE (p.status = 'staging' AND p.current_version_id IS NULL) OR p.current_version_id = v.id
+ON CONFLICT DO NOTHING;
 
 UPDATE problem p
 SET current_version_id = v.id, status = 'published'

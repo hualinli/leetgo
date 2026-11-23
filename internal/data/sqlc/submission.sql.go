@@ -12,7 +12,7 @@ import (
 )
 
 const getOwnedSubmission = `-- name: GetOwnedSubmission :one
-SELECT s.id, s.user_id, s.problem_id, s.problem_version_id, s.lang, s.code, s.state, s.verdict, s.created_at, p.slug
+SELECT s.id, s.user_id, s.problem_id, s.problem_version_id, s.lang, s.code, s.state, s.verdict, s.created_at, s.time_ms, s.memory_kb, s.passed_cases, s.total_cases, s.compile_output, s.failed_case, s.judged_at, p.slug
 FROM submission s
 JOIN problem p ON p.id = s.problem_id
 WHERE s.id = $1 AND s.user_id = $2
@@ -41,6 +41,13 @@ func (q *Queries) GetOwnedSubmission(ctx context.Context, arg GetOwnedSubmission
 		&i.Submission.State,
 		&i.Submission.Verdict,
 		&i.Submission.CreatedAt,
+		&i.Submission.TimeMs,
+		&i.Submission.MemoryKb,
+		&i.Submission.PassedCases,
+		&i.Submission.TotalCases,
+		&i.Submission.CompileOutput,
+		&i.Submission.FailedCase,
+		&i.Submission.JudgedAt,
 		&i.Slug,
 	)
 	return i, err
@@ -51,7 +58,7 @@ INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, code)
 SELECT $1, $2, p.id, p.current_version_id, $3, $4
 FROM problem p
 WHERE p.slug = $5 AND p.status = 'published'
-RETURNING id, user_id, problem_id, problem_version_id, lang, code, state, verdict, created_at
+RETURNING id, user_id, problem_id, problem_version_id, lang, code, state, verdict, created_at, time_ms, memory_kb, passed_cases, total_cases, compile_output, failed_case, judged_at
 `
 
 type InsertSubmissionParams struct {
@@ -81,6 +88,13 @@ func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionPara
 		&i.State,
 		&i.Verdict,
 		&i.CreatedAt,
+		&i.TimeMs,
+		&i.MemoryKb,
+		&i.PassedCases,
+		&i.TotalCases,
+		&i.CompileOutput,
+		&i.FailedCase,
+		&i.JudgedAt,
 	)
 	return i, err
 }

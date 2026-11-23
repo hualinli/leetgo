@@ -43,15 +43,22 @@ type ProblemVersion struct {
 }
 
 type Submission struct {
-	ID               string      `db:"id" json:"id"`
-	UserID           uuid.UUID   `db:"user_id" json:"user_id"`
-	ProblemID        string      `db:"problem_id" json:"problem_id"`
-	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
-	Lang             string      `db:"lang" json:"lang"`
-	Code             string      `db:"code" json:"code"`
-	State            string      `db:"state" json:"state"`
-	Verdict          pgtype.Text `db:"verdict" json:"verdict"`
-	CreatedAt        time.Time   `db:"created_at" json:"created_at"`
+	ID               string             `db:"id" json:"id"`
+	UserID           uuid.UUID          `db:"user_id" json:"user_id"`
+	ProblemID        string             `db:"problem_id" json:"problem_id"`
+	ProblemVersionID string             `db:"problem_version_id" json:"problem_version_id"`
+	Lang             string             `db:"lang" json:"lang"`
+	Code             string             `db:"code" json:"code"`
+	State            string             `db:"state" json:"state"`
+	Verdict          pgtype.Text        `db:"verdict" json:"verdict"`
+	CreatedAt        time.Time          `db:"created_at" json:"created_at"`
+	TimeMs           pgtype.Int4        `db:"time_ms" json:"time_ms"`
+	MemoryKb         pgtype.Int4        `db:"memory_kb" json:"memory_kb"`
+	PassedCases      pgtype.Int4        `db:"passed_cases" json:"passed_cases"`
+	TotalCases       pgtype.Int4        `db:"total_cases" json:"total_cases"`
+	CompileOutput    pgtype.Text        `db:"compile_output" json:"compile_output"`
+	FailedCase       []byte             `db:"failed_case" json:"failed_case"`
+	JudgedAt         pgtype.Timestamptz `db:"judged_at" json:"judged_at"`
 }
 
 type TestCase struct {
@@ -59,8 +66,8 @@ type TestCase struct {
 	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
 	Kind             string      `db:"kind" json:"kind"`
 	Ordinal          int32       `db:"ordinal" json:"ordinal"`
-	SampleInput      pgtype.Text `db:"sample_input" json:"sample_input"`
-	SampleExpected   pgtype.Text `db:"sample_expected" json:"sample_expected"`
+	Input            pgtype.Text `db:"input" json:"input"`
+	Expected         pgtype.Text `db:"expected" json:"expected"`
 	InputRef         pgtype.Text `db:"input_ref" json:"input_ref"`
 	ExpectedRef      pgtype.Text `db:"expected_ref" json:"expected_ref"`
 	CreatedAt        time.Time   `db:"created_at" json:"created_at"`

@@ -25,9 +25,9 @@ func (q *Queries) ArchiveProblem(ctx context.Context, slug string) (int64, error
 }
 
 const copyProblemVersionCases = `-- name: CopyProblemVersionCases :exec
-INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected, input_ref, expected_ref)
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected, input_ref, expected_ref)
 SELECT ids.target_id, $1, src.kind, src.ordinal,
-       src.sample_input, src.sample_expected, src.input_ref, src.expected_ref
+       src.input, src.expected, src.input_ref, src.expected_ref
 FROM (
     SELECT unnest($2::text[]) AS source_id,
            unnest($3::text[]) AS target_id
@@ -50,7 +50,7 @@ const getPublishedProblem = `-- name: GetPublishedProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        COALESCE((
-           SELECT jsonb_agg(jsonb_build_object('input', c.sample_input, 'expected_output', c.sample_expected)
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
                             ORDER BY c.ordinal)
            FROM test_case c
            WHERE c.problem_version_id = v.id AND c.kind = 'sample'
@@ -167,7 +167,7 @@ func (q *Queries) InsertProblem(ctx context.Context, arg InsertProblemParams) er
 }
 
 const insertProblemSample = `-- name: InsertProblemSample :exec
-INSERT INTO test_case (id, problem_version_id, kind, ordinal, sample_input, sample_expected)
+INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
 VALUES ($1, $2, 'sample', $3, $4, $5)
 `
 
@@ -175,8 +175,8 @@ type InsertProblemSampleParams struct {
 	ID               string      `db:"id" json:"id"`
 	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
 	Ordinal          int32       `db:"ordinal" json:"ordinal"`
-	SampleInput      pgtype.Text `db:"sample_input" json:"sample_input"`
-	SampleExpected   pgtype.Text `db:"sample_expected" json:"sample_expected"`
+	Input            pgtype.Text `db:"input" json:"input"`
+	Expected         pgtype.Text `db:"expected" json:"expected"`
 }
 
 func (q *Queries) InsertProblemSample(ctx context.Context, arg InsertProblemSampleParams) error {
@@ -184,8 +184,8 @@ func (q *Queries) InsertProblemSample(ctx context.Context, arg InsertProblemSamp
 		arg.ID,
 		arg.ProblemVersionID,
 		arg.Ordinal,
-		arg.SampleInput,
-		arg.SampleExpected,
+		arg.Input,
+		arg.Expected,
 	)
 	return err
 }
