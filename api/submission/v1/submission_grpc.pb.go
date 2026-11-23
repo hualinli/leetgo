@@ -171,8 +171,11 @@ var SubmissionService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	InternalSubmissionService_CreateOwnedSubmission_FullMethodName = "/submission.v1.InternalSubmissionService/CreateOwnedSubmission"
-	InternalSubmissionService_GetOwnedSubmission_FullMethodName    = "/submission.v1.InternalSubmissionService/GetOwnedSubmission"
+	InternalSubmissionService_CreateOwnedSubmission_FullMethodName       = "/submission.v1.InternalSubmissionService/CreateOwnedSubmission"
+	InternalSubmissionService_GetOwnedSubmission_FullMethodName          = "/submission.v1.InternalSubmissionService/GetOwnedSubmission"
+	InternalSubmissionService_GetJudgeTask_FullMethodName                = "/submission.v1.InternalSubmissionService/GetJudgeTask"
+	InternalSubmissionService_ListProblemVersionTestCases_FullMethodName = "/submission.v1.InternalSubmissionService/ListProblemVersionTestCases"
+	InternalSubmissionService_ReportJudgeResult_FullMethodName           = "/submission.v1.InternalSubmissionService/ReportJudgeResult"
 )
 
 // InternalSubmissionServiceClient is the client API for InternalSubmissionService service.
@@ -187,6 +190,12 @@ type InternalSubmissionServiceClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	GetOwnedSubmission(ctx context.Context, in *GetOwnedSubmissionRequest, opts ...grpc.CallOption) (*Submission, error)
+	// 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
+	GetJudgeTask(ctx context.Context, in *GetJudgeTaskRequest, opts ...grpc.CallOption) (*GetJudgeTaskResponse, error)
+	// 供 judge-worker 按不可变题目版本拉取全量测试用例（先 sample，后 hidden、edge）。
+	ListProblemVersionTestCases(ctx context.Context, in *ListProblemVersionTestCasesRequest, opts ...grpc.CallOption) (*ListProblemVersionTestCasesResponse, error)
+	// 供 judge-worker 原子幂等回写判题终态；已落终态的重复投递返回 applied=false。
+	ReportJudgeResult(ctx context.Context, in *ReportJudgeResultRequest, opts ...grpc.CallOption) (*ReportJudgeResultResponse, error)
 }
 
 type internalSubmissionServiceClient struct {
@@ -217,6 +226,36 @@ func (c *internalSubmissionServiceClient) GetOwnedSubmission(ctx context.Context
 	return out, nil
 }
 
+func (c *internalSubmissionServiceClient) GetJudgeTask(ctx context.Context, in *GetJudgeTaskRequest, opts ...grpc.CallOption) (*GetJudgeTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetJudgeTaskResponse)
+	err := c.cc.Invoke(ctx, InternalSubmissionService_GetJudgeTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalSubmissionServiceClient) ListProblemVersionTestCases(ctx context.Context, in *ListProblemVersionTestCasesRequest, opts ...grpc.CallOption) (*ListProblemVersionTestCasesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListProblemVersionTestCasesResponse)
+	err := c.cc.Invoke(ctx, InternalSubmissionService_ListProblemVersionTestCases_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalSubmissionServiceClient) ReportJudgeResult(ctx context.Context, in *ReportJudgeResultRequest, opts ...grpc.CallOption) (*ReportJudgeResultResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportJudgeResultResponse)
+	err := c.cc.Invoke(ctx, InternalSubmissionService_ReportJudgeResult_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalSubmissionServiceServer is the server API for InternalSubmissionService service.
 // All implementations must embed UnimplementedInternalSubmissionServiceServer
 // for forward compatibility.
@@ -229,6 +268,12 @@ type InternalSubmissionServiceServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	GetOwnedSubmission(context.Context, *GetOwnedSubmissionRequest) (*Submission, error)
+	// 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
+	GetJudgeTask(context.Context, *GetJudgeTaskRequest) (*GetJudgeTaskResponse, error)
+	// 供 judge-worker 按不可变题目版本拉取全量测试用例（先 sample，后 hidden、edge）。
+	ListProblemVersionTestCases(context.Context, *ListProblemVersionTestCasesRequest) (*ListProblemVersionTestCasesResponse, error)
+	// 供 judge-worker 原子幂等回写判题终态；已落终态的重复投递返回 applied=false。
+	ReportJudgeResult(context.Context, *ReportJudgeResultRequest) (*ReportJudgeResultResponse, error)
 	mustEmbedUnimplementedInternalSubmissionServiceServer()
 }
 
@@ -244,6 +289,15 @@ func (UnimplementedInternalSubmissionServiceServer) CreateOwnedSubmission(contex
 }
 func (UnimplementedInternalSubmissionServiceServer) GetOwnedSubmission(context.Context, *GetOwnedSubmissionRequest) (*Submission, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetOwnedSubmission not implemented")
+}
+func (UnimplementedInternalSubmissionServiceServer) GetJudgeTask(context.Context, *GetJudgeTaskRequest) (*GetJudgeTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetJudgeTask not implemented")
+}
+func (UnimplementedInternalSubmissionServiceServer) ListProblemVersionTestCases(context.Context, *ListProblemVersionTestCasesRequest) (*ListProblemVersionTestCasesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListProblemVersionTestCases not implemented")
+}
+func (UnimplementedInternalSubmissionServiceServer) ReportJudgeResult(context.Context, *ReportJudgeResultRequest) (*ReportJudgeResultResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportJudgeResult not implemented")
 }
 func (UnimplementedInternalSubmissionServiceServer) mustEmbedUnimplementedInternalSubmissionServiceServer() {
 }
@@ -303,6 +357,60 @@ func _InternalSubmissionService_GetOwnedSubmission_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalSubmissionService_GetJudgeTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetJudgeTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalSubmissionServiceServer).GetJudgeTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalSubmissionService_GetJudgeTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalSubmissionServiceServer).GetJudgeTask(ctx, req.(*GetJudgeTaskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalSubmissionService_ListProblemVersionTestCases_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListProblemVersionTestCasesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalSubmissionServiceServer).ListProblemVersionTestCases(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalSubmissionService_ListProblemVersionTestCases_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalSubmissionServiceServer).ListProblemVersionTestCases(ctx, req.(*ListProblemVersionTestCasesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalSubmissionService_ReportJudgeResult_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportJudgeResultRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalSubmissionServiceServer).ReportJudgeResult(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalSubmissionService_ReportJudgeResult_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalSubmissionServiceServer).ReportJudgeResult(ctx, req.(*ReportJudgeResultRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalSubmissionService_ServiceDesc is the grpc.ServiceDesc for InternalSubmissionService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -317,6 +425,18 @@ var InternalSubmissionService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetOwnedSubmission",
 			Handler:    _InternalSubmissionService_GetOwnedSubmission_Handler,
+		},
+		{
+			MethodName: "GetJudgeTask",
+			Handler:    _InternalSubmissionService_GetJudgeTask_Handler,
+		},
+		{
+			MethodName: "ListProblemVersionTestCases",
+			Handler:    _InternalSubmissionService_ListProblemVersionTestCases_Handler,
+		},
+		{
+			MethodName: "ReportJudgeResult",
+			Handler:    _InternalSubmissionService_ReportJudgeResult_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

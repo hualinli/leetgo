@@ -47,6 +47,15 @@ service InternalSubmissionService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetOwnedSubmission(GetOwnedSubmissionRequest) returns (Submission);
+
+  // 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
+  rpc GetJudgeTask(GetJudgeTaskRequest) returns (GetJudgeTaskResponse);
+
+  // 供 judge-worker 按不可变题目版本拉取全量测试用例（先 sample，后 hidden、edge）。
+  rpc ListProblemVersionTestCases(ListProblemVersionTestCasesRequest) returns (ListProblemVersionTestCasesResponse);
+
+  // 供 judge-worker 原子幂等回写判题终态；已落终态的重复投递返回 applied=false。
+  rpc ReportJudgeResult(ReportJudgeResultRequest) returns (ReportJudgeResultResponse);
 }
 
 message CreateOwnedSubmissionRequest {
@@ -61,6 +70,66 @@ message GetOwnedSubmissionRequest {
   string id = 2;
 }
 
+message GetJudgeTaskRequest {
+  string job_id = 1;
+}
+
+message GetJudgeTaskResponse {
+  string job_id = 1;
+  string submission_id = 2;
+  string problem_version_id = 3;
+  string language = 4;
+  string source = 5;
+  // queued、compiling、running、judged 或 failed。
+  string state = 6;
+  string mode = 7;
+  int32 time_limit_ms = 8;
+  int32 memory_limit_kb = 9;
+}
+
+message ListProblemVersionTestCasesRequest {
+  string problem_version_id = 1;
+}
+
+message ListProblemVersionTestCasesResponse {
+  repeated JudgeTestCase test_cases = 1;
+}
+
+message JudgeTestCase {
+  string kind = 1;
+  int32 ordinal = 2;
+  string input = 3;
+  string expected = 4;
+}
+
+message ReportJudgeResultRequest {
+  string job_id = 1;
+  // 仅接受终态：judged 或 failed。
+  string state = 2;
+  // judged 时为 AC/WA/TLE/MLE/OLE/RE/CE；failed 时为 SE。
+  string verdict = 3;
+  optional int32 time_ms = 4;
+  optional int32 memory_kb = 5;
+  optional int32 passed_cases = 6;
+  optional int32 total_cases = 7;
+  string compile_output = 8;
+  FailedCase failed_case = 9;
+}
+
+message ReportJudgeResultResponse {
+  bool applied = 1;
+}
+
+message FailedCase {
+  string kind = 1;
+  int32 ordinal = 2;
+  string input = 3;
+  string expected = 4;
+  string actual = 5;
+  string stderr = 6;
+  bool truncated = 7;
+}
+
 message Submission {
   string id = 1;
   string slug = 2;
@@ -72,4 +141,11 @@ message Submission {
   // 尚无裁决时为空。
   string verdict = 7;
   google.protobuf.Timestamp created_at = 8;
+  optional int32 time_ms = 9;
+  optional int32 memory_kb = 10;
+  optional int32 passed_cases = 11;
+  optional int32 total_cases = 12;
+  string compile_output = 13;
+  FailedCase failed_case = 14;
+  google.protobuf.Timestamp judged_at = 15;
 }

@@ -117,6 +117,7 @@ func TestSubmissionAPI(t *testing.T) {
 }
 
 type submissionStoreProbe struct {
+	biz.SubmissionRepo
 	owner  uuid.UUID
 	record biz.Submission
 	jobID  string

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -315,5 +316,180 @@ func TestJudgeSchemaMigrationsPostgres(t *testing.T) {
 		if err != nil || problems != 3 || samples != 6 || hidden != 3 || edge != 6 {
 			t.Fatalf("seed round %d counts = (%d problems, %d sample, %d hidden, %d edge), %v", round, problems, samples, hidden, edge, err)
 		}
+	}
+}
+
+func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	ctx := t.Context()
+
+	user, err := NewUserRepo(data).CreateUser(ctx, &biz.User{
+		Email: "judge@example.com", Nickname: "judge", PasswordHash: "hash",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := NewProblemRepo(data)
+	const slug = "judge-sum"
+	if _, err := problems.CreatePublished(ctx, biz.Problem{
+		Slug: slug, Title: "判题求和", Difficulty: 1, StatementMD: "求两数和", Mode: "stdin_stdout",
+		TimeLimitMS: 1500, MemoryLimitKB: 65536,
+		Samples: []biz.ProblemSample{
+			{Input: "1 2\n", ExpectedOutput: "3\n"},
+			{Input: "0 0\n", ExpectedOutput: "0\n"},
+		},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var versionID string
+	if err := data.pool.QueryRow(ctx, `SELECT current_version_id FROM problem WHERE slug = $1`, slug).Scan(&versionID); err != nil {
+		t.Fatal(err)
+	}
+	// 插入一条 edge 与一条 hidden，故意不按展示顺序插入以验证服务端排序逻辑（sample -> hidden -> edge）。
+	if _, err := data.pool.Exec(ctx, `INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
+		VALUES ($1, $3, 'edge', 1, E'-1 1\n', E'0\n'), ($2, $3, 'hidden', 1, E'10 20\n', E'30\n')`,
+		newRecordID(), newRecordID(), versionID); err != nil {
+		t.Fatal(err)
+	}
+
+	submissions := NewSubmissionRepo(data)
+	sub1, job1, err := submissions.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: slug, Language: "go", Source: "package main\nfunc main(){}\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub2, job2, err := submissions.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: slug, Language: "python", Source: "print(1)\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 验证 GetJudgeTask。
+	task, err := submissions.GetJudgeTask(ctx, job1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTask := &biz.JudgeTask{
+		JobID: job1, SubmissionID: sub1.ID, ProblemVersionID: versionID,
+		Language: "go", Source: "package main\nfunc main(){}\n",
+		State: "queued", Mode: "stdin_stdout", TimeLimitMS: 1500, MemoryLimitKB: 65536,
+	}
+	if !reflect.DeepEqual(task, wantTask) {
+		t.Fatalf("GetJudgeTask = %+v, want %+v", task, wantTask)
+	}
+	if _, err := submissions.GetJudgeTask(ctx, newRecordID()); !errors.Is(err, biz.ErrSubmissionNotFound) {
+		t.Fatalf("GetJudgeTask missing = %v, want not found", err)
+	}
+
+	// 验证 ListProblemVersionTestCases 顺序与异常兜底。
+	cases, err := submissions.ListProblemVersionTestCases(ctx, versionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCases := []biz.JudgeTestCase{
+		{Kind: "sample", Ordinal: 1, Input: "1 2\n", Expected: "3\n"},
+		{Kind: "sample", Ordinal: 2, Input: "0 0\n", Expected: "0\n"},
+		{Kind: "hidden", Ordinal: 1, Input: "10 20\n", Expected: "30\n"},
+		{Kind: "edge", Ordinal: 1, Input: "-1 1\n", Expected: "0\n"},
+	}
+	if !reflect.DeepEqual(cases, wantCases) {
+		t.Fatalf("ListProblemVersionTestCases = %+v, want %+v", cases, wantCases)
+	}
+	if _, err := submissions.ListProblemVersionTestCases(ctx, newRecordID()); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("ListProblemVersionTestCases missing = %v, want problem not found", err)
+	}
+
+	// 另建一个含外部 ref 的题目版本，验证不会静默返回空字符串。
+	if _, err := problems.CreatePublished(ctx, biz.Problem{
+		Slug: "ref-only-problem", Title: "引用用例", Difficulty: 1, StatementMD: "测试", Mode: "stdin_stdout",
+		TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var refVersionID string
+	if err := data.pool.QueryRow(ctx, `SELECT current_version_id FROM problem WHERE slug = 'ref-only-problem'`).Scan(&refVersionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.pool.Exec(ctx, `INSERT INTO test_case (id, problem_version_id, kind, ordinal, input_ref, expected_ref)
+		VALUES ($1, $2, 'hidden', 1, 's3://bucket/in', 's3://bucket/out')`, newRecordID(), refVersionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := submissions.ListProblemVersionTestCases(ctx, refVersionID); err == nil {
+		t.Fatal("expected error when test case lacks inline content")
+	}
+
+	// 验证 ReportJudgeResult（含 0ms、失败详情回读与幂等重投不覆盖）。
+	zero := int32(0)
+	mem := int32(1024)
+	passed := int32(1)
+	total := int32(4)
+	failedCase := &biz.SubmissionFailedCase{
+		Kind: "hidden", Ordinal: 1, Input: "10 20\n", Expected: "30\n", Actual: "0\n", Stderr: "debug", Truncated: true,
+	}
+	applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
+		JobID: job1, State: "judged", Verdict: "WA",
+		TimeMS: &zero, MemoryKB: &mem, PassedCases: &passed, TotalCases: &total,
+		FailedCase: failedCase,
+	})
+	if err != nil || !applied {
+		t.Fatalf("ReportJudgeResult first = %t, %v", applied, err)
+	}
+
+	got1, err := submissions.GetOwnedSubmission(ctx, user.ID, sub1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got1.State != "judged" || got1.Verdict != "WA" || got1.JudgedAt == nil ||
+		got1.TimeMS == nil || *got1.TimeMS != 0 ||
+		got1.MemoryKB == nil || *got1.MemoryKB != 1024 ||
+		got1.PassedCases == nil || *got1.PassedCases != 1 ||
+		got1.TotalCases == nil || *got1.TotalCases != 4 ||
+		!reflect.DeepEqual(got1.FailedCase, failedCase) {
+		t.Fatalf("unexpected GetOwnedSubmission after report: %+v", got1)
+	}
+	taskAfter, err := submissions.GetJudgeTask(ctx, job1)
+	if err != nil || taskAfter.State != "judged" {
+		t.Fatalf("GetJudgeTask after report = %+v, %v", taskAfter, err)
+	}
+
+	// 重复回写尝试改判为 AC，应幂等返回 applied=false 且不覆盖已落库裁决。
+	allPassed := int32(4)
+	appliedAgain, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
+		JobID: job1, State: "judged", Verdict: "AC",
+		TimeMS: &zero, MemoryKB: &mem, PassedCases: &allPassed, TotalCases: &total,
+	})
+	if err != nil || appliedAgain {
+		t.Fatalf("duplicate ReportJudgeResult = %t, %v, want false, nil", appliedAgain, err)
+	}
+	got1After, err := submissions.GetOwnedSubmission(ctx, user.ID, sub1.ID)
+	if err != nil || got1After.Verdict != "WA" || !reflect.DeepEqual(got1After.FailedCase, failedCase) {
+		t.Fatalf("duplicate report mutated submission: %+v, %v", got1After, err)
+	}
+
+	// 未知 jobID 返回 not found。
+	if _, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
+		JobID: newRecordID(), State: "failed", Verdict: "SE",
+	}); !errors.Is(err, biz.ErrSubmissionNotFound) {
+		t.Fatalf("ReportJudgeResult missing job = %v, want not found", err)
+	}
+
+	// 验证 failed / SE 且可选指标为 nil。
+	applied2, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
+		JobID: job2, State: "failed", Verdict: "SE",
+	})
+	if err != nil || !applied2 {
+		t.Fatalf("ReportJudgeResult SE = %t, %v", applied2, err)
+	}
+	got2, err := submissions.GetOwnedSubmission(ctx, user.ID, sub2.ID)
+	if err != nil || got2.State != "failed" || got2.Verdict != "SE" || got2.JudgedAt == nil ||
+		got2.TimeMS != nil || got2.MemoryKB != nil || got2.PassedCases != nil || got2.TotalCases != nil || got2.FailedCase != nil {
+		t.Fatalf("unexpected failed/SE submission: %+v, %v", got2, err)
 	}
 }

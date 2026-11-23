@@ -2,13 +2,17 @@ package data
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/data/sqlc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type submissionRepo struct {
@@ -17,6 +21,16 @@ type submissionRepo struct {
 
 func NewSubmissionRepo(data *Data) biz.SubmissionRepo {
 	return &submissionRepo{data: data}
+}
+
+type storedFailedCase struct {
+	Kind      string `json:"kind"`
+	Ordinal   int32  `json:"ordinal"`
+	Input     string `json:"input"`
+	Expected  string `json:"expected"`
+	Actual    string `json:"actual"`
+	Stderr    string `json:"stderr"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID, submission biz.Submission) (*biz.Submission, string, error) {
@@ -43,7 +57,11 @@ func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID,
 	if err != nil {
 		return nil, "", err
 	}
-	return submissionToBiz(row, submission.Slug), jobID, nil
+	created, err := submissionToBiz(row, submission.Slug)
+	if err != nil {
+		return nil, "", err
+	}
+	return created, jobID, nil
 }
 
 func (r *submissionRepo) GetOwnedSubmission(ctx context.Context, userID uuid.UUID, id string) (*biz.Submission, error) {
@@ -54,12 +72,162 @@ func (r *submissionRepo) GetOwnedSubmission(ctx context.Context, userID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	return submissionToBiz(row.Submission, row.Slug), nil
+	return submissionToBiz(row.Submission, row.Slug)
 }
 
-func submissionToBiz(row sqlc.Submission, slug string) *biz.Submission {
-	return &biz.Submission{
-		ID: row.ID, Slug: slug, ProblemVersionID: row.ProblemVersionID, Language: row.Lang, Source: row.Code,
-		State: row.State, Verdict: row.Verdict.String, CreatedAt: row.CreatedAt,
+func (r *submissionRepo) GetJudgeTask(ctx context.Context, jobID string) (*biz.JudgeTask, error) {
+	row, err := r.data.queries.GetJudgeTask(ctx, jobID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrSubmissionNotFound
 	}
+	if err != nil {
+		return nil, err
+	}
+	return &biz.JudgeTask{
+		JobID:            row.JobID,
+		SubmissionID:     row.SubmissionID,
+		ProblemVersionID: row.ProblemVersionID,
+		Language:         row.Lang,
+		Source:           row.Code,
+		State:            row.State,
+		Mode:             row.Mode,
+		TimeLimitMS:      row.TimeLimitMs,
+		MemoryLimitKB:    row.MemoryLimitKb,
+	}, nil
+}
+
+func (r *submissionRepo) ListProblemVersionTestCases(ctx context.Context, versionID string) ([]biz.JudgeTestCase, error) {
+	exists, err := r.data.queries.ProblemVersionExists(ctx, versionID)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, biz.ErrProblemNotFound
+	}
+	rows, err := r.data.queries.ListProblemVersionTestCases(ctx, versionID)
+	if err != nil {
+		return nil, err
+	}
+	cases := make([]biz.JudgeTestCase, 0, len(rows))
+	for _, row := range rows {
+		if !row.Input.Valid || !row.Expected.Valid {
+			return nil, fmt.Errorf("test case %s has no inline content", row.ID)
+		}
+		cases = append(cases, biz.JudgeTestCase{
+			Kind:     row.Kind,
+			Ordinal:  row.Ordinal,
+			Input:    row.Input.String,
+			Expected: row.Expected.String,
+		})
+	}
+	return cases, nil
+}
+
+func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.JudgeResult) (bool, error) {
+	var failedJSON []byte
+	if result.FailedCase != nil {
+		encoded, err := json.Marshal(storedFailedCase{
+			Kind:      result.FailedCase.Kind,
+			Ordinal:   result.FailedCase.Ordinal,
+			Input:     result.FailedCase.Input,
+			Expected:  result.FailedCase.Expected,
+			Actual:    result.FailedCase.Actual,
+			Stderr:    result.FailedCase.Stderr,
+			Truncated: result.FailedCase.Truncated,
+		})
+		if err != nil {
+			return false, fmt.Errorf("encode failed case: %w", err)
+		}
+		failedJSON = encoded
+	}
+	var compileOutput pgtype.Text
+	if result.CompileOutput != "" {
+		compileOutput = pgtype.Text{String: result.CompileOutput, Valid: true}
+	}
+
+	rows, err := r.data.queries.CompleteSubmissionByJob(ctx, sqlc.CompleteSubmissionByJobParams{
+		JobID:         result.JobID,
+		State:         result.State,
+		Verdict:       pgtype.Text{String: result.Verdict, Valid: true},
+		TimeMs:        toPgInt4(result.TimeMS),
+		MemoryKb:      toPgInt4(result.MemoryKB),
+		PassedCases:   toPgInt4(result.PassedCases),
+		TotalCases:    toPgInt4(result.TotalCases),
+		CompileOutput: compileOutput,
+		FailedCase:    failedJSON,
+	})
+	if err != nil {
+		return false, err
+	}
+	if rows > 0 {
+		return true, nil
+	}
+
+	if _, err := r.data.queries.GetSubmissionStateByJob(ctx, result.JobID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, biz.ErrSubmissionNotFound
+		}
+		return false, err
+	}
+	// 仅在仍处于 queued 时覆盖；已终态的重复投递幂等返回 false。
+	return false, nil
+}
+
+func submissionToBiz(row sqlc.Submission, slug string) (*biz.Submission, error) {
+	var failed *biz.SubmissionFailedCase
+	if len(row.FailedCase) > 0 {
+		var stored storedFailedCase
+		if err := json.Unmarshal(row.FailedCase, &stored); err != nil {
+			return nil, fmt.Errorf("decode failed case for submission %s: %w", row.ID, err)
+		}
+		failed = &biz.SubmissionFailedCase{
+			Kind:      stored.Kind,
+			Ordinal:   stored.Ordinal,
+			Input:     stored.Input,
+			Expected:  stored.Expected,
+			Actual:    stored.Actual,
+			Stderr:    stored.Stderr,
+			Truncated: stored.Truncated,
+		}
+	}
+	return &biz.Submission{
+		ID:               row.ID,
+		Slug:             slug,
+		ProblemVersionID: row.ProblemVersionID,
+		Language:         row.Lang,
+		Source:           row.Code,
+		State:            row.State,
+		Verdict:          row.Verdict.String,
+		CreatedAt:        row.CreatedAt,
+		TimeMS:           int4Ptr(row.TimeMs),
+		MemoryKB:         int4Ptr(row.MemoryKb),
+		PassedCases:      int4Ptr(row.PassedCases),
+		TotalCases:       int4Ptr(row.TotalCases),
+		CompileOutput:    row.CompileOutput.String,
+		FailedCase:       failed,
+		JudgedAt:         timePtr(row.JudgedAt),
+	}, nil
+}
+
+func int4Ptr(v pgtype.Int4) *int32 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int32
+	return &n
+}
+
+func toPgInt4(v *int32) pgtype.Int4 {
+	if v == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: *v, Valid: true}
+}
+
+func timePtr(v pgtype.Timestamptz) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t := v.Time
+	return &t
 }

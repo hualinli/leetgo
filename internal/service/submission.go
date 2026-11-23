@@ -10,7 +10,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var submissionIDPattern = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+var (
+	submissionIDPattern     = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+	problemVersionIDPattern = regexp.MustCompile(`^[0-9A-Z]{26}$`)
+)
 
 type SubmissionService struct {
 	v1.UnimplementedInternalSubmissionServiceServer
@@ -34,10 +37,7 @@ func (s *SubmissionService) CreateOwnedSubmission(ctx context.Context, req *v1.C
 	if err != nil {
 		return nil, err
 	}
-	return &v1.Submission{
-		Id: created.ID, Slug: created.Slug, ProblemVersionId: created.ProblemVersionID, Language: created.Language,
-		Source: created.Source, State: created.State, Verdict: created.Verdict, CreatedAt: timestamppb.New(created.CreatedAt),
-	}, nil
+	return submissionProto(created), nil
 }
 
 func (s *SubmissionService) GetOwnedSubmission(ctx context.Context, req *v1.GetOwnedSubmissionRequest) (*v1.Submission, error) {
@@ -53,10 +53,175 @@ func (s *SubmissionService) GetOwnedSubmission(ctx context.Context, req *v1.GetO
 	if err != nil {
 		return nil, err
 	}
-	return &v1.Submission{
-		Id: submission.ID, Slug: submission.Slug, ProblemVersionId: submission.ProblemVersionID, Language: submission.Language,
-		Source: submission.Source, State: submission.State, Verdict: submission.Verdict, CreatedAt: timestamppb.New(submission.CreatedAt),
+	return submissionProto(submission), nil
+}
+
+func (s *SubmissionService) GetJudgeTask(ctx context.Context, req *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
+	jobID := req.GetJobId()
+	if !submissionIDPattern.MatchString(jobID) {
+		return nil, biz.ErrSubmissionInvalidID
+	}
+	task, err := s.usecase.GetJudgeTask(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetJudgeTaskResponse{
+		JobId:            task.JobID,
+		SubmissionId:     task.SubmissionID,
+		ProblemVersionId: task.ProblemVersionID,
+		Language:         task.Language,
+		Source:           task.Source,
+		State:            task.State,
+		Mode:             task.Mode,
+		TimeLimitMs:      task.TimeLimitMS,
+		MemoryLimitKb:    task.MemoryLimitKB,
 	}, nil
+}
+
+func (s *SubmissionService) ListProblemVersionTestCases(ctx context.Context, req *v1.ListProblemVersionTestCasesRequest) (*v1.ListProblemVersionTestCasesResponse, error) {
+	versionID := req.GetProblemVersionId()
+	if !problemVersionIDPattern.MatchString(versionID) {
+		return nil, biz.ErrSubmissionInvalidID
+	}
+	cases, err := s.usecase.ListProblemVersionTestCases(ctx, versionID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]*v1.JudgeTestCase, 0, len(cases))
+	for _, tc := range cases {
+		items = append(items, &v1.JudgeTestCase{
+			Kind:     tc.Kind,
+			Ordinal:  tc.Ordinal,
+			Input:    tc.Input,
+			Expected: tc.Expected,
+		})
+	}
+	return &v1.ListProblemVersionTestCasesResponse{TestCases: items}, nil
+}
+
+func (s *SubmissionService) ReportJudgeResult(ctx context.Context, req *v1.ReportJudgeResultRequest) (*v1.ReportJudgeResultResponse, error) {
+	result, err := convertJudgeResult(req)
+	if err != nil {
+		return nil, err
+	}
+	applied, err := s.usecase.ReportJudgeResult(ctx, result)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ReportJudgeResultResponse{Applied: applied}, nil
+}
+
+func submissionProto(s *biz.Submission) *v1.Submission {
+	out := &v1.Submission{
+		Id:               s.ID,
+		Slug:             s.Slug,
+		ProblemVersionId: s.ProblemVersionID,
+		Language:         s.Language,
+		Source:           s.Source,
+		State:            s.State,
+		Verdict:          s.Verdict,
+		CreatedAt:        timestamppb.New(s.CreatedAt),
+		TimeMs:           copyInt32Ptr(s.TimeMS),
+		MemoryKb:         copyInt32Ptr(s.MemoryKB),
+		PassedCases:      copyInt32Ptr(s.PassedCases),
+		TotalCases:       copyInt32Ptr(s.TotalCases),
+		CompileOutput:    s.CompileOutput,
+	}
+	if s.FailedCase != nil {
+		out.FailedCase = &v1.FailedCase{
+			Kind:      s.FailedCase.Kind,
+			Ordinal:   s.FailedCase.Ordinal,
+			Input:     s.FailedCase.Input,
+			Expected:  s.FailedCase.Expected,
+			Actual:    s.FailedCase.Actual,
+			Stderr:    s.FailedCase.Stderr,
+			Truncated: s.FailedCase.Truncated,
+		}
+	}
+	if s.JudgedAt != nil {
+		out.JudgedAt = timestamppb.New(*s.JudgedAt)
+	}
+	return out
+}
+
+func copyInt32Ptr(v *int32) *int32 {
+	if v == nil {
+		return nil
+	}
+	n := *v
+	return &n
+}
+
+func convertJudgeResult(req *v1.ReportJudgeResultRequest) (biz.JudgeResult, error) {
+	jobID := req.GetJobId()
+	if !submissionIDPattern.MatchString(jobID) {
+		return biz.JudgeResult{}, biz.ErrSubmissionInvalidID
+	}
+	state, verdict := req.GetState(), req.GetVerdict()
+	switch state {
+	case "judged":
+		if !validJudgedVerdict(verdict) {
+			return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
+		}
+	case "failed":
+		if verdict != "SE" {
+			return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
+		}
+	default:
+		return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
+	}
+	for _, metric := range []*int32{req.TimeMs, req.MemoryKb, req.PassedCases, req.TotalCases} {
+		if metric != nil && *metric < 0 {
+			return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
+		}
+	}
+	if req.PassedCases != nil && req.TotalCases != nil && *req.PassedCases > *req.TotalCases {
+		return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
+	}
+	var failed *biz.SubmissionFailedCase
+	if fc := req.GetFailedCase(); fc != nil {
+		if verdict == "AC" || verdict == "CE" || verdict == "SE" || !validTestCaseKind(fc.GetKind()) || fc.GetOrdinal() <= 0 {
+			return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
+		}
+		failed = &biz.SubmissionFailedCase{
+			Kind:      fc.GetKind(),
+			Ordinal:   fc.GetOrdinal(),
+			Input:     fc.GetInput(),
+			Expected:  fc.GetExpected(),
+			Actual:    fc.GetActual(),
+			Stderr:    fc.GetStderr(),
+			Truncated: fc.GetTruncated(),
+		}
+	}
+	return biz.JudgeResult{
+		JobID:         jobID,
+		State:         state,
+		Verdict:       verdict,
+		TimeMS:        copyInt32Ptr(req.TimeMs),
+		MemoryKB:      copyInt32Ptr(req.MemoryKb),
+		PassedCases:   copyInt32Ptr(req.PassedCases),
+		TotalCases:    copyInt32Ptr(req.TotalCases),
+		CompileOutput: req.GetCompileOutput(),
+		FailedCase:    failed,
+	}, nil
+}
+
+func validJudgedVerdict(v string) bool {
+	switch v {
+	case "AC", "WA", "TLE", "MLE", "OLE", "RE", "CE":
+		return true
+	default:
+		return false
+	}
+}
+
+func validTestCaseKind(k string) bool {
+	switch k {
+	case "sample", "hidden", "edge":
+		return true
+	default:
+		return false
+	}
 }
 
 func convertSubmission(req *v1.CreateOwnedSubmissionRequest) (biz.Submission, error) {

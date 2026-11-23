@@ -631,6 +631,24 @@ components:
                 source:
                     type: string
                     description: 源码最多 65536 字节。
+        submission.v1.FailedCase:
+            type: object
+            properties:
+                kind:
+                    type: string
+                ordinal:
+                    type: integer
+                    format: int32
+                input:
+                    type: string
+                expected:
+                    type: string
+                actual:
+                    type: string
+                stderr:
+                    type: string
+                truncated:
+                    type: boolean
         submission.v1.Submission:
             type: object
             properties:
@@ -651,6 +669,25 @@ components:
                     type: string
                     description: 尚无裁决时为空。
                 createdAt:
+                    type: string
+                    format: date-time
+                timeMs:
+                    type: integer
+                    format: int32
+                memoryKb:
+                    type: integer
+                    format: int32
+                passedCases:
+                    type: integer
+                    format: int32
+                totalCases:
+                    type: integer
+                    format: int32
+                compileOutput:
+                    type: string
+                failedCase:
+                    $ref: '#/components/schemas/submission.v1.FailedCase'
+                judgedAt:
                     type: string
                     format: date-time
 tags:

@@ -29,6 +29,7 @@ const (
 	ErrorReason_ERROR_REASON_SUBMISSION_INVALID_ID           ErrorReason = 2
 	ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE       ErrorReason = 3
 	ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE ErrorReason = 4
+	ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT       ErrorReason = 5
 )
 
 // Enum value maps for ErrorReason.
@@ -39,6 +40,7 @@ var (
 		2: "ERROR_REASON_SUBMISSION_INVALID_ID",
 		3: "ERROR_REASON_SUBMISSION_INVALID_SOURCE",
 		4: "ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE",
+		5: "ERROR_REASON_SUBMISSION_INVALID_RESULT",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED":                     0,
@@ -46,6 +48,7 @@ var (
 		"ERROR_REASON_SUBMISSION_INVALID_ID":           2,
 		"ERROR_REASON_SUBMISSION_INVALID_SOURCE":       3,
 		"ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE": 4,
+		"ERROR_REASON_SUBMISSION_INVALID_RESULT":       5,
 	}
 )
 
@@ -80,13 +83,14 @@ var File_submission_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_submission_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	" submission/v1/error_reason.proto\x12\rsubmission.v1*\xd8\x01\n" +
+	" submission/v1/error_reason.proto\x12\rsubmission.v1*\x84\x02\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!ERROR_REASON_SUBMISSION_NOT_FOUND\x10\x01\x12&\n" +
 	"\"ERROR_REASON_SUBMISSION_INVALID_ID\x10\x02\x12*\n" +
 	"&ERROR_REASON_SUBMISSION_INVALID_SOURCE\x10\x03\x120\n" +
-	",ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE\x10\x04B1Z/github.com/hualinli/leetgo/api/submission/v1;v1b\x06proto3"
+	",ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE\x10\x04\x12*\n" +
+	"&ERROR_REASON_SUBMISSION_INVALID_RESULT\x10\x05B1Z/github.com/hualinli/leetgo/api/submission/v1;v1b\x06proto3"
 
 var (
 	file_submission_v1_error_reason_proto_rawDescOnce sync.Once

@@ -9,7 +9,100 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const completeSubmissionByJob = `-- name: CompleteSubmissionByJob :execrows
+UPDATE submission s
+SET state = $1,
+    verdict = $2,
+    time_ms = $3,
+    memory_kb = $4,
+    passed_cases = $5,
+    total_cases = $6,
+    compile_output = $7,
+    failed_case = $8,
+    judged_at = clock_timestamp()
+FROM judge_job j
+WHERE j.id = $9
+  AND s.id = j.submission_id
+  AND s.state = 'queued'
+`
+
+type CompleteSubmissionByJobParams struct {
+	State         string      `db:"state" json:"state"`
+	Verdict       pgtype.Text `db:"verdict" json:"verdict"`
+	TimeMs        pgtype.Int4 `db:"time_ms" json:"time_ms"`
+	MemoryKb      pgtype.Int4 `db:"memory_kb" json:"memory_kb"`
+	PassedCases   pgtype.Int4 `db:"passed_cases" json:"passed_cases"`
+	TotalCases    pgtype.Int4 `db:"total_cases" json:"total_cases"`
+	CompileOutput pgtype.Text `db:"compile_output" json:"compile_output"`
+	FailedCase    []byte      `db:"failed_case" json:"failed_case"`
+	JobID         string      `db:"job_id" json:"job_id"`
+}
+
+func (q *Queries) CompleteSubmissionByJob(ctx context.Context, arg CompleteSubmissionByJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeSubmissionByJob,
+		arg.State,
+		arg.Verdict,
+		arg.TimeMs,
+		arg.MemoryKb,
+		arg.PassedCases,
+		arg.TotalCases,
+		arg.CompileOutput,
+		arg.FailedCase,
+		arg.JobID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getJudgeTask = `-- name: GetJudgeTask :one
+SELECT j.id AS job_id,
+       s.id AS submission_id,
+       s.problem_version_id,
+       s.lang,
+       s.code,
+       s.state,
+       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       v.time_limit_ms,
+       v.memory_limit_kb
+FROM judge_job j
+JOIN submission s ON s.id = j.submission_id
+JOIN problem_version v ON v.id = s.problem_version_id
+WHERE j.id = $1
+`
+
+type GetJudgeTaskRow struct {
+	JobID            string `db:"job_id" json:"job_id"`
+	SubmissionID     string `db:"submission_id" json:"submission_id"`
+	ProblemVersionID string `db:"problem_version_id" json:"problem_version_id"`
+	Lang             string `db:"lang" json:"lang"`
+	Code             string `db:"code" json:"code"`
+	State            string `db:"state" json:"state"`
+	Mode             string `db:"mode" json:"mode"`
+	TimeLimitMs      int32  `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb    int32  `db:"memory_limit_kb" json:"memory_limit_kb"`
+}
+
+func (q *Queries) GetJudgeTask(ctx context.Context, id string) (GetJudgeTaskRow, error) {
+	row := q.db.QueryRow(ctx, getJudgeTask, id)
+	var i GetJudgeTaskRow
+	err := row.Scan(
+		&i.JobID,
+		&i.SubmissionID,
+		&i.ProblemVersionID,
+		&i.Lang,
+		&i.Code,
+		&i.State,
+		&i.Mode,
+		&i.TimeLimitMs,
+		&i.MemoryLimitKb,
+	)
+	return i, err
+}
 
 const getOwnedSubmission = `-- name: GetOwnedSubmission :one
 SELECT s.id, s.user_id, s.problem_id, s.problem_version_id, s.lang, s.code, s.state, s.verdict, s.created_at, s.time_ms, s.memory_kb, s.passed_cases, s.total_cases, s.compile_output, s.failed_case, s.judged_at, p.slug
@@ -51,6 +144,20 @@ func (q *Queries) GetOwnedSubmission(ctx context.Context, arg GetOwnedSubmission
 		&i.Slug,
 	)
 	return i, err
+}
+
+const getSubmissionStateByJob = `-- name: GetSubmissionStateByJob :one
+SELECT s.state
+FROM judge_job j
+JOIN submission s ON s.id = j.submission_id
+WHERE j.id = $1
+`
+
+func (q *Queries) GetSubmissionStateByJob(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getSubmissionStateByJob, id)
+	var state string
+	err := row.Scan(&state)
+	return state, err
 }
 
 const insertSubmission = `-- name: InsertSubmission :one
@@ -97,4 +204,64 @@ func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionPara
 		&i.JudgedAt,
 	)
 	return i, err
+}
+
+const listProblemVersionTestCases = `-- name: ListProblemVersionTestCases :many
+SELECT id, kind, ordinal, input, expected
+FROM test_case
+WHERE problem_version_id = $1
+ORDER BY CASE kind
+             WHEN 'sample' THEN 1
+             WHEN 'hidden' THEN 2
+             WHEN 'edge' THEN 3
+             ELSE 4
+         END,
+         ordinal
+`
+
+type ListProblemVersionTestCasesRow struct {
+	ID       string      `db:"id" json:"id"`
+	Kind     string      `db:"kind" json:"kind"`
+	Ordinal  int32       `db:"ordinal" json:"ordinal"`
+	Input    pgtype.Text `db:"input" json:"input"`
+	Expected pgtype.Text `db:"expected" json:"expected"`
+}
+
+func (q *Queries) ListProblemVersionTestCases(ctx context.Context, problemVersionID string) ([]ListProblemVersionTestCasesRow, error) {
+	rows, err := q.db.Query(ctx, listProblemVersionTestCases, problemVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProblemVersionTestCasesRow
+	for rows.Next() {
+		var i ListProblemVersionTestCasesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Ordinal,
+			&i.Input,
+			&i.Expected,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const problemVersionExists = `-- name: ProblemVersionExists :one
+SELECT EXISTS (
+    SELECT 1 FROM problem_version WHERE id = $1
+)::boolean
+`
+
+func (q *Queries) ProblemVersionExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, problemVersionExists, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
