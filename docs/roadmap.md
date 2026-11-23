@@ -15,34 +15,36 @@
 
 ---
 
-## M1：正式判题最小闭环（当前焦点）
+## M1：正式判题最小闭环（已完成）
+
+> 详细完成项见 [`status.md`](status.md)；待连接本地 `go-judge` 与 RabbitMQ 完成完整手测验收。
 
 目标：跑通「用户提交 → MQ → `judge-worker` 沙箱全量判题 → 幂等写回 `core` → 页面展示裁决与失败用例」完整链路。
 
 ### Feature 清单
 
-* **隐藏测试用例管理**：`test_case` 支持 `hidden / edge` 类型（先存 PostgreSQL，列表查询不扫大字段），支持通过种子或 `/admin` 后台维护。
-* **`core` 内部判题契约**：扩展 `InternalSubmissionService`，提供 `GetJudgeTask`、`GetProblemTestCases`、`ReportJudgeResult`；`submission` 补充耗时、内存与首个失败用例字段，终态采用 `WHERE id = $1 AND state = 'queued'` 条件原子幂等写入。
-* **`cmd/judge-worker` 进程**：消费 `judge.submit.normal` 瘦消息 `{"job_id":"..."}`，按 `problem_version_id` 做本地 LRU 缓存，复用 `internal/judge` 调 `go-judge` 编译并串行跑公开/隐藏用例（首个失败即停），收到 `core` 落库确认后 `basic.ack`。
-* **前端结果展示（第一版轮询）**：提交后前端短轮询 `GET /v1/submissions/{id}`，终态时展示裁决、耗时/内存与首个失败用例（输入 / 期望 / 实际 / stderr）。
+* **隐藏测试用例支持**：`test_case` 列重命名为 `input / expected`，支持 `sample / hidden / edge` 内联存储（保留可选 `*_ref` 扩展位），并已在 `db/seed/problems.sql` 为种子题幂等补充 9 条隐藏与边界用例（`/admin` 界面维护隐藏用例放 M2）。
+* **`core` 内部判题契约**：扩展 `InternalSubmissionService`，提供 `GetJudgeTask`、`ListProblemVersionTestCases`、`ReportJudgeResult`；`submission` 补充耗时、内存、通过数/总数、编译输出、首个失败用例（单字段 4KB UTF-8 安全截断）与 `judged_at`（支持 `'OLE'`），终态采用 `WHERE s.state = 'queued'` 条件原子幂等写入。
+* **`cmd/judge-worker` 进程**：消费 `judge.submit.normal` 瘦消息 `{"job_id":"..."}`，按 `problem_version_id` 维护默认 64MB 本地 LRU 用例缓存，复用 `internal/judge.Runner.Judge` 调 `go-judge` 编译并串行跑全量用例（首个失败即停、Python 编译期 `SyntaxError` 判 `CE`），收到 `core` 落库确认后 `basic.ack`，支持 `SIGTERM` 排空在飞任务后优雅停机。
+* **前端结果展示（第一版轮询）**：提交后前端在互斥的「试跑 / 提交」面板短轮询 `GET /v1/submissions/{id}`，终态时展示裁决、耗时/内存、编译诊断与首个失败用例（输入 / 期望 / 实际 / stderr）。
 
 ### 验收标准
 
 * 提交覆盖 `AC`、`WA`（首个失败即停并返回完整失败用例）、`CE`、`TLE`、`RE` 五种结果；
 * 模拟同一 `job_id` 重复投递，数据库只保留首次有效终态且 Worker 正常 ACK；
-* `go test -race ./...` 与 `make test-pg` 全绿。
+* `go test ./...`（含 `-race ./internal/judge ./internal/judgeworker`）、`make test-pg` 与 `web` 检查全绿。
 
 ---
 
-## M2：判题加固、实时体验与可观测
+## M2：判题加固、实时体验与可观测（下一阶段）
 
 目标：把 OJ 核心链路打磨到生产级容错与面试可深挖的工程深度。
 
 ### Feature 清单
 
-* **队列容错与优雅停机**：为 `judge.submit.normal` 配置 quorum queue 延迟退避重试与 `delivery-limit=3`；接入死信队列 `judge.dead` 将毒消息原子标记为 `failed / SE`；Worker 支持 `SIGTERM` 排空在飞任务后退出。
+* **队列容错与死信兜底**：为 `judge.submit.normal` 配置 quorum queue 延迟退避重试与 `delivery-limit=3`；接入死信队列 `judge.dead` 将毒消息原子标记为 `failed / SE`。
 * **提交防刷与防抖**：`api` 增加提交接口 Redis 限流（如 10 次/分钟/用户）；可选按 `code_hash` 做短窗口防重复提交。
-* **提交历史与后台体验**：支持按用户/题目查询历史提交列表与详情；优化 `/admin` 管理页面体验。
+* **提交历史与后台体验**：支持按用户/题目查询历史提交列表与详情；优化 `/admin` 管理页面体验并支持界面录入隐藏与边界用例。
 * **实时进度推送（SSE）**：`core` 更新状态/终态时发布 Redis Pub/Sub 事件，`api` 提供 Kratos SSE 端点 `GET /v1/submissions/{id}/events`（先订阅后查库防漏事件 + 终态兜底），替换前端轮询。
 * **判题器回归自测集与打点**：固定自测集覆盖 `AC / WA / TLE / MLE / RE / CE / OLE / fork bomb / 无限睡眠`；记录编译、排队、执行与回写耗时日志；锁定 `go-judge` 镜像 digest 并开启 `-auth-token`。
 
@@ -86,7 +88,5 @@
 
 | 阶段 | 待定项 | 默认方向 |
 |---|---|---|
-| M1 | Worker 本地用例 LRU 缓存上限 | 先设 128MB（按进程配置） |
-| M1 | 失败用例 stdout/stderr 截断上限 | 单字段截断至 64KB，防 DB 单行膨胀 |
 | M2 | 提交防刷限流与防抖窗口 | 10 次/分钟/用户；防抖窗口 5~10 秒 |
 | M3 | 自动化出题校验模式默认值 | 默认单强模型 + 双解对拍 + 盲解验证，严格模式按需开双模型契约交叉比对 |

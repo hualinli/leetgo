@@ -8,7 +8,7 @@
 
 ## 项目结构
 
-三个 Go 进程（`api` / `core` / `mail-worker`）+ 一个执行器（go-judge）+ 一个前端。
+四个 Go 进程（`api` / `core` / `judge-worker` / `mail-worker`）+ 一个执行器（go-judge）+ 一个前端。
 
 `internal/` 下有**两条平行的分层链**，外加提交的跨进程薄链路，不要混：
 
@@ -16,16 +16,17 @@
 - `internal/auth/{biz,data,service,gateway}` —— api 进程内的鉴权子系统，通过 `gateway` 用 gRPC 访问 core。
 - `internal/submission/{gateway,queue}` —— 提交的跨进程薄链路：api 侧的 `gateway` 走内部 gRPC，core 侧的 `queue` 发布判题任务；提交数据仍在 `internal/{biz,data,service}`。
 
-`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
+`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/judge` 由 api（试跑）与 judge-worker（正式判题）共用；`internal/submission/queue` 由 core（发布）与 judge-worker（共用拓扑与消息体）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
 
 | 路径 | 内容 | 进程 |
 |---|---|---|
 | `api/auth/v1/` | 公开鉴权契约：验证码、注册、登录、刷新、登出、账户资料、改密、管理员权限检查 | api |
 | `api/problem/v1/` | 公开题库契约：`ProblemService`（列表 / 详情 / 管理员发布、更新、下架）、`RunService`（试跑） | core 实现 `ProblemService`，api 同时注册两者 |
-| `api/submission/v1/` | 公开提交契约（创建 / 查询）与内部 `InternalSubmissionService`（core 提供，api 调用） | core 实现内部服务，api 注册公开服务 |
+| `api/submission/v1/` | 公开提交契约（创建 / 查询）与内部 `InternalSubmissionService`（core 提供，api 与 judge-worker 调用） | core 实现内部服务，api 注册公开服务 |
 | `api/user/v1/` | 内部用户契约：用户读写与凭据版本，**永不出网** | core 提供，api 的 `auth/gateway` 调用 |
 | `cmd/api/` | 公开进程（HTTP `:8000` / gRPC `:9000`）。`wire.go` 只做装配，构造函数在 `providers.go` | api |
 | `cmd/core/` | 内部进程（gRPC `:9001`），唯一连 PostgreSQL 的进程，并发布判题任务 | core |
+| `cmd/judge-worker/` | MQ 判题消费进程，无配置文件，只读环境变量（不连 PostgreSQL） | judge-worker |
 | `cmd/mail-worker/` | MQ 消费进程，无配置文件，只读 `RABBITMQ_URL` | mail-worker |
 | `internal/biz/` | DO、用例、仓储接口、typed errors（user / problem / submission） | core |
 | `internal/data/` | sqlc + pgx 仓储实现；`Data` 持有连接池并执行迁移 | core |
@@ -37,12 +38,13 @@
 | `internal/auth/gateway/` | 用 gRPC 调 core，实现 `biz.Users` | api |
 | `internal/problem/gateway/` | `Problems`（`problem.v1` 透传与管理员权限校验）、`Runs`（试跑编排）、`RunLimiter`（Redis 限流） | api |
 | `internal/submission/gateway/` | `Submissions`：校验登录用户后调用 core 的 `InternalSubmissionService` | api |
-| `internal/submission/queue/` | 判题任务发布、补投与 RabbitMQ 拓扑声明 | core |
-| `internal/judge/` | go-judge gRPC 客户端与 Python / Go 运行参数。`judgepb/` 是 go-judge 的 proto 副本，不是自家契约 | api |
+| `internal/submission/queue/` | 判题任务发布、补投与 RabbitMQ 拓扑声明 | core（发布）、judge-worker（共用拓扑） |
+| `internal/judge/` | go-judge gRPC 客户端、Python / Go 运行与正式判题逻辑。`judgepb/` 是 go-judge 的 proto 副本，不是自家契约 | api（试跑）、judge-worker（正式判题） |
+| `internal/judgeworker/` | 判题消费编排、按版本只读 LRU 用例缓存与优雅停机，只调 core 内部 gRPC 与 `internal/judge` | judge-worker |
 | `internal/mail/` | RabbitMQ 发布者、消费者与模拟发送器 | api（发布）、mail-worker（消费） |
 | `internal/server/` | 三个 server 构造函数；`officialjson.go` 注册官方 JSON 编解码器；`bodylimit.go` 限制请求体 | core、api |
 | `internal/conf/` | 配置 proto 与生成绑定（`make config`） | core、api |
-| `configs/` | `api` 与 `core` 的 yaml；mail-worker 只用环境变量。禁止存放密钥 | api、core |
+| `configs/` | `api` 与 `core` 的 yaml；`judge-worker` 与 `mail-worker` 只用环境变量。禁止存放密钥 | api、core |
 | `db/migrations/` | 版本化迁移，embed 进二进制，schema 唯一真源 | core（经 `internal/data`） |
 | `db/queries/` | sqlc 的输入 | core |
 | `db/seed/` | 可重复导入的题库种子 | 手工 |

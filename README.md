@@ -9,17 +9,16 @@ LeetGo 是一个基于 Go（Kratos v3）+ `go-judge` + React 19 构建的在线�
 
 ## Feature 概览
 
-### 已实现（M0 核心底座）
+### 已实现（M0 + M1 核心判题闭环）
 
 * **账户与安全会话**：邮箱验证码注册/登录/重置密码、Access + Refresh 双 Token 轮换与防重放、登录限流、个人资料与改密、管理员角色。
 * **题库与版本化管理**：公开题库（题号游标分页、标签筛选）、`/admin` 管理后台（发布、不可变改版、下架）。
 * **同步代码试跑（Run）**：Python / Go 公开样例与空输入自由运行，经 `go-judge` 沙箱秒级返回（Go 预热 `GOCACHE`、一次编译复用跑全部样例），不写入提交历史。
-* **正式提交与 Outbox 入队**：提交与 `judge_job` 同事务落库并固定题目版本，经 RabbitMQ 发布与失败自动补投（当前等待正式判题 Worker 消费）。
+* **正式提交与全量判题（Submit）**：提交与 `judge_job` 同事务落库并固定题目版本；`core` 经 Outbox 发往 RabbitMQ；`judge-worker` 消费队列、按题目版本缓存（64MB LRU）全量用例（含 `hidden / edge`）、调 `go-judge` 首个失败即停并条件原子幂等写回 `core`；题目页短轮询展示裁决、耗时/内存与首个失败用例详情。
 
-### 规划与开发中（M1–M3，详见 [`docs/roadmap.md`](docs/roadmap.md)）
+### 规划与开发中（M2–M3，详见 [`docs/roadmap.md`](docs/roadmap.md)）
 
-* **M1 正式判题最小闭环**：`judge-worker` 消费队列、按题目版本缓存用例、沙箱全量判题（首个失败即停并返回完整失败用例）、条件原子幂等回写 `core`。
-* **M2 判题加固与实时体验**：队列延迟重试与死信队列、提交限流防抖、提交历史查询、SSE + Redis Pub/Sub 实时状态推送、判题器安全回归自测集。
+* **M2 判题加固与实时体验**：队列延迟重试与死信队列、提交限流防抖、提交历史查询、`/admin` 隐藏用例录入、SSE + Redis Pub/Sub 实时状态推送、判题器安全回归自测集。
 * **M3 AI 特色能力（独立 `agent` 服务）**：
   * **免爬虫自动化出题与边界攻击性样例**（管理员后台触发，用户侧无感）：结构化契约 + 双解沙箱对拍 + 典型错解卡点检验 + 盲解往返验证；
   * **多级渐进式提示 FSM**：从 tag 到题解 L1–L5 分级引导；
@@ -39,7 +38,7 @@ flowchart LR
     API["api<br/>公网 BFF：鉴权 / 限流 / 试跑 / SSE"]
     Core["core<br/>唯一连 PG：用户 / 题目 / 提交 / Outbox"]
     MailW["mail-worker<br/>异步邮件"]
-    JudgeW["judge-worker（M1）<br/>判题消费 / 比对 / 用例缓存"]
+    JudgeW["judge-worker<br/>判题消费 / 比对 / 用例缓存"]
     Agent["agent（M3）<br/>出题 / 提示 / Hack / Debug"]
     GoJudge["go-judge<br/>代码执行沙箱"]
     PG[("PostgreSQL 18")]
@@ -58,10 +57,10 @@ flowchart LR
     Core -.->|"状态扇出"| Redis
 
     MQ --> MailW
-    MQ -.-> JudgeW
+    MQ --> JudgeW
     MQ -.-> Agent
-    JudgeW -.-> GoJudge
-    JudgeW -.->|"拉任务 / 幂等回写"| Core
+    JudgeW --> GoJudge
+    JudgeW -->|"拉任务 / 幂等回写"| Core
     Agent -.-> Core
     Agent -.-> GoJudge
     Agent -.-> Redis
@@ -76,12 +75,12 @@ flowchart LR
 
 ```text
 api/                  Protobuf 契约与生成代码（auth / user / problem / submission）
-cmd/                  各独立二进制入口（api / core / mail-worker，后续增 judge-worker / agent）
+cmd/                  各独立二进制入口（api / core / judge-worker / mail-worker，后续增 agent）
 configs/              api 与 core 本地非敏感配置
 db/                   版本化迁移（schema 唯一真源）、sqlc 查询与题库种子
 docker/go-judge/      go-judge 执行镜像与预热 GOCACHE 编译脚本
 docs/                 架构蓝图、模块设计、部署指南、进度与个人复盘笔记
-internal/             Go 业务与基础设施分层（core 领域层 / api 鉴权与网关 / judge / mail）
+internal/             Go 业务与基础设施分层（core 领域层 / api 鉴权与网关 / judge / judgeworker / mail）
 web/                  React 19 前端应用
 openapi.yaml          由 proto 生成的公开 HTTP OpenAPI 契约
 ```

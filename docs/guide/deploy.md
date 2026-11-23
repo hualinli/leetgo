@@ -14,7 +14,7 @@
 # 启动 PostgreSQL 18、Redis 8、RabbitMQ 4
 docker compose up -d
 
-# 如需代码试跑，构建并启动 go-judge（默认监听 127.0.0.1:5051）
+# 如需代码试跑与正式判题，构建并启动 go-judge（默认监听 127.0.0.1:5051）
 docker compose up -d --build go-judge
 ```
 
@@ -31,24 +31,31 @@ export RABBITMQ_URL='amqp://leetgo:leetgo@127.0.0.1:5672/'
 export JWT_SECRET="$(openssl rand -hex 32)"
 ```
 
-`go-judge` 可选环境变量（用于 `api` 进程）：
+`go-judge` 可选环境变量（用于 `api` 与 `judge-worker` 进程）：
 
 * `GO_JUDGE_ADDR`：执行器 gRPC 地址，默认 `127.0.0.1:5051`；
 * `GO_JUDGE_TOKEN`：当执行器开启 `-auth-token` 时提供相同令牌；
 * `GO_JUDGE_PYTHON`：沙箱内 Python 路径，默认 `/usr/bin/python3`。
 
+`judge-worker` 额外可选环境变量：
+
+* `CORE_ADDR`：`core` 内部 gRPC 地址，默认 `127.0.0.1:9001`；
+* `JUDGE_CONCURRENCY`：并发判题槽位与 RabbitMQ prefetch 数量，默认 `2`。
+
 ### 1.3 启动后端进程
 
-在各自终端中启动三个后端进程（`CORE_AUTO_MIGRATE=true` 仅用于本地开发自动执行迁移）：
+在各自终端中启动四个后端进程（`CORE_AUTO_MIGRATE=true` 仅用于本地开发自动执行迁移）：
 
 ```bash
 CORE_AUTO_MIGRATE=true go run ./cmd/core -conf configs/core/config.yaml
 go run ./cmd/api -conf configs/api/config.yaml
+go run ./cmd/judge-worker
 go run ./cmd/mail-worker
 ```
 
 * `core` 默认监听 `127.0.0.1:9001`（内部 gRPC，唯一连 PostgreSQL）；
 * `api` 默认监听 HTTP `:8000` / gRPC `:9000`；
+* `judge-worker` 仅读取 `RABBITMQ_URL` 等环境变量（不连 PostgreSQL），消费 `judge.submit.normal` 并通过内部 gRPC 向 `core` 拉取任务与回写结果；
 * `mail-worker` 本地使用模拟发送器，等待约 10 秒后将验证码 JSON 打印到**自身标准输出**，不会发送真实邮件：
 
 ```json
@@ -58,6 +65,7 @@ go run ./cmd/mail-worker
 ### 1.4 导入示例题库（可选，可重复执行）
 
 ```bash
+# 为 3 道种子题导入公开样例与隐藏/边界用例（可在已导入库上安全重复执行）
 psql "${DATABASE_SOURCE:-postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}" \
   -v ON_ERROR_STOP=1 -f db/seed/problems.sql
 ```
@@ -94,8 +102,9 @@ make build      # 构建全部二进制到 bin/
 ### 后端测试
 
 ```bash
-# 全部单元测试
+# 全部单元测试与核心判题并发竞争检测
 go test ./...
+go test -race ./internal/judge ./internal/judgeworker
 
 # PostgreSQL 集成测试（会创建并删除独立临时 schema）
 make test-pg
@@ -128,7 +137,7 @@ pnpm lint
 
 ## 4. Docker 镜像构建与运行
 
-根目录 [`Dockerfile`](../../Dockerfile) 构建出的镜像同时包含 `api`、`core` 与 `mail-worker`，默认启动 `api`；运行其他进程时挂载配置目录并覆盖启动命令：
+根目录 [`Dockerfile`](../../Dockerfile) 构建出的镜像同时包含 `api`、`core`、`judge-worker` 与 `mail-worker`，默认启动 `api`；运行其他进程时按需挂载配置目录并覆盖启动命令：
 
 ```bash
 docker build -t leetgo .
@@ -138,9 +147,15 @@ docker run --rm -p 8000:8000 -p 9000:9000 \
   -v "$PWD/configs:/data/conf" \
   leetgo
 
-# 使用同一镜像运行 core 或 mail-worker
+# 使用同一镜像运行 core、judge-worker 或 mail-worker
 docker run --rm -p 9001:9001 -v "$PWD/configs:/data/conf" \
   leetgo ./core -conf /data/conf/core/config.yaml
+
+docker run --rm \
+  -e RABBITMQ_URL=amqp://leetgo:leetgo@host.docker.internal:5672/ \
+  -e CORE_ADDR=host.docker.internal:9001 \
+  -e GO_JUDGE_ADDR=host.docker.internal:5051 \
+  leetgo ./judge-worker
 
 docker run --rm leetgo ./mail-worker
 ```
@@ -155,7 +170,7 @@ docker run --rm leetgo ./mail-worker
 |---|---|---|
 | `api` | QPS / SSE 长连接数 | 公网接入层；无 DB 凭据与连接池；仅在 `trusted_proxies` 内信任 `X-Forwarded-For` |
 | `core` | DB 读写吞吐 | **唯一允许连接 PostgreSQL 的进程**；多副本依靠 `FOR UPDATE SKIP LOCKED` 无冲突补投 Outbox |
-| `judge-worker`（M1） | RabbitMQ 队列积压 | 无状态、无暴露端口、**不连 PostgreSQL**；通过内部 gRPC 向 `core` 拉任务与幂等回写终态 |
+| `judge-worker` | RabbitMQ 队列积压 | 无状态、无暴露端口、**不连 PostgreSQL**；通过内部 gRPC 向 `core` 拉任务与幂等回写终态 |
 | `mail-worker` | 队列积压 | 接入真实 SMTP 后替换 `mail.Sender`，日志严禁打印验证码 |
 | `go-judge`（正式判题池） | 判题 CPU 并发 | 特权运行，专用节点池 + taint；内核 ≥ 5.19；必开 `-no-fallback` `-auth-token` `-enable-grpc` `-file-timeout` |
 | `go-judge`（试跑池） | 试跑并发 | 与正式判题池物理分离，避免高频试跑挤占正式判题算力 |

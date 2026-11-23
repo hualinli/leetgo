@@ -9,14 +9,14 @@
 
 试跑（Run）追求高频、低延迟调试反馈；正式提交（Submit）追求全量、权威、可追溯裁决。两者分离，互不拖累：
 
-| 维度 | 试跑（Run，已落地） | 正式提交（Submit，M1 闭环） |
+| 维度 | 试跑（Run，已落地） | 正式提交（Submit，已落地） |
 |---|---|---|
 | 链路 | 浏览器 → `api` → `go-judge`（同步返回） | 浏览器 → `api` → `core`（Outbox）→ RabbitMQ → `judge-worker` → `go-judge` → `core` |
 | 用例范围 | 公开样例或空 stdin 自由运行（**永不接触隐藏用例**） | 全量用例（公开样例 + 隐藏/边界/攻击性用例） |
 | 持久化 | 不写 `submission` 表 | 写入 `submission` 与 `judge_job`，锁定不可变 `problem_version_id` |
 | 过载保护 | Redis 按用户限流（10 次/60s）+ `api` 进程内并发槽（满则 429） | 提交限流（M2）+ RabbitMQ 队列削峰 + Worker 水平扩容 |
 | 沙箱池隔离 | 生产环境使用独立试跑 `go-judge` 池 | 生产环境使用独立正式判题 `go-judge` 池，避免被高频试跑挤占 |
-| 失败展示 | 展示各样例输出与编译耗时；多样例超总预算（22s）返回已完成部分 | **首个失败即停**，返回首个失败用例的完整输入/期望/实际/stderr（I10） |
+| 失败展示 | 展示各样例输出与编译耗时；多样例超总预算（22s）返回已完成部分 | **首个失败即停**，返回首个失败用例的输入/期望/实际/stderr（I10，单字段按 4KB 做 UTF-8 安全截断） |
 
 > `cmd/api`（试跑）与 `cmd/judge-worker`（正式判题）共享同一套 `internal/judge` 执行器封装，确保编译参数、资源限制、状态映射与文件清理只有一份实现。
 
@@ -60,7 +60,7 @@ sequenceDiagram
   * 延续当前 `internal/submission/queue/publisher.go` 的消息格式：MQ 消息极小（< 100B），Outbox 表和补投逻辑无需联表拼装 64KB 源码；
   * Worker 收到消息后调一次内网 `GetJudgeTask`（< 1ms），还能在编译前提前发现「该任务已被重复投递判完」并直接跳过执行与 ACK。
 * **用例按题目版本缓存**：
-  * 隐藏测试用例前期存 PostgreSQL（见 [`data.md`](data.md)），Worker 按 `problem_version_id` 做进程内只读 LRU 缓存（例如上限 128MB）。因 `problem_version` 不可变（I4），缓存无需失效机制，热路径几乎不打 `core`。
+  * 隐藏测试用例前期存 PostgreSQL（见 [`data.md`](data.md)），Worker 按 `problem_version_id` 做进程内只读 LRU 缓存（默认上限 64MB）。因 `problem_version` 不可变（I4），缓存无需失效机制，热路径几乎不打 `core`。
 * **执行顺序与首个失败即停**：
   1. **准备程序**：Go 在沙箱编译一次，通过 `copyOutCached` 拿到 `fileId`，后续用例复用并在结束后 `defer FileDelete` 清理；Python 直接执行源码并捕获 `SyntaxError` 为 `CE`。
   2. **串行跑公开样例 → 串行跑隐藏/边界用例**：逐条比对 `stdout` 与期望输出，**首个失败即停**并记录完整 `FailedCase`；全部通过则判 `AC`。

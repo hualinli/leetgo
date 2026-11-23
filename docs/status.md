@@ -4,14 +4,14 @@
 
 ---
 
-## 当前焦点：M1 正式判题最小闭环
+## 当前焦点：M2 判题加固、实时体验与后台完善
 
-设计见 [`design/judge.md`](design/judge.md#2-正式判题主链路)（当前提交停留在 `queued`）：
+M1 正式判题最小闭环已落地（待真实基础设施端到端联调验收），下一阶段聚焦 M2（详见 [`roadmap.md`](roadmap.md#m2判题加固实时体验与可观测下一阶段)）：
 
-* [ ] **隐藏测试用例支持**：`test_case` 支持 `hidden / edge` 用例存储与维护
-* [ ] **`core` 内部判题契约**：扩展 `InternalSubmissionService`（`GetJudgeTask`、`GetProblemTestCases`、`ReportJudgeResult` 条件原子幂等落终态 + 耗时/内存/失败用例字段）
-* [ ] **`cmd/judge-worker` 进程**：消费 `judge.submit.normal` 瘦消息、按 `problem_version_id` 本地 LRU 缓存用例、调 `go-judge` 首个失败即停、落库确认后 ACK
-* [ ] **前端结果展示**：题目页短轮询 `GET /v1/submissions/{id}`，展示终态裁决与首个失败用例
+* [ ] **队列容错与死信兜底**：为 `judge.submit.normal` 配置延迟退避重试与 `delivery-limit=3`，接入死信队列 `judge.dead` 将毒消息原子标记为 `failed / SE`
+* [ ] **提交接口防刷与防抖**：`POST /v1/submissions` 增加按用户维度的 Redis 限流与可选短窗口防抖
+* [ ] **提交历史与后台完善**：按用户/题目查询历史提交，优化 `/admin` 管理页面并支持界面录入隐藏与边界用例
+* [ ] **实时推送与自测集**：`core` 状态变更扇出 Redis Pub/Sub + `api` SSE 端点；补齐判题器安全回归自测集（`AC/WA/TLE/MLE/RE/CE/OLE/fork bomb/sleep`）
 
 ---
 
@@ -19,7 +19,7 @@
 
 * [x] 注册发邮件时不检查账户是否存在就发，拿到验证码才显示可能用过或账户已经存在
 * [x] 登录页没法重置密码
-* [ ] 管理员页前端优化（M2）
+* [ ] 管理员页前端优化（含隐藏用例录入，M2）
 * [ ] 正式提交接口限流（M2）
 
 ---
@@ -47,7 +47,7 @@
 
 * [x] **代码编辑与同步试跑（Run）**：访客可用 CodeMirror 6 编辑 Python / Go；登录后经 `go-judge` 沙箱执行公开样例或空 stdin（Go 预热 `GOCACHE` 并一次编译复用跑全部样例），受 Redis 限流与并发槽保护
 * [x] **正式提交与 Outbox 发布**：`core` 同事务保存 `submission`（固定 `problem_version_id`）与 `judge_job`，优先同步发布 `{"job_id":"..."}` 到 `judge.submit.normal` 并异步记录 `published_at`，失败按 `FOR UPDATE SKIP LOCKED` 补投
-* [ ] **正式判题闭环**（M1）：见上方「当前焦点」
+* [x] **正式判题闭环**（M1）：`test_case` 支持内联 `hidden / edge`（已补全 3 道种子题共 9 条隐藏/边界用例）；`submission` 扩展 `time_ms / memory_kb / passed_cases / total_cases / compile_output / failed_case / judged_at` 与 `'OLE'`；`core` 提供 `GetJudgeTask` / `ListProblemVersionTestCases` / 幂等 `ReportJudgeResult`；`cmd/judge-worker` 消费 `judge.submit.normal`、维护 64MB 按版本 LRU 缓存、调 `Runner.Judge` 首个失败即停并支持优雅停机；前端短轮询 `GET /v1/submissions/{id}` 并在互斥的「试跑 / 提交」面板展示裁决与 4KB 截断的首个失败用例
 * [ ] **提交历史、重试/DLQ、SSE 推送与判题器自测**（M2）：详见 [`roadmap.md`](roadmap.md)
 
 ### 4. AI 特色能力（M3，未开始）
