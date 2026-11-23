@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 )
 
 const (
-	outputLimit = 32 << 10
+	outputLimit = 64 << 10
 	execMethod  = "/pb.Executor/Exec"
 )
 
@@ -30,13 +31,23 @@ type Runner struct {
 }
 
 func NewRunner(client grpc.ClientConnInterface, token, path string) *Runner {
-	return &Runner{client: client, token: token, path: path, slots: make(chan struct{}, 2)}
+	return NewRunnerWithSlots(client, token, path, 2)
+}
+
+// NewRunnerWithSlots 创建可指定沙箱并发槽位数的执行器。
+func NewRunnerWithSlots(client grpc.ClientConnInterface, token, path string, slots int) *Runner {
+	if slots <= 0 {
+		slots = 2
+	}
+	return &Runner{client: client, token: token, path: path, slots: make(chan struct{}, slots)}
 }
 
 type Result struct {
 	Verdict string
 	Stdout  string
 	Stderr  string
+	Time    time.Duration
+	Memory  int64
 }
 
 func (p *Runner) Run(ctx context.Context, source, input, expected string, cpu time.Duration, memory int64) (Result, error) {
@@ -45,14 +56,18 @@ func (p *Runner) Run(ctx context.Context, source, input, expected string, cpu ti
 }
 
 func (p *Runner) Execute(ctx context.Context, source, input string, cpu time.Duration, memory int64) (Result, error) {
-	select {
-	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
-	default:
+	if !p.tryAcquireSlot() {
 		return Result{}, ErrBusy
 	}
+	defer p.releaseSlot()
 
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	result, _, err := p.runPythonOnce(ctx, source, input, cpu, memory)
+	return result, err
+}
+
+func (p *Runner) runPythonOnce(ctx context.Context, source, input string, cpu time.Duration, memory int64) (Result, judgepb.Result_Status, error) {
+	clock, rpcTimeout := runTimeLimits(cpu)
+	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 	cmd := &judgepb.Command{
 		Args: []string{p.path, "-I", "-B", "main.py"},
@@ -64,16 +79,50 @@ func (p *Runner) Execute(ctx context.Context, source, input string, cpu time.Dur
 		},
 		CopyIn:         map[string]*judgepb.File{"main.py": memoryFile(source)},
 		CpuTimeLimit:   uint64(cpu),
-		ClockTimeLimit: uint64(min(2*cpu, 3*time.Second)),
+		ClockTimeLimit: uint64(clock),
 		MemoryLimit:    uint64(memory),
 		ProcLimit:      1,
 	}
 
 	response, err := p.exec(ctx, cmd)
 	if err != nil {
-		return Result{}, err
+		return Result{}, 0, err
 	}
-	return executionResult(response)
+	result, err := executionResult(response)
+	if err != nil {
+		return Result{}, response.GetStatus(), err
+	}
+	return result, response.GetStatus(), nil
+}
+
+func (p *Runner) tryAcquireSlot() bool {
+	select {
+	case p.slots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *Runner) acquireSlot(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case p.slots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *Runner) releaseSlot() {
+	<-p.slots
+}
+
+func runTimeLimits(cpu time.Duration) (clock time.Duration, rpcTimeout time.Duration) {
+	clock = max(2*cpu, cpu+2*time.Second)
+	return clock, clock + 2*time.Second
 }
 
 func (p *Runner) rpcContext(ctx context.Context) context.Context {
@@ -107,6 +156,8 @@ func executionResult(response *judgepb.Result) (Result, error) {
 		Stdout: strings.ToValidUTF8(string(files["stdout"]), "�"),
 		Stderr: strings.ToValidUTF8(string(files["stderr"]), "�"),
 	}
+	result.Time = time.Duration(min(response.GetTime(), uint64(math.MaxInt64)))
+	result.Memory = int64(min(response.GetMemory(), uint64(math.MaxInt64)))
 	switch response.GetStatus() {
 	case judgepb.Result_STATUS_ACCEPTED:
 		result.Verdict = "OK"

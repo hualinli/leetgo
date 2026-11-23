@@ -17,12 +17,10 @@ type Sample struct {
 
 // RunGo compiles once and runs each sample with the resulting executable.
 func (p *Runner) RunGo(ctx context.Context, source string, samples []Sample, cpu time.Duration, memory int64) (Result, []Result, time.Duration, error) {
-	select {
-	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
-	default:
+	if !p.tryAcquireSlot() {
 		return Result{}, nil, 0, ErrBusy
 	}
+	defer p.releaseSlot()
 
 	build, id, elapsed, err := p.compileGo(ctx, source)
 	if err != nil || build.Verdict != "OK" {
@@ -46,12 +44,10 @@ func (p *Runner) RunGo(ctx context.Context, source string, samples []Sample, cpu
 // RunGoOnce compiles source and executes the resulting binary once with input.
 // It backs free execution without samples, so the verdict is never compared.
 func (p *Runner) RunGoOnce(ctx context.Context, source, input string, cpu time.Duration, memory int64) (Result, time.Duration, error) {
-	select {
-	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
-	default:
+	if !p.tryAcquireSlot() {
 		return Result{}, 0, ErrBusy
 	}
+	defer p.releaseSlot()
 
 	build, id, elapsed, err := p.compileGo(ctx, source)
 	if err != nil || build.Verdict != "OK" {
@@ -125,7 +121,8 @@ func compileVerdict(verdict string) string {
 
 // runGoBinary executes a previously compiled cached executable once.
 func (p *Runner) runGoBinary(ctx context.Context, id, input string, cpu time.Duration, memory int64) (Result, error) {
-	runCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	clock, rpcTimeout := runTimeLimits(cpu)
+	runCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 	executed, err := p.exec(runCtx, &judgepb.Command{
 		Args:           []string{"./main"},
@@ -133,7 +130,7 @@ func (p *Runner) runGoBinary(ctx context.Context, id, input string, cpu time.Dur
 		Files:          []*judgepb.File{memoryFile(input), outputCollector("stdout"), outputCollector("stderr")},
 		CopyIn:         map[string]*judgepb.File{"main": {File: &judgepb.File_Cached{Cached: &judgepb.FileID{FileId: id}}}},
 		CpuTimeLimit:   uint64(cpu),
-		ClockTimeLimit: uint64(min(2*cpu, 3*time.Second)),
+		ClockTimeLimit: uint64(clock),
 		MemoryLimit:    uint64(memory),
 		ProcLimit:      16,
 	})

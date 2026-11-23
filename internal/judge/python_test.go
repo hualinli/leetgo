@@ -57,7 +57,10 @@ func TestPythonExecGRPC(t *testing.T) {
 							}
 						}
 						return &judgepb.Response{Results: []*judgepb.Result{{
-							Status: tc.status, Files: map[string][]byte{"stdout": []byte(tc.stdout)},
+							Status: tc.status,
+							Time:   uint64(42 * time.Millisecond),
+							Memory: 12 << 20,
+							Files:  map[string][]byte{"stdout": []byte(tc.stdout)},
 						}}}, nil
 					},
 				}},
@@ -84,6 +87,9 @@ func TestPythonExecGRPC(t *testing.T) {
 			}
 			if (err != nil) != (tc.verdict == "") || got.Verdict != tc.verdict || got.Stdout != tc.stdout {
 				t.Fatalf("got %+v, %v, want verdict %q and stdout %q", got, err, tc.verdict, tc.stdout)
+			}
+			if err == nil && (got.Time != 42*time.Millisecond || got.Memory != 12<<20) {
+				t.Fatalf("metrics = (%v, %d), want (42ms, %d)", got.Time, got.Memory, 12<<20)
 			}
 		})
 	}

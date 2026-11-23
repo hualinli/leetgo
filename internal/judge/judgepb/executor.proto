@@ -71,6 +71,11 @@ message Result {
   }
 
   Status status = 1;
+  int32 exit_status = 2;
+  string error = 3;
+  uint64 time = 4;
+  uint64 memory = 5;
   map<string, bytes> files = 6;
   map<string, string> file_ids = 7;
+  uint64 run_time = 8;
 }

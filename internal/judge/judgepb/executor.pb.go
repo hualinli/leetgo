@@ -607,8 +607,13 @@ func (x *Response) GetError() string {
 type Result struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Status        Result_Status          `protobuf:"varint,1,opt,name=status,proto3,enum=leetgo.judge.upstream.Result_Status" json:"status,omitempty"`
+	ExitStatus    int32                  `protobuf:"varint,2,opt,name=exit_status,json=exitStatus,proto3" json:"exit_status,omitempty"`
+	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	Time          uint64                 `protobuf:"varint,4,opt,name=time,proto3" json:"time,omitempty"`
+	Memory        uint64                 `protobuf:"varint,5,opt,name=memory,proto3" json:"memory,omitempty"`
 	Files         map[string][]byte      `protobuf:"bytes,6,rep,name=files,proto3" json:"files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	FileIds       map[string]string      `protobuf:"bytes,7,rep,name=file_ids,json=fileIds,proto3" json:"file_ids,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	RunTime       uint64                 `protobuf:"varint,8,opt,name=run_time,json=runTime,proto3" json:"run_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -650,6 +655,34 @@ func (x *Result) GetStatus() Result_Status {
 	return Result_STATUS_INVALID
 }
 
+func (x *Result) GetExitStatus() int32 {
+	if x != nil {
+		return x.ExitStatus
+	}
+	return 0
+}
+
+func (x *Result) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *Result) GetTime() uint64 {
+	if x != nil {
+		return x.Time
+	}
+	return 0
+}
+
+func (x *Result) GetMemory() uint64 {
+	if x != nil {
+		return x.Memory
+	}
+	return 0
+}
+
 func (x *Result) GetFiles() map[string][]byte {
 	if x != nil {
 		return x.Files
@@ -662,6 +695,13 @@ func (x *Result) GetFileIds() map[string]string {
 		return x.FileIds
 	}
 	return nil
+}
+
+func (x *Result) GetRunTime() uint64 {
+	if x != nil {
+		return x.RunTime
+	}
+	return 0
 }
 
 var File_judge_judgepb_executor_proto protoreflect.FileDescriptor
@@ -707,11 +747,17 @@ const file_judge_judgepb_executor_proto_rawDesc = "" +
 	"\x04pipe\x18\x03 \x01(\bR\x04pipe\"Y\n" +
 	"\bResponse\x127\n" +
 	"\aresults\x18\x02 \x03(\v2\x1d.leetgo.judge.upstream.ResultR\aresults\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xdb\x04\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xd9\x05\n" +
 	"\x06Result\x12<\n" +
-	"\x06status\x18\x01 \x01(\x0e2$.leetgo.judge.upstream.Result.StatusR\x06status\x12>\n" +
+	"\x06status\x18\x01 \x01(\x0e2$.leetgo.judge.upstream.Result.StatusR\x06status\x12\x1f\n" +
+	"\vexit_status\x18\x02 \x01(\x05R\n" +
+	"exitStatus\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x12\x12\n" +
+	"\x04time\x18\x04 \x01(\x04R\x04time\x12\x16\n" +
+	"\x06memory\x18\x05 \x01(\x04R\x06memory\x12>\n" +
 	"\x05files\x18\x06 \x03(\v2(.leetgo.judge.upstream.Result.FilesEntryR\x05files\x12E\n" +
-	"\bfile_ids\x18\a \x03(\v2*.leetgo.judge.upstream.Result.FileIdsEntryR\afileIds\x1a8\n" +
+	"\bfile_ids\x18\a \x03(\v2*.leetgo.judge.upstream.Result.FileIdsEntryR\afileIds\x12\x19\n" +
+	"\brun_time\x18\b \x01(\x04R\arunTime\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
