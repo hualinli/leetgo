@@ -38,7 +38,7 @@ func TestSubmissionPublisherRabbitMQ(t *testing.T) {
 	defer ch.Close()
 
 	id := strings.Repeat("A", 26)
-	if err := ch.QueueUnbind(submitQueue, submitQueue, submitExchange, nil); err != nil {
+	if err := ch.QueueUnbind(SubmitQueue, SubmitQueue, SubmitExchange, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := pub.publish(ctx, id); err == nil || !strings.Contains(err.Error(), "unroutable") {
@@ -47,11 +47,11 @@ func TestSubmissionPublisherRabbitMQ(t *testing.T) {
 	if err := pub.publish(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	msg, ok, err := ch.Get(submitQueue, true)
+	msg, ok, err := ch.Get(SubmitQueue, true)
 	if err != nil || !ok {
 		t.Fatalf("read queue: delivered = %t, error = %v", ok, err)
 	}
-	var body jobMessage
+	var body JobMessage
 	if err := json.Unmarshal(msg.Body, &body); err != nil {
 		t.Fatal(err)
 	}

@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	submitExchange = "leetgo.judge"
-	submitQueue    = "judge.submit.normal"
+	SubmitExchange = "leetgo.judge"
+	SubmitQueue    = "judge.submit.normal"
 )
 
-type jobMessage struct {
+type JobMessage struct {
 	JobID string `json:"job_id"`
 }
 
@@ -44,7 +44,7 @@ func (p *Publisher) publish(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	body, err := json.Marshal(jobMessage{JobID: id})
+	body, err := json.Marshal(JobMessage{JobID: id})
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (p *Publisher) publish(ctx context.Context, id string) error {
 	}
 	socket := p.socket
 	stop := context.AfterFunc(ctx, func() { _ = socket.Close() })
-	confirmation, err := p.channel.PublishWithDeferredConfirmWithContext(ctx, submitExchange, submitQueue, true, false, amqp.Publishing{
+	confirmation, err := p.channel.PublishWithDeferredConfirmWithContext(ctx, SubmitExchange, SubmitQueue, true, false, amqp.Publishing{
 		DeliveryMode: amqp.Persistent, ContentType: "application/json", MessageId: id, Body: body,
 	})
 	if err == nil {
@@ -120,7 +120,7 @@ func (p *Publisher) connect(ctx context.Context) error {
 	p.conn, p.socket = conn, socket
 	ch, err := conn.Channel()
 	if err == nil {
-		err = declareSubmitQueue(ch)
+		err = DeclareSubmitQueue(ch)
 	}
 	if err == nil {
 		err = ch.Confirm(false)
@@ -133,14 +133,15 @@ func (p *Publisher) connect(ctx context.Context) error {
 	return nil
 }
 
-func declareSubmitQueue(ch *amqp.Channel) error {
-	if err := ch.ExchangeDeclare(submitExchange, "direct", true, false, false, false, nil); err != nil {
+// DeclareSubmitQueue 声明判题任务直连交换机、quorum 队列及绑定关系。
+func DeclareSubmitQueue(ch *amqp.Channel) error {
+	if err := ch.ExchangeDeclare(SubmitExchange, "direct", true, false, false, false, nil); err != nil {
 		return err
 	}
-	if _, err := ch.QueueDeclare(submitQueue, true, false, false, false, amqp.Table{"x-queue-type": "quorum"}); err != nil {
+	if _, err := ch.QueueDeclare(SubmitQueue, true, false, false, false, amqp.Table{"x-queue-type": "quorum"}); err != nil {
 		return err
 	}
-	return ch.QueueBind(submitQueue, submitQueue, submitExchange, false, nil)
+	return ch.QueueBind(SubmitQueue, SubmitQueue, SubmitExchange, false, nil)
 }
 
 func (p *Publisher) disconnect() {
