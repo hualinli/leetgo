@@ -1,220 +1,72 @@
-# 数据模型
+# 数据设计原则与迁移纪律
 
-> 摘自 [`architecture.md`](../architecture.md) 的 §8，章节号沿用原编号。§8.4（迁移工具选型）与 §8.6（sqlc vs ent）是选型对比，移入 [`notes/rationale.md`](../notes/rationale.md)。
+> 对应 [`architecture.md`](../architecture.md) 中的数据层设计。
+> **核心原则**：`db/migrations/` 下的版本化 SQL 是 Schema 唯一真源（I5），本文不重复维护全量 DDL，只记录存储分工、实体关系、关键表不变量与访问/迁移纪律；`core` 是唯一连接 PostgreSQL 的进程（I3）。
 
-## 8. 数据模型
+---
 
-### 8.1 表
+## 1. 存储介质分工
 
-以下 PostgreSQL DDL 展示核心表的**语义**。**权威定义是 `db/migrations/` 下的版本化迁移**（§8.4），本文不参与生成，改动以迁移文件为准。
-
-状态列用 `text` + `CHECK`，载荷用 `jsonb`，时间点用 `timestamptz`。
-
-```sql
-CREATE TABLE problem (
-  id char(26) PRIMARY KEY,
-  slug varchar(64) UNIQUE,
-  title varchar(128),
-  difficulty smallint,
-  tags jsonb,
-  current_version_id char(26),
-  status text NOT NULL CHECK (status IN ('draft', 'staging', 'published')),
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE problem_version (
-  id char(26) PRIMARY KEY,
-  problem_id char(26) NOT NULL,
-  ver integer NOT NULL,
-  statement_md text,
-  contract_json jsonb,
-  time_limit_ms integer,
-  memory_limit_kb integer,
-  language_limits jsonb,
-  generator_json jsonb,
-  verifier_json jsonb,
-  quality_score numeric(4,3),
-  prompt_version varchar(32),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (problem_id, ver)
-);
-
-CREATE TABLE test_case (
-  id char(26) PRIMARY KEY,
-  problem_version_id char(26) NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('sample', 'hidden', 'edge')),
-  ordinal integer NOT NULL,
-  input_ref varchar(256),
-  expected_ref varchar(256),
-  weight integer,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX test_case_version_kind_ordinal_idx
-  ON test_case (problem_version_id, kind, ordinal);
-
-CREATE TABLE reference_solution (
-  id char(26) PRIMARY KEY,
-  problem_version_id char(26) NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('brute_a', 'brute_b', 'optimal')),
-  lang varchar(16),
-  code text,
-  complexity_json jsonb,
-  p95_ms integer
-);
-
-CREATE TABLE hint (
-  id char(26) PRIMARY KEY,
-  problem_version_id char(26) NOT NULL,
-  approach_bucket varchar(32) NOT NULL,
-  level smallint NOT NULL,
-  content_json jsonb,
-  preconditions_json jsonb,
-  UNIQUE (problem_version_id, approach_bucket, level)
-);
-
-CREATE TABLE submission (
-  id char(26) PRIMARY KEY,
-  user_id char(26) NOT NULL,
-  problem_id char(26) NOT NULL,
-  problem_version_id char(26) NOT NULL,
-  lang varchar(16) NOT NULL,
-  code text NOT NULL,
-  code_hash char(64) NOT NULL,
-  state text NOT NULL CHECK (state IN ('queued', 'compiling', 'running', 'judged', 'failed')),
-  verdict text CHECK (verdict IN ('AC', 'WA', 'TLE', 'MLE', 'RE', 'CE', 'SE')),
-  time_ms integer,
-  memory_kb integer,
-  compile_ms integer,
-  failed_case_id char(26),
-  hint_assisted boolean NOT NULL DEFAULT false,  -- 仅学习分析使用（I15）
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX submission_user_created_idx ON submission (user_id, created_at DESC, id DESC);
-CREATE INDEX submission_problem_created_idx ON submission (problem_id, created_at DESC, id DESC);
-CREATE INDEX submission_code_hash_idx ON submission (code_hash);
-
-CREATE TABLE judge_event (
-  submission_id char(26),
-  seq bigint,
-  kind varchar(24) NOT NULL,
-  payload jsonb NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (submission_id, seq)
-);
-
-CREATE INDEX judge_event_created_idx ON judge_event (created_at);
-
-CREATE TABLE judge_job (
-  id char(26) PRIMARY KEY,
-  submission_id char(26) NOT NULL UNIQUE,
-  state text NOT NULL CHECK (state IN ('pending', 'leased', 'done', 'dead')),
-  attempts smallint NOT NULL DEFAULT 0,  -- 实际领取次数
-  worker_id varchar(64),
-  published_at timestamptz,
-  leased_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX judge_job_unpublished_idx ON judge_job (created_at)
-  WHERE state = 'pending' AND published_at IS NULL;
-
-CREATE TABLE agent_session (
-  id char(26) PRIMARY KEY,
-  user_id char(26) NOT NULL,
-  problem_id char(26) NOT NULL,
-  problem_version_id char(26) NOT NULL,
-  fsm_state varchar(16),
-  approach_bucket varchar(32),
-  turns_json jsonb,
-  l3_count smallint,
-  budget_used integer,
-  prompt_version varchar(32),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX agent_session_user_problem_idx ON agent_session (user_id, problem_id);
-
-CREATE TABLE llm_call (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  session_id char(26),
-  submission_id char(26),
-  purpose varchar(32),
-  model varchar(64),
-  prompt_hash char(64),
-  in_tokens integer,
-  out_tokens integer,
-  cost_micros integer,
-  latency_ms integer,
-  prompt_version varchar(32),
-  ok boolean NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX llm_call_created_idx ON llm_call (created_at);
-CREATE INDEX llm_call_submission_idx ON llm_call (submission_id);
-
-CREATE TABLE deepcheck (
-  submission_id char(26) PRIMARY KEY,
-  status text NOT NULL CHECK (status IN ('pending', 'running', 'done', 'failed')),
-  adversarial_json jsonb,
-  profile_json jsonb,
-  finished_at timestamptz
-);
-```
-
-### 8.2 存储选型
-
-| 数据 | 介质 | 理由 |
+| 数据类别 | 存储介质 | 原因与边界 |
 |---|---|---|
-| 元数据 / 提交 / 事件 | PostgreSQL | 事务、分页、审计 |
-| 用例 blob（可能 10⁵ 规模） | S3 或兼容 S3 的对象存储 | 避免行膨胀；`ref` 存 key |
-| 会话 / 限流 / 事件扇出 | Redis | I5；pub/sub 只做推送，不做任务 |
-| 工作队列 | RabbitMQ（quorum queue） | 需要 ack / 重投上限 / DLX / prefetch 限流 |
+| 用户、题目与版本、测试用例、提交与裁决、Outbox 任务、后续 AI 标程/提示/调用记账 | **PostgreSQL 18** | 强事务、外键约束、JSONB、唯一持久化真源 |
+| 鉴权会话与验证码、限流计数、后续实时事件 Pub/Sub 与 AI 会话状态 | **Redis 8** | 高频读写与原子 Lua；**不当持久化主库**，Pub/Sub 只做发后即忘推送（I8） |
+| 邮件任务、判题任务、后续出题 / Hack 异步任务 | **RabbitMQ 4** | 持久化、Publisher Confirm、ACK、延迟重试与死信队列 |
+| 超大测试用例与大输出（**远期演进**） | S3 兼容对象存储 | 前期全部存 PostgreSQL；当单题用例达几十 MB 或总规模达十万级导致行膨胀时，再外置对象存储并在表内保留 `ref` |
 
-### 8.3 数据访问（sqlc + pgx）
+---
 
-**`sqlc` 生成类型安全的查询，`pgx/v5` 直接访问 PostgreSQL，不引入 ORM。**
-schema 的真源是 `db/migrations/`；sqlc 在同一份 DDL 上做编译期校验，查询写在 `db/queries/`，生成物落在 `internal/data/sqlc`。
+## 2. 核心实体关系与表不变量
 
-| 场景 | 约定 |
-|---|---|
-| 固定查询 | 写进 `db/queries/*.sql`，`make generate` 产出代码；生成物不手改 |
-| 动态筛选 / 排序 | sqlc 表达不了可选谓词，列表语句在 `internal/data/filter.go` 里拼装：**列名走白名单、值全部参数化** |
-| 分页 | `ORDER BY <请求字段>, id` + `LIMIT/OFFSET`；id 兜底保证 offset 分页不漏不重 |
-| 写后返回 | `INSERT ... RETURNING` / `UPDATE ... RETURNING`，一次往返完成 |
-| 并发状态更新 | `UPDATE ... WHERE status = ?` 后检查影响行数；终态、事件、作业状态在同一事务写入 |
-| 连接 | `pgxpool`；`database.debug` 打开时挂 `QueryTracer` 打印语句 |
+### 2.1 当前核心实体关系（对应 `db/migrations/` 已落地的 6 张表）
 
-事务形态：
-
-```go
-tx, _ := pool.Begin(ctx)
-q := sqlc.New(tx)
-// ... 写入
-tx.Commit(ctx)   // 只有这里成功之后才 ack MQ（I12）
+```mermaid
+erDiagram
+    users ||--o{ submission : "creates"
+    problem ||--o{ problem_version : "has immutable versions"
+    problem_version ||--o{ test_case : "owns"
+    problem_version ||--o{ submission : "pinned at submit time"
+    submission ||--|| judge_job : "outbox 1:1"
 ```
 
-**AIP 过滤器的代价**：`aip-go` 只提供 `ents` 适配器，没有 SQL 版本，所以 `filtering.Filter`（CEL AST）到 SQL 的翻译要自己写。当前实现支持 `= != < <= > >=`、`AND`、`OR`、`NOT`、`has`（`field:"pattern"` → `ILIKE`），其余语法返回 `InvalidArgument` 而不是静默忽略。
+### 2.2 已落地核心表的职责与不变量
 
-**必须守住的风险**：动态 SQL 只能用白名单列名拼装，否则就是注入面；新增可过滤字段时，`service` 的 `DeclareIdent` 与 `data` 的字段白名单两处都要加，漏一处会表现为"解析通过但拒绝执行"。
+| 表名 | 职责 | 必须守住的不变量 |
+|---|---|---|
+| `users` | 账户、bcrypt 密码哈希、`role`、`credential_version` | 改密与重置密码必须递增 `credential_version`，使旧刷新会话失效 |
+| `problem` | 题号 `no`、`slug`、`tags`、`status`、`current_version_id` | 列表仅返回已发布题目；下架只改状态，**禁止物理删除** |
+| `problem_version` | 题面、模式、时间/内存限制、模板等版本快照 | **严格不可变（I4）**；管理员编辑题目永远新增版本并切换 `current_version_id` |
+| `test_case` | 挂在 `problem_version_id` 下，区分 `sample` 与 `hidden/edge`（M1 补齐） | 列表接口绝不扫描用例大字段；Worker 按 `problem_version_id` 本地 LRU 缓存（版本不可变故无需失效） |
+| `submission` | 提交记录、绑定 `(problem_id, problem_version_id)`、状态与裁决 | 终态写入必须条件原子更新（`WHERE id = $1 AND state = 'queued'`），保证重投幂等；M1 补齐耗时、内存与首个失败用例字段，M2 按需增加 `code_hash` 防抖 |
+| `judge_job` | Outbox 投递表（与 `submission` 1:1 同事务写入） | 通过部分索引 `WHERE published_at IS NULL` + `FOR UPDATE SKIP LOCKED` 支持多 `core` 实例无冲突补投 |
 
-### 8.5 PostgreSQL 迁移纪律
+### 2.3 后续阶段按需增量（M3，具体字段在对应迁移中定义）
 
-- PostgreSQL 的常规 DDL 支持事务。需原子执行的一组 DDL 显式放入事务。大表在线建索引用 `CREATE INDEX CONCURRENTLY`，单独放进一个无显式事务的迁移文件，并检查失败后是否留下无效索引。 [PostgreSQL CREATE INDEX](https://www.postgresql.org/docs/18/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY)
-- 设置合适的 `lock_timeout`，生产变更按添加、分批回填、切换读写、清理旧字段的顺序发布。删除数据前另做备份，`down.sql` 只能撤销它显式处理的变更。
-- 迁移报错进入 `dirty` 状态后，先核对实际 schema 再修复并调整迁移版本。CI 在一次性 PostgreSQL 实例执行 `up → down → up`，并验证 sqlc 生成与关键查询。
-- 已合入的迁移文件保持不可变，新增迁移另起文件。CI 比较 PR 与主分支的共同基线，拒绝修改、删除或重命名历史迁移。
+不在早期提前建空表，等进入 M3 时通过新迁移逐步引入：
 
-```text
-db/
-├── migrations/
-│   ├── 000001_init.up.sql
-│   ├── 000001_init.down.sql
-│   ├── 000002_attempt_signal.up.sql
-│   └── 000002_attempt_signal.down.sql
-└── queries/
-```
+* **`reference_solution`**：挂在 `problem_version_id` 下，保存参考标程（暴力解 / 最优解），用于自动化出题对拍与 LLM Hack 复核。
+* **`problem_hint`**：按 `(problem_version_id, level)` 保存预置/预生成的静态多级提示（L1/L2/L4/L5），降低单次请求 LLM 成本。
+* **`authoring_job`**：记录管理员后台触发的自动化出题任务状态、阶段结果与多模型契约分歧项，供草稿审核使用。
+* **`llm_call`**：记录每次 LLM 调用的模型、用途、token、耗时、成本与成败（I11）。
 
-迁移命令通过 `embed.FS` 与 `iofs` 加载 SQL，注册 `github.com/golang-migrate/migrate/v4/database/pgx/v5`，用 `pgx5://` DSN 执行。业务连接池使用 `postgres://` DSN。应用与迁移 Job 分别使用业务账号和迁移账号。 [golang-migrate pgx v5 驱动](https://github.com/golang-migrate/migrate/tree/master/database/pgx/v5)
+---
+
+## 3. 数据访问约定（`sqlc + pgx/v5`）
+
+采用 `sqlc` 生成类型安全查询 + `pgx/v5` 连接池，不引入 ORM：
+
+* **固定查询**：写在 `db/queries/*.sql`，经 `make generate` 生成至 `internal/data/sqlc/`（禁止手改生成物）。
+* **写后返回**：优先使用 `INSERT ... RETURNING` / `UPDATE ... RETURNING`，一次数据库往返完成写入与读取。
+* **并发与幂等写入**：状态流转统一用条件更新（如 `UPDATE ... WHERE id = $1 AND state = 'queued'`）并检查影响行数；事务提交成功后再向上游返回落库确认或 ACK MQ（I9）。
+* **分页与筛选**：当前题库列表使用 `after_no` 游标（每页固定 30 条）+ 单标签筛选；后续若引入动态排序或筛选，**列名必须走白名单，值全部参数化**，严禁拼接用户输入。
+* **驱动错误映射**：在 `internal/data/` 将 `pgx.ErrNoRows`、唯一键/外键冲突等错误映射为 `internal/biz/` 的类型化错误，不向业务层泄露驱动细节。
+
+---
+
+## 4. PostgreSQL 迁移纪律
+
+* **唯一真源**：所有表结构变更只能通过 `db/migrations/<seq>_<name>.{up,down}.sql` 完成，由 `embed.FS` 随二进制打包，使用 `golang-migrate`（`pgx5://` 驱动）执行。
+* **历史不可变**：已合入主分支的迁移文件禁止修改、删除或重命名；新变更一律追加新版本号文件。
+* **事务与在线索引**：常规 DDL 显式放入事务保证原子性；大表在线建索引使用 `CREATE INDEX CONCURRENTLY`，单独放进无显式事务的迁移文件。
+* **环境边界**：`CORE_AUTO_MIGRATE=true` 仅限本地开发方便启动，生产环境必须关闭，由独立部署步骤提前执行迁移并做好备份。
+* **变更验证**：每次新增或修改迁移与查询后，运行 `make generate` 并用 `make test-pg` 对真实 PostgreSQL（独立临时 schema）跑完集成测试。

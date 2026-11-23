@@ -1,46 +1,171 @@
-# 部署
+# 运行、测试与部署指南
 
-> 摘自 [`architecture.md`](../architecture.md) 的 §9，章节号沿用原编号。
+> 本文统一维护项目的**本地启动、开发构建、测试命令、Docker 运行与生产隔离原则**；架构设计见 [`architecture.md`](../architecture.md)，项目概览见根目录 [`README.md`](../../README.md)。
 
-## 9. 部署
+---
 
-### 9.1 开发（docker compose）
+## 1. 本地开发快速启动
 
+环境要求：Go 1.27.3+、Docker Compose、Node.js ≥ 22.12 + `pnpm`（前端）。
+
+### 1.1 启动基础设施
+
+```bash
+# 启动 PostgreSQL 18、Redis 8、RabbitMQ 4
+docker compose up -d
+
+# 如需代码试跑，构建并启动 go-judge（默认监听 127.0.0.1:5051）
+docker compose up -d --build go-judge
 ```
-postgres:18.6             :5432
-redis:8.10.3              :6379
-rabbitmq:4.4.0-management :5672 / :15672
-S3 兼容开发端点           :9000（容器内端口）
-core           :9001
-judge          :9002
-agent          :9003
-api            :8000 (HTTP)  :9000 (gRPC)
-go-judge       :5051 (gRPC)  :5052 (metrics)  ← privileged
-judge-worker   ×2
+
+> PostgreSQL 18 官方镜像的数据卷挂载在 `/var/lib/postgresql`（见 [`docker-compose.yml`](../../docker-compose.yml)）。
+
+### 1.2 配置环境变量
+
+在启动后端各进程的 shell 中按需设置：
+
+```bash
+export DATABASE_SOURCE='postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable'
+export REDIS_ADDR='127.0.0.1:6379'
+export RABBITMQ_URL='amqp://leetgo:leetgo@127.0.0.1:5672/'
+export JWT_SECRET="$(openssl rand -hex 32)"
 ```
 
-示例版本对应 §1.3 的快照。落地 Compose 时解析上游稳定版并固定镜像 digest。PostgreSQL 18 官方容器的数据卷挂载在 `/var/lib/postgresql`。 [官方 PostgreSQL 镜像](https://hub.docker.com/_/postgres)
+`go-judge` 可选环境变量（用于 `api` 进程）：
 
-对象存储通过 S3 端点配置。开发环境使用仍有稳定版维护的兼容实现。 [MinIO 社区版归档](https://github.com/minio/minio)
+* `GO_JUDGE_ADDR`：执行器 gRPC 地址，默认 `127.0.0.1:5051`；
+* `GO_JUDGE_TOKEN`：当执行器开启 `-auth-token` 时提供相同令牌；
+* `GO_JUDGE_PYTHON`：沙箱内 Python 路径，默认 `/usr/bin/python3`。
 
-### 9.2 生产（k8s）
+### 1.3 启动后端进程
 
-| 工作负载 | 副本 | 资源 | 备注 |
-|---|---|---|---|
-| api | 3 | 0.5C / 512Mi | HPA by QPS |
-| core | 2 | 0.5C / 512Mi | **`q judge.result` 的唯一消费者**；`submission`/`judge_event` 与 `judge_job.state` 的唯一业务写入点（§3.1） |
-| judge | 2 | 0.5C / 256Mi | HPA 用 **KEDA** 读 `rabbitmq_queue_messages_ready` |
-| judge-worker | 4+ | 2C / 2Gi | 独立 node pool；不含沙箱，只做 gRPC 客户端与比对 |
-| go-judge | **DaemonSet，1/节点** | 与宿主机核数配比 | `privileged`；专用 node pool + taint；`-no-fallback` `-auth-token` `-enable-grpc` `-enable-metrics` |
-| judge-worker-high | 1~2 | 2C / 2Gi | 只消费 `judge.submit.high`，保证交互提交不被 deepcheck 堵住 |
-| agent | 3 | 1C / 1Gi | HPA by 并发会话 |
+在各自终端中启动三个后端进程（`CORE_AUTO_MIGRATE=true` 仅用于本地开发自动执行迁移）：
 
-网络策略：`judge-worker` 仅允许访问 RabbitMQ + PostgreSQL + 对象存储 + go-judge，**禁止出公网**。PostgreSQL 权限**仅限 `judge_job` 表的租约/计数读写**（§3.1），不可写 `submission` / `judge_event` / `problem_version`——这三个由 `core` 独占写入。go-judge 只接受 judge-worker 的 5051，且自身无出网。`agent` 允许出公网（LLM API）。
+```bash
+CORE_AUTO_MIGRATE=true go run ./cmd/core -conf configs/core/config.yaml
+go run ./cmd/api -conf configs/api/config.yaml
+go run ./cmd/mail-worker
+```
 
-> RabbitMQ 生产至少 3 节点组成集群，quorum queue 才能在节点故障时不丢消息。单节点 dev 可用，但无冗余。
+* `core` 默认监听 `127.0.0.1:9001`（内部 gRPC，唯一连 PostgreSQL）；
+* `api` 默认监听 HTTP `:8000` / gRPC `:9000`；
+* `mail-worker` 本地使用模拟发送器，等待约 10 秒后将验证码 JSON 打印到**自身标准输出**，不会发送真实邮件：
 
-### 9.3 可观测性
+```json
+{"event":"simulated_email_delivered","email":"user@example.com","purpose":"register","code":"<6 位验证码>"}
+```
 
-- OTel 全链路：`api → core/judge/agent → worker`，eino callback 接入同一 trace。
-- 关键指标：判题 P50/P95 时长、队列积压、沙箱失败率、LLM 单位成本、提示采纳率、AC 率。
-- 日志：结构化 JSON，prompt 落日志前脱敏。
+### 1.4 导入示例题库（可选，可重复执行）
+
+```bash
+psql "${DATABASE_SOURCE:-postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}" \
+  -v ON_ERROR_STOP=1 -f db/seed/problems.sql
+```
+
+### 1.5 启动前端
+
+```bash
+cd web
+pnpm install
+pnpm dev
+```
+
+打开 <http://localhost:5173>，Vite 开发服务器会将 `/v1` 代理至 `http://127.0.0.1:8000`（更多前端命令见 [`web/README.md`](../../web/README.md)）。
+
+---
+
+## 2. 开发与代码生成命令
+
+`go.mod` 固定了 Wire 版本，Buf 配置固定了 Protobuf 插件版本。首次配置安装固定版本 CLI：
+
+```bash
+make init       # 安装固定版本的 buf 与 sqlc
+make api        # 生成 Protobuf API 绑定与 openapi.yaml
+make config     # 生成内部配置 Protobuf 绑定
+make generate   # 运行 sqlc + Wire + go mod tidy
+make all        # 依次执行 api / config / generate
+make build      # 构建全部二进制到 bin/
+```
+
+---
+
+## 3. 测试命令
+
+### 后端测试
+
+```bash
+# 全部单元测试
+go test ./...
+
+# PostgreSQL 集成测试（会创建并删除独立临时 schema）
+make test-pg
+```
+
+可选的真实中间件 / 端到端集成测试（请使用一次性服务或独立 vhost）：
+
+```bash
+LEETGO_TEST_REDIS=127.0.0.1:6379 go test -race ./internal/auth/data
+
+LEETGO_TEST_RABBITMQ='amqp://leetgo:leetgo@127.0.0.1:5672/' \
+  go test -race ./internal/mail ./internal/submission/queue
+
+# 启动独立的模拟 mail-worker 并将其 stdout 重定向到日志文件，传入该文件绝对路径
+LEETGO_TEST_API_HTTP=http://127.0.0.1:8000 LEETGO_TEST_API_GRPC=127.0.0.1:9000 \
+  LEETGO_TEST_MAIL_LOG=/path/to/simulated-mail.log \
+  go test -race ./internal/auth/service -run TestHTTPAndGRPCAuthFlow
+```
+
+### 前端检查
+
+```bash
+cd web
+pnpm typecheck
+pnpm test
+pnpm lint
+```
+
+---
+
+## 4. Docker 镜像构建与运行
+
+根目录 [`Dockerfile`](../../Dockerfile) 构建出的镜像同时包含 `api`、`core` 与 `mail-worker`，默认启动 `api`；运行其他进程时挂载配置目录并覆盖启动命令：
+
+```bash
+docker build -t leetgo .
+
+# 运行 api
+docker run --rm -p 8000:8000 -p 9000:9000 \
+  -v "$PWD/configs:/data/conf" \
+  leetgo
+
+# 使用同一镜像运行 core 或 mail-worker
+docker run --rm -p 9001:9001 -v "$PWD/configs:/data/conf" \
+  leetgo ./core -conf /data/conf/core/config.yaml
+
+docker run --rm leetgo ./mail-worker
+```
+
+---
+
+## 5. 生产部署与安全隔离原则（参考目标）
+
+> 以下为面向容器编排（如 Kubernetes）的参考隔离规范，随 M1–M3 逐步落地；进程职责详见 [`architecture.md`](../architecture.md)。
+
+| 工作负载 | 伸缩依据 | 部署硬约束 |
+|---|---|---|
+| `api` | QPS / SSE 长连接数 | 公网接入层；无 DB 凭据与连接池；仅在 `trusted_proxies` 内信任 `X-Forwarded-For` |
+| `core` | DB 读写吞吐 | **唯一允许连接 PostgreSQL 的进程**；多副本依靠 `FOR UPDATE SKIP LOCKED` 无冲突补投 Outbox |
+| `judge-worker`（M1） | RabbitMQ 队列积压 | 无状态、无暴露端口、**不连 PostgreSQL**；通过内部 gRPC 向 `core` 拉任务与幂等回写终态 |
+| `mail-worker` | 队列积压 | 接入真实 SMTP 后替换 `mail.Sender`，日志严禁打印验证码 |
+| `go-judge`（正式判题池） | 判题 CPU 并发 | 特权运行，专用节点池 + taint；内核 ≥ 5.19；必开 `-no-fallback` `-auth-token` `-enable-grpc` `-file-timeout` |
+| `go-judge`（试跑池） | 试跑并发 | 与正式判题池物理分离，避免高频试跑挤占正式判题算力 |
+| `agent`（M3） | 并发会话 / 队列任务 | 无状态（会话存 Redis）；受配额与熔断保护，故障不影响刷题与判题 |
+
+### 网络与凭据最小权限清单
+
+* **PostgreSQL（5432）**：仅放行 `core`（及受控迁移 Job）入站；`api`、`judge-worker`、`mail-worker`、`agent` 全部禁止直连。
+* **内部 gRPC（`core :9001`）**：永不暴露公网，仅放行 `api`、`judge-worker`、`agent`；跨主机部署必须启用 mTLS 或同等认证加密。
+* **`go-judge`（5051）**：正式判题池仅放行 `judge-worker`（及 M3 `agent` 对拍），试跑池仅放行 `api`；执行器宿主机/容器**禁止出公网**，不挂云凭据。
+* **公网出口控制**：仅 `agent`（外部 LLM API）与 `mail-worker`（SMTP）允许受控出公网；`core`、`judge-worker`、`go-judge` 全部无公网出口。
+* **迁移与密钥**：生产严格关闭 `CORE_AUTO_MIGRATE`，由独立迁移 Job 先备份后执行；`configs/` 禁止存放密钥，真实凭据经环境变量或密钥管理注入。
+* **中间件与会话加固**：生产 RabbitMQ 至少 3 节点组成集群（quorum queue 才有节点容错）；Redis / RabbitMQ / PG 启用认证与 TLS；浏览器端进入生产前将刷新令牌迁移至 HttpOnly Cookie 并补齐 CSRF 防护。

@@ -265,4 +265,4 @@ atlas migrate lint --dir "file://db/migrations?format=golang-migrate" --dev-url 
 2. 迁移文件成为唯一真源，满足 I13，不需要"schema 改了要记得重新生成"；
 3. 数据层只剩一个薄查询层，`agent`/`judge` 的热路径没有反射与回调开销。
 
-**代价要认**：约 200 行 `filter.go` 需要自己维护；每加一个可过滤字段要同时改 `service` 的声明和 `data` 的白名单。这是显式性的对价。
+**代价要认**：若接入 AIP 过滤，约 200 行 `filter.go` 需要自己维护；每加一个可过滤字段要同时改 `service` 的声明和 `data` 的白名单。这是显式性的对价。
