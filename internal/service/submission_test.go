@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	v1 "github.com/hualinli/leetgo/api/submission/v1"
 	"github.com/hualinli/leetgo/internal/biz"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -146,15 +147,7 @@ func TestReportJudgeResultValidationAndMapping(t *testing.T) {
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := &v1.ReportJudgeResultRequest{
-				JobId: validReq.JobId, State: validReq.State, Verdict: validReq.Verdict,
-				TimeMs: int32Ptr(*validReq.TimeMs), MemoryKb: int32Ptr(*validReq.MemoryKb),
-				PassedCases: int32Ptr(*validReq.PassedCases), TotalCases: int32Ptr(*validReq.TotalCases),
-			}
-			if validReq.FailedCase != nil {
-				fc := *validReq.FailedCase
-				req.FailedCase = &fc
-			}
+			req := proto.CloneOf(validReq)
 			tc.mutate(req)
 			_, err := svc.ReportJudgeResult(t.Context(), req)
 			if !errors.IsBadRequest(err) || errors.Reason(err) != tc.reason.String() || len(repo.reported) != 0 {
