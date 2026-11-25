@@ -10,17 +10,18 @@ import (
 )
 
 type Dispatcher struct {
-	jobs     biz.SubmissionJobRepo
-	publish  func(context.Context, string) error
-	inUse    chan struct{}
-	retry    chan struct{}
-	inFlight sync.WaitGroup
+	jobs     biz.SubmissionJobRepo               // 提交任务的 repo 接口
+	publish  func(context.Context, string) error // 发布提交任务的函数
+	inUse    chan struct{}                       // 正在使用的信号通道
+	retry    chan struct{}                       // 重试的信号通道
+	inFlight sync.WaitGroup                      // 正在执行的提交任务数
 }
 
 func NewDispatcher(jobs biz.SubmissionJobRepo, publisher *Publisher) *Dispatcher {
 	return &Dispatcher{jobs: jobs, publish: publisher.publish, inUse: make(chan struct{}, 1), retry: make(chan struct{}, 1)}
 }
 
+// 将提交任务分发到队列中。
 func (d *Dispatcher) DispatchSubmissionJob(ctx context.Context, id string) {
 	ready := make(chan struct{}, 1)
 	d.inFlight.Go(func() {
@@ -50,8 +51,8 @@ func (d *Dispatcher) DispatchSubmissionJob(ctx context.Context, id string) {
 // Wait 等待服务停止接收请求前已开始的投递完成。
 func (d *Dispatcher) Wait() { d.inFlight.Wait() }
 
+// 启动时恢复遗留任务，处理完后等待失败通知。
 func (d *Dispatcher) Run(ctx context.Context) {
-	// 启动时恢复遗留任务，处理完后等待失败通知。
 	for ctx.Err() == nil {
 		published, err := d.tryPublish(ctx, "", d.publish)
 		if published {

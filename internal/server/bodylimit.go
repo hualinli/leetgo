@@ -6,13 +6,10 @@ import (
 	khttp "github.com/go-kratos/kratos/v3/transport/http"
 )
 
-// maxRequestBodyBytes bounds JSON request bodies before the Kratos decoder
-// reads them.
+// maxRequestBodyBytes 表示请求体大小的最大值，单位为字节。
 const maxRequestBodyBytes = 1 << 20
 
-// limitBody rejects oversized request bodies before any handler or rate
-// limiter runs. Content-Length is checked eagerly; MaxBytesReader covers
-// chunked bodies and the io.ReadAll inside the default decoder.
+// limitBody 用于限制请求体的大小，如果请求体的大小超过了 maxBytes，则返回 413 状态码。
 func limitBody(maxBytes int64) khttp.FilterFunc {
 	return func(next nethttp.Handler) nethttp.Handler {
 		return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {

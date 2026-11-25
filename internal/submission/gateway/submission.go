@@ -36,6 +36,7 @@ func (g *Submissions) GetSubmission(ctx context.Context, req *v1.GetSubmissionRe
 	return g.client.GetOwnedSubmission(ctx, &v1.GetOwnedSubmissionRequest{UserId: userID, Id: req.GetId()})
 }
 
+// subject 用于获取当前用户的 ID。
 func (g *Submissions) subject(ctx context.Context) (string, error) {
 	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {
 		tr.ReplyHeader().Set("Cache-Control", "no-store")

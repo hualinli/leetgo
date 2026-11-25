@@ -2,12 +2,13 @@ package service
 
 import (
 	"context"
-	khttp "github.com/go-kratos/kratos/v3/transport/http"
-	"google.golang.org/grpc/peer"
 	"net"
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	khttp "github.com/go-kratos/kratos/v3/transport/http"
+	"google.golang.org/grpc/peer"
 
 	"github.com/go-kratos/kratos/v3/transport"
 	v1 "github.com/hualinli/leetgo/api/auth/v1"
@@ -172,7 +173,7 @@ func (s *AuthService) RequireAdmin(ctx context.Context) error {
 	return s.uc.RequireAdmin(ctx, id)
 }
 
-// Subject verifies the bearer token on the current request.
+// Subject 用于验证当前请求的 bearer token。
 func (s *AuthService) Subject(ctx context.Context) (string, error) {
 	tr, ok := transport.FromServerContext(ctx)
 	if !ok {

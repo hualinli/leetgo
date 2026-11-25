@@ -20,11 +20,11 @@ type JobMessage struct {
 }
 
 type Publisher struct {
-	url      string
-	conn     *amqp.Connection
-	socket   net.Conn
-	channel  *amqp.Channel
-	returned <-chan amqp.Return
+	url      string             // RabbitMQ 连接 URL
+	conn     *amqp.Connection   // RabbitMQ 连接
+	socket   net.Conn           // RabbitMQ 连接的 socket
+	channel  *amqp.Channel      // RabbitMQ 通道
+	returned <-chan amqp.Return // RabbitMQ 返回的消息
 }
 
 func NewPublisher(url string) (*Publisher, error) {
@@ -39,7 +39,7 @@ func NewPublisher(url string) (*Publisher, error) {
 
 func (p *Publisher) Close() { p.disconnect() }
 
-// publish 由 dispatcher 串行调用，channel 上只保留一条待确认的消息。
+// 将提交任务发布到队列中。
 func (p *Publisher) publish(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -133,7 +133,7 @@ func (p *Publisher) connect(ctx context.Context) error {
 	return nil
 }
 
-// DeclareSubmitQueue 声明判题任务直连交换机、quorum 队列及绑定关系。
+// 声明判题任务直连交换机、quorum 队列及绑定关系。
 func DeclareSubmitQueue(ch *amqp.Channel) error {
 	if err := ch.ExchangeDeclare(SubmitExchange, "direct", true, false, false, false, nil); err != nil {
 		return err
