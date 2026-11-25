@@ -167,6 +167,37 @@ func (p *Processor) loadTestCases(ctx context.Context, jobID, versionID string) 
 	return cases, OutcomeAck, true
 }
 
+// ProcessDeadLetter 消费死信判题任务，将仍处于 queued 的提交原子收口为 failed/SE。
+func (p *Processor) ProcessDeadLetter(ctx context.Context, body []byte) Outcome {
+	var msg queue.JobMessage
+	if err := json.Unmarshal(body, &msg); err != nil || msg.JobID == "" {
+		slog.Error("drop malformed dead-letter judge message", "body_len", len(body), "err", err)
+		return OutcomeReject
+	}
+
+	rpcCtx, cancel := p.rpcContext(ctx)
+	resp, err := p.client.ReportJudgeResult(rpcCtx, &v1.ReportJudgeResultRequest{
+		JobId:   msg.JobID,
+		State:   "failed",
+		Verdict: "SE",
+	})
+	cancel()
+	if err != nil {
+		if isClientRejectError(err) {
+			slog.Error("drop dead-letter judge job rejected by core", "job_id", msg.JobID, "err", err)
+			return OutcomeReject
+		}
+		slog.Warn("report dead-letter judge job failed; retrying", "job_id", msg.JobID, "err", err)
+		return OutcomeRetry
+	}
+	if resp.GetApplied() {
+		slog.Warn("dead-letter judge job marked failed/SE", "job_id", msg.JobID)
+	} else {
+		slog.Info("dead-letter judge job already terminal", "job_id", msg.JobID)
+	}
+	return OutcomeAck
+}
+
 func (p *Processor) reportSystemError(ctx context.Context, jobID string) Outcome {
 	return p.reportResult(ctx, &v1.ReportJudgeResultRequest{
 		JobId:   jobID,

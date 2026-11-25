@@ -11,8 +11,12 @@ import (
 )
 
 const (
-	SubmitExchange = "leetgo.judge"
-	SubmitQueue    = "judge.submit.normal"
+	SubmitExchange       = "leetgo.judge"
+	SubmitQueue          = "judge.submit.normal"
+	DeadLetterExchange   = "leetgo.dlx"
+	DeadLetterQueue      = "judge.dead"
+	DeadLetterRoutingKey = "dead.judge"
+	SubmitDeliveryLimit  = 3
 )
 
 type JobMessage struct {
@@ -133,12 +137,32 @@ func (p *Publisher) connect(ctx context.Context) error {
 	return nil
 }
 
-// 声明判题任务直连交换机、quorum 队列及绑定关系。
+// 声明判题死信与主任务直连交换机、quorum 队列及绑定关系。
 func DeclareSubmitQueue(ch *amqp.Channel) error {
+	if err := ch.ExchangeDeclare(DeadLetterExchange, "direct", true, false, false, false, nil); err != nil {
+		return err
+	}
+	if _, err := ch.QueueDeclare(DeadLetterQueue, true, false, false, false, amqp.Table{
+		"x-queue-type":     "quorum",
+		"x-delivery-limit": int64(-1),
+	}); err != nil {
+		return err
+	}
+	if err := ch.QueueBind(DeadLetterQueue, DeadLetterRoutingKey, DeadLetterExchange, false, nil); err != nil {
+		return err
+	}
+
 	if err := ch.ExchangeDeclare(SubmitExchange, "direct", true, false, false, false, nil); err != nil {
 		return err
 	}
-	if _, err := ch.QueueDeclare(SubmitQueue, true, false, false, false, amqp.Table{"x-queue-type": "quorum"}); err != nil {
+	if _, err := ch.QueueDeclare(SubmitQueue, true, false, false, false, amqp.Table{
+		"x-queue-type":              "quorum",
+		"x-delivery-limit":          int64(SubmitDeliveryLimit),
+		"x-dead-letter-exchange":    DeadLetterExchange,
+		"x-dead-letter-routing-key": DeadLetterRoutingKey,
+		"x-dead-letter-strategy":    "at-least-once",
+		"x-overflow":                "reject-publish",
+	}); err != nil {
 		return err
 	}
 	return ch.QueueBind(SubmitQueue, SubmitQueue, SubmitExchange, false, nil)

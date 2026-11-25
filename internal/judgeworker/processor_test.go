@@ -519,3 +519,122 @@ func TestProcessorInProcessCoreGRPCRoundTrip(t *testing.T) {
 		t.Fatalf("missing job via core gRPC -> %v, want Reject", got)
 	}
 }
+
+func TestProcessorDeadLetterHandling(t *testing.T) {
+	exec := &stubExecutor{}
+	client := &stubSubmissionClient{}
+	proc := judgeworker.NewProcessor(client, exec, nil)
+
+	if got := proc.ProcessDeadLetter(t.Context(), []byte("not-json")); got != judgeworker.OutcomeReject {
+		t.Fatalf("malformed DLQ JSON -> %v, want Reject", got)
+	}
+	if got := proc.ProcessDeadLetter(t.Context(), []byte(`{"job_id":""}`)); got != judgeworker.OutcomeReject {
+		t.Fatalf("empty DLQ job_id -> %v, want Reject", got)
+	}
+	if client.reportCalls != 0 || exec.calls != 0 {
+		t.Fatalf("unexpected calls for malformed DLQ message: report=%d exec=%d", client.reportCalls, exec.calls)
+	}
+
+	client.reportRes = func(context.Context, *v1.ReportJudgeResultRequest) (*v1.ReportJudgeResultResponse, error) {
+		return &v1.ReportJudgeResultResponse{Applied: true}, nil
+	}
+	if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeAck {
+		t.Fatalf("DLQ applied=true -> %v, want Ack", got)
+	}
+	if client.lastReport.GetJobId() != testJobID ||
+		client.lastReport.GetState() != "failed" ||
+		client.lastReport.GetVerdict() != "SE" ||
+		client.lastReport.TimeMs != nil ||
+		client.lastReport.MemoryKb != nil ||
+		client.lastReport.PassedCases != nil ||
+		client.lastReport.TotalCases != nil ||
+		client.lastReport.GetCompileOutput() != "" ||
+		client.lastReport.GetFailedCase() != nil {
+		t.Fatalf("unexpected DLQ SE report: %+v", client.lastReport)
+	}
+
+	client.reportRes = func(context.Context, *v1.ReportJudgeResultRequest) (*v1.ReportJudgeResultResponse, error) {
+		return &v1.ReportJudgeResultResponse{Applied: false}, nil
+	}
+	if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeAck {
+		t.Fatalf("DLQ applied=false -> %v, want Ack", got)
+	}
+
+	for _, err := range []error{
+		status.Error(codes.NotFound, "missing"),
+		status.Error(codes.InvalidArgument, "bad id"),
+	} {
+		client.reportRes = func(context.Context, *v1.ReportJudgeResultRequest) (*v1.ReportJudgeResultResponse, error) {
+			return nil, err
+		}
+		if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeReject {
+			t.Fatalf("DLQ client reject err %v -> %v, want Reject", err, got)
+		}
+	}
+
+	client.reportRes = func(context.Context, *v1.ReportJudgeResultRequest) (*v1.ReportJudgeResultResponse, error) {
+		return nil, status.Error(codes.Unavailable, "core down")
+	}
+	if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeRetry {
+		t.Fatalf("DLQ transient err -> %v, want Retry", got)
+	}
+}
+
+func TestProcessorDeadLetterInProcessCoreGRPC(t *testing.T) {
+	repo := &inMemCoreRepo{
+		task: &biz.JudgeTask{
+			JobID:            testJobID,
+			SubmissionID:     strings.Repeat("B", 26),
+			ProblemVersionID: "01K00000000000000000000101",
+			Language:         "go",
+			Source:           "package main\nfunc main(){}\n",
+			State:            "queued",
+			Mode:             "stdin_stdout",
+			TimeLimitMS:      1500,
+			MemoryLimitKB:    65536,
+		},
+	}
+	coreSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
+		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil)))
+	listener := bufconn.Listen(1 << 20)
+	go func() { _ = coreSrv.Serve(listener) }()
+	t.Cleanup(coreSrv.Server.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///judge-worker-dlq-test",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return listener.DialContext(ctx)
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	proc := judgeworker.NewProcessor(v1.NewInternalSubmissionServiceClient(conn), &stubExecutor{}, nil)
+
+	// 1. queued 状态的死信任务原子标记为 failed / SE 并返回 Ack。
+	if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeAck {
+		t.Fatalf("queued DLQ -> %v, want Ack", got)
+	}
+	if repo.task.State != "failed" || repo.lastReport == nil || repo.lastReport.State != "failed" || repo.lastReport.Verdict != "SE" {
+		t.Fatalf("queued DLQ repo state=%q lastReport=%+v", repo.task.State, repo.lastReport)
+	}
+
+	// 2. 已终态的任务经死信投递时不覆盖原结果，仍返回 Ack。
+	wantTime := int32(10)
+	prior := &biz.JudgeResult{JobID: testJobID, State: "judged", Verdict: "AC", TimeMS: &wantTime}
+	repo.task.State = "judged"
+	repo.lastReport = prior
+	if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeAck {
+		t.Fatalf("terminal DLQ -> %v, want Ack", got)
+	}
+	if repo.task.State != "judged" || repo.lastReport != prior {
+		t.Fatalf("terminal DLQ overwrote state=%q lastReport=%+v", repo.task.State, repo.lastReport)
+	}
+
+	// 3. 不存在的 job_id 经真实 Kratos gRPC 错误返回 Reject。
+	if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, strings.Repeat("C", 26))); got != judgeworker.OutcomeReject {
+		t.Fatalf("missing DLQ job -> %v, want Reject", got)
+	}
+}

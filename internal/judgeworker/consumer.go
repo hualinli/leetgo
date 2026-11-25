@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,12 +13,16 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-const consumerTag = "leetgo-judge-worker"
+const (
+	consumerTag     = "leetgo-judge-worker"
+	deadConsumerTag = "leetgo-judge-dead-worker"
+)
 
-// ConsumerOptions 控制并发度、瞬断重试间隔与停机宽限窗口。
+// ConsumerOptions 控制并发度、重试退避窗口与停机宽限时间。
 type ConsumerOptions struct {
 	Concurrency   int
 	RetryDelay    time.Duration
+	MaxRetryDelay time.Duration
 	ShutdownGrace time.Duration
 }
 
@@ -26,7 +31,10 @@ func (o ConsumerOptions) withDefaults() ConsumerOptions {
 		o.Concurrency = 2
 	}
 	if o.RetryDelay <= 0 {
-		o.RetryDelay = time.Second
+		o.RetryDelay = 2 * time.Second
+	}
+	if o.MaxRetryDelay <= 0 {
+		o.MaxRetryDelay = max(15*time.Second, o.RetryDelay)
 	}
 	if o.ShutdownGrace <= 0 {
 		o.ShutdownGrace = 30 * time.Second
@@ -91,8 +99,25 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 		return false, err
 	}
 
+	dlqCh, err := conn.Channel()
+	if err != nil {
+		return false, err
+	}
+	defer dlqCh.Close()
+	if err := dlqCh.Qos(1, 0, false); err != nil {
+		return false, err
+	}
+	dlqDeliveries, err := dlqCh.Consume(queue.DeadLetterQueue, deadConsumerTag, false, false, false, false, nil)
+	if err != nil {
+		return false, err
+	}
+
+	connCtx, connCancel := context.WithCancel(ctx)
+	defer connCancel()
+
 	var (
 		ackMu      sync.Mutex
+		dlqAckMu   sync.Mutex
 		progressed atomic.Bool
 		errMu      sync.Mutex
 		firstErr   error
@@ -103,18 +128,22 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 			firstErr = e
 		}
 		errMu.Unlock()
+		connCancel()
 	}
 
-	// 收到取消信号时先向 broker 取消订阅以停止新投递，待在飞任务全部落库确认后再关连接。
+	// 收到取消信号时向 broker 同时取消主队列与死信队列订阅，待在飞任务确认后再关连接。
 	stopWatch := make(chan struct{})
 	cancelDone := make(chan struct{})
 	go func() {
 		defer close(cancelDone)
 		select {
-		case <-ctx.Done():
+		case <-connCtx.Done():
 			ackMu.Lock()
 			_ = ch.Cancel(consumerTag, false)
 			ackMu.Unlock()
+			dlqAckMu.Lock()
+			_ = dlqCh.Cancel(deadConsumerTag, false)
+			dlqAckMu.Unlock()
 		case <-stopWatch:
 		}
 	}()
@@ -124,51 +153,42 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 	}()
 
 	var wg sync.WaitGroup
-	for range opts.Concurrency {
-		wg.Go(func() {
-			for d := range deliveries {
-				if ctx.Err() != nil {
-					ackMu.Lock()
-					ackErr := d.Nack(false, true)
-					ackMu.Unlock()
-					if ackErr != nil {
-						recordErr(ackErr)
-					}
-					continue
+	wg.Go(func() {
+		defer connCancel()
+		var mainWg sync.WaitGroup
+		for range opts.Concurrency {
+			mainWg.Go(func() {
+				for d := range deliveries {
+					handleDelivery(ctx, connCtx, opts, d, &ackMu, &progressed, recordErr, proc.ProcessMessage, func() error {
+						delay := retryBackoff(opts.RetryDelay, opts.MaxRetryDelay, deliveryCount(d.Headers), queue.SubmitDeliveryLimit)
+						sleepContext(connCtx, delay)
+						// RabbitMQ 4.3+ 中只有 basic.reject(requeue=true) 计入 quorum 队列投递上限并触发死信。
+						ackMu.Lock()
+						defer ackMu.Unlock()
+						return d.Reject(true)
+					})
 				}
-
-				inFlightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opts.ShutdownGrace)
-				outcome := proc.ProcessMessage(inFlightCtx, d.Body)
-				cancel()
-
-				var ackErr error
-				switch outcome {
-				case OutcomeAck:
-					ackMu.Lock()
-					ackErr = d.Ack(false)
-					ackMu.Unlock()
-					if ackErr == nil {
-						progressed.Store(true)
-					}
-				case OutcomeReject:
-					ackMu.Lock()
-					ackErr = d.Reject(false)
-					ackMu.Unlock()
-					if ackErr == nil {
-						progressed.Store(true)
-					}
-				case OutcomeRetry:
-					sleepContext(ctx, opts.RetryDelay)
-					ackMu.Lock()
-					ackErr = d.Nack(false, true)
-					ackMu.Unlock()
-				}
-				if ackErr != nil {
-					recordErr(ackErr)
-				}
+			})
+		}
+		mainWg.Wait()
+	})
+	wg.Go(func() {
+		defer connCancel()
+		var retryAttempt int64
+		for d := range dlqDeliveries {
+			outcome := handleDelivery(ctx, connCtx, opts, d, &dlqAckMu, &progressed, recordErr, proc.ProcessDeadLetter, func() error {
+				delay := retryBackoff(opts.RetryDelay, opts.MaxRetryDelay, retryAttempt, 0)
+				retryAttempt++
+				sleepContext(connCtx, delay)
+				dlqAckMu.Lock()
+				defer dlqAckMu.Unlock()
+				return d.Nack(false, true)
+			})
+			if outcome != OutcomeRetry {
+				retryAttempt = 0
 			}
-		})
-	}
+		}
+	})
 	wg.Wait()
 
 	if ctx.Err() != nil {
@@ -181,6 +201,113 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 		return progressed.Load(), err
 	}
 	return progressed.Load(), errors.New("judge queue connection closed")
+}
+
+func handleDelivery(
+	ctx context.Context,
+	connCtx context.Context,
+	opts ConsumerOptions,
+	d amqp.Delivery,
+	ackMu *sync.Mutex,
+	progressed *atomic.Bool,
+	recordErr func(error),
+	process func(context.Context, []byte) Outcome,
+	onRetry func() error,
+) Outcome {
+	if connCtx.Err() != nil {
+		ackMu.Lock()
+		ackErr := d.Nack(false, true)
+		ackMu.Unlock()
+		if ackErr != nil {
+			recordErr(ackErr)
+		}
+		return OutcomeRetry
+	}
+
+	inFlightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opts.ShutdownGrace)
+	outcome := process(inFlightCtx, d.Body)
+	cancel()
+
+	var ackErr error
+	switch outcome {
+	case OutcomeAck, OutcomeReject:
+		ackMu.Lock()
+		if outcome == OutcomeAck {
+			ackErr = d.Ack(false)
+		} else {
+			ackErr = d.Reject(false)
+		}
+		ackMu.Unlock()
+		if ackErr == nil {
+			progressed.Store(true)
+		}
+	case OutcomeRetry:
+		ackErr = onRetry()
+	}
+	if ackErr != nil {
+		recordErr(ackErr)
+	}
+	return outcome
+}
+
+func deliveryCount(headers amqp.Table) int64 {
+	if len(headers) == 0 {
+		return 0
+	}
+	raw, ok := headers["x-delivery-count"]
+	if !ok || raw == nil {
+		return 0
+	}
+	switch v := raw.(type) {
+	case int64:
+		return max(v, 0)
+	case int32:
+		return max(int64(v), 0)
+	case int16:
+		return max(int64(v), 0)
+	case int8:
+		return max(int64(v), 0)
+	case int:
+		return max(int64(v), 0)
+	case uint64:
+		if v > math.MaxInt64 {
+			return math.MaxInt64
+		}
+		return int64(v)
+	case uint32:
+		return int64(v)
+	default:
+		return 0
+	}
+}
+
+func retryBackoff(base, maxDelay time.Duration, attempt, limit int64) time.Duration {
+	if base <= 0 {
+		return 0
+	}
+	if limit > 0 && attempt >= limit {
+		return 0
+	}
+	if attempt < 0 {
+		attempt = 0
+	}
+	if maxDelay > 0 && base > maxDelay {
+		return maxDelay
+	}
+	delay := base
+	for i := int64(0); i < attempt && i < 30; i++ {
+		if maxDelay > 0 && delay > maxDelay/2 {
+			return maxDelay
+		}
+		if delay > math.MaxInt64/2 {
+			return time.Duration(math.MaxInt64)
+		}
+		delay *= 2
+	}
+	if maxDelay > 0 && delay > maxDelay {
+		return maxDelay
+	}
+	return delay
 }
 
 func sleepContext(ctx context.Context, d time.Duration) bool {

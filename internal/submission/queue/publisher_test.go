@@ -37,6 +37,13 @@ func TestSubmissionPublisherRabbitMQ(t *testing.T) {
 	}
 	defer ch.Close()
 
+	if _, err := ch.QueuePurge(SubmitQueue, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ch.QueuePurge(DeadLetterQueue, false); err != nil {
+		t.Fatal(err)
+	}
+
 	id := strings.Repeat("A", 26)
 	if err := ch.QueueUnbind(SubmitQueue, SubmitQueue, SubmitExchange, nil); err != nil {
 		t.Fatal(err)
@@ -57,5 +64,39 @@ func TestSubmissionPublisherRabbitMQ(t *testing.T) {
 	}
 	if body.JobID != id || msg.MessageId != id || msg.DeliveryMode != amqp.Persistent {
 		t.Fatalf("unexpected job message: %+v", msg)
+	}
+
+	dlqID := strings.Repeat("B", 26)
+	if err := pub.publish(ctx, dlqID); err != nil {
+		t.Fatal(err)
+	}
+	rejectedMsg, ok, err := ch.Get(SubmitQueue, false)
+	if err != nil || !ok {
+		t.Fatalf("read submit queue for reject: delivered = %t, error = %v", ok, err)
+	}
+	if err := rejectedMsg.Reject(false); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		deadMsg, ok, err := ch.Get(DeadLetterQueue, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok {
+			var deadBody JobMessage
+			if err := json.Unmarshal(deadMsg.Body, &deadBody); err != nil {
+				t.Fatal(err)
+			}
+			if deadBody.JobID != dlqID {
+				t.Fatalf("unexpected dead-letter job message: %+v", deadBody)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for message %s in %s", dlqID, DeadLetterQueue)
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 }
