@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,9 +38,13 @@ func TestSubmissionAPI(t *testing.T) {
 		Language: "python", Source: "print(3)\n", State: "queued", CreatedAt: time.Now().UTC(),
 	}
 	const jobID = "job-for-sum"
+	firstACAt := record.CreatedAt.Add(-time.Minute)
 	dispatched := make(submissionDispatchProbe, 1)
 	core := NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(submissionStoreProbe{owner: owner, record: record, jobID: jobID}, dispatched)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(submissionStoreProbe{
+			owner: owner, record: record, jobID: jobID,
+			statuses: []biz.UserProblemStatus{{Slug: "sum", Status: "solved", FirstACAt: &firstACAt}},
+		}, dispatched)))
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = core.Serve(listener) }()
 	t.Cleanup(core.Server.Stop)
@@ -114,13 +119,63 @@ func TestSubmissionAPI(t *testing.T) {
 			}
 		})
 	}
+
+	const statusesPath = "/v1/users/me/problem-statuses"
+	for _, tc := range []struct {
+		name, query string
+		user        uuid.UUID
+		want        int
+	}{
+		{"anonymous statuses", "", uuid.Nil, http.StatusUnauthorized},
+		{"invalid status filter", "?status=invalid", owner, http.StatusBadRequest},
+		{"owner statuses with query filters", "?status=solved&slugs=sum&slugs=two-sum", owner, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, statusesPath+tc.query, nil)
+			req.Header.Set("X-User-Id", owner.String())
+			if tc.user != uuid.Nil {
+				token, _, err := jwt.Sign(tc.user.String(), time.Minute)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			rec := httptest.NewRecorder()
+			api.ServeHTTP(rec, req)
+			if rec.Code != tc.want || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("status = %d, want %d; headers = %v; body = %s", rec.Code, tc.want, rec.Header(), rec.Body.String())
+			}
+			if tc.want != http.StatusOK {
+				return
+			}
+			var got v1.ListProblemStatusesResponse
+			if err := protojson.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.GetStatuses()) != 1 || got.GetStatuses()[0].GetSlug() != "sum" ||
+				got.GetStatuses()[0].GetStatus() != "solved" || !got.GetStatuses()[0].GetFirstAcAt().AsTime().Equal(firstACAt) {
+				t.Fatalf("unexpected statuses response: %v", &got)
+			}
+		})
+	}
 }
 
 type submissionStoreProbe struct {
 	biz.SubmissionRepo
-	owner  uuid.UUID
-	record biz.Submission
-	jobID  string
+	owner    uuid.UUID
+	record   biz.Submission
+	jobID    string
+	statuses []biz.UserProblemStatus
+}
+
+func (p submissionStoreProbe) ListUserProblemStatuses(_ context.Context, user uuid.UUID, status string, slugs []string) ([]biz.UserProblemStatus, error) {
+	if user != p.owner {
+		return nil, nil
+	}
+	if status != "solved" || !slices.Equal(slugs, []string{"sum", "two-sum"}) {
+		return nil, biz.ErrSubmissionInvalidStatus
+	}
+	return p.statuses, nil
 }
 
 func (p submissionStoreProbe) CreateSubmission(_ context.Context, user uuid.UUID, input biz.Submission) (*biz.Submission, string, error) {

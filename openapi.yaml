@@ -346,6 +346,32 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/auth.v1.UserProfile'
+    /v1/users/me/problem-statuses:
+        get:
+            tags:
+                - SubmissionService
+            description: 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
+            operationId: SubmissionService_ListProblemStatuses
+            parameters:
+                - name: status
+                  in: query
+                  description: 可选筛选：attempted 或 solved；留空返回全部。
+                  schema:
+                    type: string
+                - name: slugs
+                  in: query
+                  description: 可选按题目 slug 批量筛选（最多 100 个）。
+                  schema:
+                    type: array
+                    items:
+                        type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/submission.v1.ListProblemStatusesResponse'
 components:
     schemas:
         auth.v1.ChangePasswordRequest:
@@ -649,6 +675,13 @@ components:
                     type: string
                 truncated:
                     type: boolean
+        submission.v1.ListProblemStatusesResponse:
+            type: object
+            properties:
+                statuses:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.UserProblemStatus'
         submission.v1.Submission:
             type: object
             properties:
@@ -689,6 +722,18 @@ components:
                     $ref: '#/components/schemas/submission.v1.FailedCase'
                 judgedAt:
                     type: string
+                    format: date-time
+        submission.v1.UserProblemStatus:
+            type: object
+            properties:
+                slug:
+                    type: string
+                status:
+                    type: string
+                    description: attempted 或 solved。
+                firstAcAt:
+                    type: string
+                    description: 仅 status=solved 时有值。
                     format: date-time
 tags:
     - name: AuthService

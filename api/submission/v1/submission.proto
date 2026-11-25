@@ -24,6 +24,11 @@ service SubmissionService {
   rpc GetSubmission(GetSubmissionRequest) returns (Submission) {
     option (google.api.http) = {get: "/v1/submissions/{id}"};
   }
+
+  // 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
+  rpc ListProblemStatuses(ListProblemStatusesRequest) returns (ListProblemStatusesResponse) {
+    option (google.api.http) = {get: "/v1/users/me/problem-statuses"};
+  }
 }
 
 message CreateSubmissionRequest {
@@ -38,6 +43,17 @@ message GetSubmissionRequest {
   string id = 1;
 }
 
+message ListProblemStatusesRequest {
+  // 可选筛选：attempted 或 solved；留空返回全部。
+  string status = 1;
+  // 可选按题目 slug 批量筛选（最多 100 个）。
+  repeated string slugs = 2;
+}
+
+message ListProblemStatusesResponse {
+  repeated UserProblemStatus statuses = 1;
+}
+
 // 只在 core 的内部 gRPC 端口注册。用户身份由 api 进程验证后传入。
 service InternalSubmissionService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -47,6 +63,9 @@ service InternalSubmissionService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetOwnedSubmission(GetOwnedSubmissionRequest) returns (Submission);
+
+  // 供 api 进程查询指定用户的题目完成状态。
+  rpc ListOwnedProblemStatuses(ListOwnedProblemStatusesRequest) returns (ListOwnedProblemStatusesResponse);
 
   // 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
   rpc GetJudgeTask(GetJudgeTaskRequest) returns (GetJudgeTaskResponse);
@@ -68,6 +87,24 @@ message CreateOwnedSubmissionRequest {
 message GetOwnedSubmissionRequest {
   string user_id = 1;
   string id = 2;
+}
+
+message ListOwnedProblemStatusesRequest {
+  string user_id = 1;
+  string status = 2;
+  repeated string slugs = 3;
+}
+
+message ListOwnedProblemStatusesResponse {
+  repeated UserProblemStatus statuses = 1;
+}
+
+message UserProblemStatus {
+  string slug = 1;
+  // attempted 或 solved。
+  string status = 2;
+  // 仅 status=solved 时有值。
+  google.protobuf.Timestamp first_ac_at = 3;
 }
 
 message GetJudgeTaskRequest {

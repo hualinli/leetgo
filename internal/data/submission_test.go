@@ -7,12 +7,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/google/uuid"
 	"github.com/hualinli/leetgo/db/migrations"
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/conf"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestSubmissionMigrationPostgres(t *testing.T) {
@@ -491,5 +494,347 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 	if err != nil || got2.State != "failed" || got2.Verdict != "SE" || got2.JudgedAt == nil ||
 		got2.TimeMS != nil || got2.MemoryKB != nil || got2.PassedCases != nil || got2.TotalCases != nil || got2.FailedCase != nil {
 		t.Fatalf("unexpected failed/SE submission: %+v, %v", got2, err)
+	}
+}
+
+func TestUserProblemStatusMigrationPostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	source, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.Migrate(13); err != nil {
+		t.Fatal(err)
+	}
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	ctx := t.Context()
+	users := NewUserRepo(data)
+	user1, err := users.CreateUser(ctx, &biz.User{Email: "status-u1@example.com", Nickname: "u1", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user2, err := users.CreateUser(ctx, &biz.User{Email: "status-u2@example.com", Nickname: "u2", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	problems := NewProblemRepo(data)
+	for _, item := range []struct {
+		slug, title string
+	}{
+		{"mig-prob-a", "迁移题 A"},
+		{"mig-prob-b", "迁移题 B"},
+		{"mig-prob-c", "迁移题 C"},
+	} {
+		if _, err := problems.CreatePublished(ctx, biz.Problem{
+			Slug: item.slug, Title: item.title, Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
+			TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	problemIDs := map[string]string{}
+	versionIDs := map[string]string{}
+	for _, slug := range []string{"mig-prob-a", "mig-prob-b", "mig-prob-c"} {
+		var pid, vid string
+		if err := data.pool.QueryRow(ctx, `SELECT id, current_version_id FROM problem WHERE slug = $1`, slug).Scan(&pid, &vid); err != nil {
+			t.Fatal(err)
+		}
+		problemIDs[slug] = pid
+		versionIDs[slug] = vid
+	}
+
+	tWA := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	tAC1 := time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)
+	tAC2 := time.Date(2026, 1, 3, 10, 0, 0, 0, time.UTC)
+	insertSub := func(uid uuid.UUID, slug, state string, verdict *string, judgedAt *time.Time) {
+		if _, err := data.pool.Exec(ctx, `INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, code, state, verdict, judged_at)
+			VALUES ($1, $2, $3, $4, 'python', 'print(1)', $5, $6, $7)`,
+			newRecordID(), uid, problemIDs[slug], versionIDs[slug], state, verdict, judgedAt); err != nil {
+			t.Fatalf("insert historical submission (%s, %s): %v", slug, state, err)
+		}
+	}
+	strPtr := func(s string) *string { return &s }
+
+	// user1: prob-a 有 WA + 两笔不同时间的 AC；prob-b 仅 WA + SE；prob-c 仅 SE + queued。
+	insertSub(user1.ID, "mig-prob-a", "judged", strPtr("WA"), &tWA)
+	insertSub(user1.ID, "mig-prob-a", "judged", strPtr("AC"), &tAC1)
+	insertSub(user1.ID, "mig-prob-a", "judged", strPtr("AC"), &tAC2)
+	insertSub(user1.ID, "mig-prob-b", "judged", strPtr("WA"), &tWA)
+	insertSub(user1.ID, "mig-prob-b", "failed", strPtr("SE"), &tAC1)
+	insertSub(user1.ID, "mig-prob-c", "failed", strPtr("SE"), &tAC1)
+	insertSub(user1.ID, "mig-prob-c", "queued", nil, nil)
+	// user2: prob-a 仅 WA。
+	insertSub(user2.ID, "mig-prob-a", "judged", strPtr("WA"), &tWA)
+
+	verifyBackfill := func() {
+		var exists bool
+		if err := data.pool.QueryRow(ctx, `SELECT to_regclass('user_problem_status') IS NOT NULL`).Scan(&exists); err != nil || !exists {
+			t.Fatalf("user_problem_status exists = %t, err = %v", exists, err)
+		}
+
+		type rowKey struct {
+			uid  uuid.UUID
+			slug string
+		}
+		got := map[rowKey]biz.UserProblemStatus{}
+		rows, err := data.pool.Query(ctx, `SELECT ups.user_id, p.slug, ups.status, ups.first_ac_at
+			FROM user_problem_status ups JOIN problem p ON p.id = ups.problem_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var uid uuid.UUID
+			var slug, status string
+			var firstAC *time.Time
+			if err := rows.Scan(&uid, &slug, &status, &firstAC); err != nil {
+				t.Fatal(err)
+			}
+			got[rowKey{uid: uid, slug: slug}] = biz.UserProblemStatus{Slug: slug, Status: status, FirstACAt: firstAC}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(got) != 3 {
+			t.Fatalf("backfilled row count = %d, want 3: %+v", len(got), got)
+		}
+		u1a, ok := got[rowKey{uid: user1.ID, slug: "mig-prob-a"}]
+		if !ok || u1a.Status != "solved" || u1a.FirstACAt == nil || !u1a.FirstACAt.Equal(tAC1) {
+			t.Fatalf("user1 prob-a = %+v, ok=%t, want solved at %v", u1a, ok, tAC1)
+		}
+		u1b, ok := got[rowKey{uid: user1.ID, slug: "mig-prob-b"}]
+		if !ok || u1b.Status != "attempted" || u1b.FirstACAt != nil {
+			t.Fatalf("user1 prob-b = %+v, ok=%t, want attempted with nil first_ac_at", u1b, ok)
+		}
+		u2a, ok := got[rowKey{uid: user2.ID, slug: "mig-prob-a"}]
+		if !ok || u2a.Status != "attempted" || u2a.FirstACAt != nil {
+			t.Fatalf("user2 prob-a = %+v, ok=%t, want attempted with nil first_ac_at", u2a, ok)
+		}
+	}
+
+	if err := m.Migrate(14); err != nil {
+		t.Fatalf("upgrade 13 -> 14: %v", err)
+	}
+	verifyBackfill()
+
+	// 验证 CHECK 约束拦截非法状态与时间戳组合。
+	invalidStatuses := []struct {
+		name      string
+		status    string
+		firstACAt *time.Time
+	}{
+		{"attempted with first_ac_at", "attempted", &tAC1},
+		{"solved without first_ac_at", "solved", nil},
+		{"unknown status", "unknown", nil},
+	}
+	for _, tc := range invalidStatuses {
+		if _, err := data.pool.Exec(ctx, `INSERT INTO user_problem_status (user_id, problem_id, status, first_ac_at)
+			VALUES ($1, $2, $3, $4)`, user1.ID, problemIDs["mig-prob-c"], tc.status, tc.firstACAt); err == nil {
+			t.Fatalf("%s unexpectedly succeeded", tc.name)
+		}
+	}
+
+	// 验证 14 -> 13 -> 14 往返回滚与再回填。
+	if err := m.Migrate(13); err != nil {
+		t.Fatalf("downgrade 14 -> 13: %v", err)
+	}
+	var stillExists bool
+	if err := data.pool.QueryRow(ctx, `SELECT to_regclass('user_problem_status') IS NOT NULL`).Scan(&stillExists); err != nil || stillExists {
+		t.Fatalf("table still exists after downgrade = %t, err = %v", stillExists, err)
+	}
+	if err := m.Migrate(14); err != nil {
+		t.Fatalf("re-upgrade 13 -> 14: %v", err)
+	}
+	verifyBackfill()
+}
+
+func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	ctx := t.Context()
+
+	users := NewUserRepo(data)
+	user1, err := users.CreateUser(ctx, &biz.User{Email: "life-u1@example.com", Nickname: "u1", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user2, err := users.CreateUser(ctx, &biz.User{Email: "life-u2@example.com", Nickname: "u2", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	problems := NewProblemRepo(data)
+	for _, slug := range []string{"life-a", "life-b", "life-c", "life-archived"} {
+		if _, err := problems.CreatePublished(ctx, biz.Problem{
+			Slug: slug, Title: slug, Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
+			TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	submissions := NewSubmissionRepo(data)
+	submitAndReport := func(uid uuid.UUID, slug, state, verdict string) (string, bool) {
+		sub, jobID, err := submissions.CreateSubmission(ctx, uid, biz.Submission{
+			Slug: slug, Language: "python", Source: "print(1)\n",
+		})
+		if err != nil {
+			t.Fatalf("CreateSubmission(%s): %v", slug, err)
+		}
+		if state == "" {
+			return jobID, false
+		}
+		applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
+			JobID: jobID, State: state, Verdict: verdict,
+		})
+		if err != nil {
+			t.Fatalf("ReportJudgeResult(%s, %s/%s): %v", sub.ID, state, verdict, err)
+		}
+		return jobID, applied
+	}
+	lookupStatus := func(uid uuid.UUID, slug string) (string, *time.Time, bool) {
+		var status string
+		var firstAC *time.Time
+		err := data.pool.QueryRow(ctx, `SELECT ups.status, ups.first_ac_at
+			FROM user_problem_status ups
+			JOIN problem p ON p.id = ups.problem_id
+			WHERE ups.user_id = $1 AND p.slug = $2`, uid, slug).Scan(&status, &firstAC)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil, false
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status, firstAC, true
+	}
+
+	// 1. queued 与 failed/SE 均不写 user_problem_status。
+	jobSE, _ := submitAndReport(user1.ID, "life-a", "", "")
+	if _, _, ok := lookupStatus(user1.ID, "life-a"); ok {
+		t.Fatal("queued submission unexpectedly wrote user_problem_status")
+	}
+	if applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobSE, State: "failed", Verdict: "SE"}); err != nil || !applied {
+		t.Fatalf("ReportJudgeResult SE = %t, %v", applied, err)
+	}
+	if _, _, ok := lookupStatus(user1.ID, "life-a"); ok {
+		t.Fatal("failed/SE submission unexpectedly wrote user_problem_status")
+	}
+
+	// 2. 首次 WA 写入 attempted，重复投递同 job 的 AC 不覆盖且不升级 status。
+	jobWA1, applied := submitAndReport(user1.ID, "life-a", "judged", "WA")
+	if !applied {
+		t.Fatal("WA1 was not applied")
+	}
+	if status, firstAC, ok := lookupStatus(user1.ID, "life-a"); !ok || status != "attempted" || firstAC != nil {
+		t.Fatalf("after WA1: ok=%t status=%q firstAC=%v", ok, status, firstAC)
+	}
+	if appliedDup, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobWA1, State: "judged", Verdict: "AC"}); err != nil || appliedDup {
+		t.Fatalf("duplicate AC report on WA1 = %t, %v, want false, nil", appliedDup, err)
+	}
+	if status, firstAC, ok := lookupStatus(user1.ID, "life-a"); !ok || status != "attempted" || firstAC != nil {
+		t.Fatalf("after duplicate AC on WA1: ok=%t status=%q firstAC=%v", ok, status, firstAC)
+	}
+
+	// 3. 再次 TLE 保持 attempted。
+	if _, applied := submitAndReport(user1.ID, "life-a", "judged", "TLE"); !applied {
+		t.Fatal("TLE was not applied")
+	}
+	if status, firstAC, ok := lookupStatus(user1.ID, "life-a"); !ok || status != "attempted" || firstAC != nil {
+		t.Fatalf("after TLE: ok=%t status=%q firstAC=%v", ok, status, firstAC)
+	}
+
+	// 4. 首次 AC 升级为 solved，first_ac_at 与该笔提交 judged_at 对齐。
+	subAC1, jobAC1, err := submissions.CreateSubmission(ctx, user1.ID, biz.Submission{
+		Slug: "life-a", Language: "python", Source: "print(1)\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobAC1, State: "judged", Verdict: "AC"}); err != nil || !applied {
+		t.Fatalf("AC1 report = %t, %v", applied, err)
+	}
+	ownedAC1, err := submissions.GetOwnedSubmission(ctx, user1.ID, subAC1.ID)
+	if err != nil || ownedAC1.JudgedAt == nil {
+		t.Fatalf("GetOwnedSubmission AC1 = %+v, %v", ownedAC1, err)
+	}
+	statusAfterAC1, firstACAt, ok := lookupStatus(user1.ID, "life-a")
+	if !ok || statusAfterAC1 != "solved" || firstACAt == nil || !firstACAt.Equal(*ownedAC1.JudgedAt) {
+		t.Fatalf("after AC1: ok=%t status=%q firstAC=%v want=%v", ok, statusAfterAC1, firstACAt, ownedAC1.JudgedAt)
+	}
+
+	// 5. solved 之后再提交 WA 或 AC，不改写 status 也不覆盖 first_ac_at。
+	submitAndReport(user1.ID, "life-a", "judged", "WA")
+	submitAndReport(user1.ID, "life-a", "judged", "AC")
+	statusFinal, firstACFinal, ok := lookupStatus(user1.ID, "life-a")
+	if !ok || statusFinal != "solved" || firstACFinal == nil || !firstACFinal.Equal(*firstACAt) {
+		t.Fatalf("after subsequent WA/AC: ok=%t status=%q firstAC=%v want=%v", ok, statusFinal, firstACFinal, firstACAt)
+	}
+
+	// 6. 验证 ListUserProblemStatuses（含筛选、slugs 批量、跨用户隔离、已下架题保留、排序）。
+	submitAndReport(user1.ID, "life-b", "judged", "WA")
+	submitAndReport(user1.ID, "life-archived", "judged", "AC")
+	if err := problems.ArchiveProblem(ctx, "life-archived"); err != nil {
+		t.Fatal(err)
+	}
+	submitAndReport(user2.ID, "life-b", "judged", "AC")
+
+	allU1, err := submissions.ListUserProblemStatuses(ctx, user1.ID, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allU1) != 3 ||
+		allU1[0].Slug != "life-a" || allU1[0].Status != "solved" || allU1[0].FirstACAt == nil || !allU1[0].FirstACAt.Equal(*firstACAt) ||
+		allU1[1].Slug != "life-b" || allU1[1].Status != "attempted" || allU1[1].FirstACAt != nil ||
+		allU1[2].Slug != "life-archived" || allU1[2].Status != "solved" || allU1[2].FirstACAt == nil {
+		t.Fatalf("allU1 = %+v", allU1)
+	}
+
+	solvedU1, err := submissions.ListUserProblemStatuses(ctx, user1.ID, "solved", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(solvedU1) != 2 || solvedU1[0].Slug != "life-a" || solvedU1[1].Slug != "life-archived" {
+		t.Fatalf("solvedU1 = %+v", solvedU1)
+	}
+
+	attemptedU1, err := submissions.ListUserProblemStatuses(ctx, user1.ID, "attempted", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attemptedU1) != 1 || attemptedU1[0].Slug != "life-b" {
+		t.Fatalf("attemptedU1 = %+v", attemptedU1)
+	}
+
+	filteredSlugs, err := submissions.ListUserProblemStatuses(ctx, user1.ID, "", []string{"life-c", "life-b", "life-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filteredSlugs) != 2 || filteredSlugs[0].Slug != "life-a" || filteredSlugs[1].Slug != "life-b" {
+		t.Fatalf("filteredSlugs = %+v", filteredSlugs)
+	}
+
+	emptyFilter, err := submissions.ListUserProblemStatuses(ctx, user1.ID, "solved", []string{"life-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(emptyFilter) != 0 {
+		t.Fatalf("emptyFilter = %+v, want empty", emptyFilter)
 	}
 }

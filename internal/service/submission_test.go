@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -20,18 +21,31 @@ const (
 
 type fakeSubmissionRepo struct {
 	biz.SubmissionRepo
-	task        *biz.JudgeTask
-	taskCalls   int
-	cases       []biz.JudgeTestCase
-	casesCalls  int
-	reported    []biz.JudgeResult
-	applied     bool
-	owned       *biz.Submission
-	lastVersion string
+	task             *biz.JudgeTask
+	taskCalls        int
+	cases            []biz.JudgeTestCase
+	casesCalls       int
+	reported         []biz.JudgeResult
+	applied          bool
+	owned            *biz.Submission
+	lastVersion      string
+	statuses         []biz.UserProblemStatus
+	statusesCalls    int
+	lastStatusUser   uuid.UUID
+	lastStatusFilter string
+	lastStatusSlugs  []string
 }
 
 func (r *fakeSubmissionRepo) GetOwnedSubmission(context.Context, uuid.UUID, string) (*biz.Submission, error) {
 	return r.owned, nil
+}
+
+func (r *fakeSubmissionRepo) ListUserProblemStatuses(_ context.Context, userID uuid.UUID, status string, slugs []string) ([]biz.UserProblemStatus, error) {
+	r.statusesCalls++
+	r.lastStatusUser = userID
+	r.lastStatusFilter = status
+	r.lastStatusSlugs = append([]string(nil), slugs...)
+	return r.statuses, nil
 }
 
 func (r *fakeSubmissionRepo) GetJudgeTask(context.Context, string) (*biz.JudgeTask, error) {
@@ -211,5 +225,87 @@ func TestGetOwnedSubmissionMapsResultFields(t *testing.T) {
 		got.GetJudgedAt().AsTime() != judgedAt ||
 		got.GetFailedCase().GetKind() != "edge" || got.GetFailedCase().GetOrdinal() != 2 || !got.GetFailedCase().GetTruncated() {
 		t.Fatalf("unexpected mapped submission: %+v", got)
+	}
+}
+
+func TestListOwnedProblemStatuses(t *testing.T) {
+	firstAC := time.Unix(1700000100, 0).UTC()
+	repo := &fakeSubmissionRepo{
+		statuses: []biz.UserProblemStatus{
+			{Slug: "sum", Status: "solved", FirstACAt: &firstAC},
+			{Slug: "two-sum", Status: "attempted"},
+		},
+	}
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	validUserID := uuid.New()
+
+	invalidCases := []struct {
+		name   string
+		req    *v1.ListOwnedProblemStatusesRequest
+		reason string
+	}{
+		{
+			name:   "invalid user_id",
+			req:    &v1.ListOwnedProblemStatusesRequest{UserId: "not-a-uuid"},
+			reason: biz.ErrUserInvalidArgument.Reason,
+		},
+		{
+			name:   "invalid status pending",
+			req:    &v1.ListOwnedProblemStatusesRequest{UserId: validUserID.String(), Status: "pending"},
+			reason: v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_STATUS.String(),
+		},
+		{
+			name:   "invalid status AC",
+			req:    &v1.ListOwnedProblemStatusesRequest{UserId: validUserID.String(), Status: "AC"},
+			reason: v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_STATUS.String(),
+		},
+		{
+			name:   "invalid slug format",
+			req:    &v1.ListOwnedProblemStatusesRequest{UserId: validUserID.String(), Slugs: []string{"sum", "Bad_Slug"}},
+			reason: biz.ErrProblemInvalidSlug.Reason,
+		},
+		{
+			name:   "empty slug in list",
+			req:    &v1.ListOwnedProblemStatusesRequest{UserId: validUserID.String(), Slugs: []string{""}},
+			reason: biz.ErrProblemInvalidSlug.Reason,
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.ListOwnedProblemStatuses(t.Context(), tc.req)
+			if !errors.IsBadRequest(err) || errors.Reason(err) != tc.reason || repo.statusesCalls != 0 {
+				t.Fatalf("got err = %v (reason=%q), calls = %d, want reason=%q", err, errors.Reason(err), repo.statusesCalls, tc.reason)
+			}
+		})
+	}
+
+	tooManySlugs := make([]string, maxStatusFilterSlugs+1)
+	for i := range tooManySlugs {
+		tooManySlugs[i] = fmt.Sprintf("prob-%d", i+1)
+	}
+	if _, err := svc.ListOwnedProblemStatuses(t.Context(), &v1.ListOwnedProblemStatusesRequest{
+		UserId: validUserID.String(), Slugs: tooManySlugs,
+	}); !errors.IsBadRequest(err) || errors.Reason(err) != biz.ErrProblemInvalidSlug.Reason || repo.statusesCalls != 0 {
+		t.Fatalf("too many slugs err = %v, calls = %d", err, repo.statusesCalls)
+	}
+
+	resp, err := svc.ListOwnedProblemStatuses(t.Context(), &v1.ListOwnedProblemStatusesRequest{
+		UserId: validUserID.String(),
+		Status: "solved",
+		Slugs:  []string{"sum", "two-sum", "sum"},
+	})
+	if err != nil {
+		t.Fatalf("ListOwnedProblemStatuses = %v", err)
+	}
+	if repo.statusesCalls != 1 || repo.lastStatusUser != validUserID || repo.lastStatusFilter != "solved" ||
+		!reflect.DeepEqual(repo.lastStatusSlugs, []string{"sum", "two-sum"}) {
+		t.Fatalf("unexpected repo call: calls=%d user=%v status=%q slugs=%v",
+			repo.statusesCalls, repo.lastStatusUser, repo.lastStatusFilter, repo.lastStatusSlugs)
+	}
+	got := resp.GetStatuses()
+	if len(got) != 2 ||
+		got[0].GetSlug() != "sum" || got[0].GetStatus() != "solved" || got[0].GetFirstAcAt() == nil || !got[0].GetFirstAcAt().AsTime().Equal(firstAC) ||
+		got[1].GetSlug() != "two-sum" || got[1].GetStatus() != "attempted" || got[1].GetFirstAcAt() != nil {
+		t.Fatalf("unexpected mapped statuses: %+v", got)
 	}
 }

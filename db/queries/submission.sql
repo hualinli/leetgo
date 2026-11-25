@@ -43,21 +43,51 @@ ORDER BY CASE kind
          END,
          ordinal;
 
--- name: CompleteSubmissionByJob :execrows
-UPDATE submission s
-SET state = sqlc.arg(state),
-    verdict = sqlc.arg(verdict),
-    time_ms = sqlc.narg(time_ms),
-    memory_kb = sqlc.narg(memory_kb),
-    passed_cases = sqlc.narg(passed_cases),
-    total_cases = sqlc.narg(total_cases),
-    compile_output = sqlc.narg(compile_output),
-    failed_case = sqlc.narg(failed_case),
-    judged_at = clock_timestamp()
-FROM judge_job j
-WHERE j.id = sqlc.arg(job_id)
-  AND s.id = j.submission_id
-  AND s.state = 'queued';
+-- name: CompleteSubmissionByJob :one
+WITH updated AS (
+    UPDATE submission s
+    SET state = sqlc.arg(state),
+        verdict = sqlc.arg(verdict),
+        time_ms = sqlc.narg(time_ms),
+        memory_kb = sqlc.narg(memory_kb),
+        passed_cases = sqlc.narg(passed_cases),
+        total_cases = sqlc.narg(total_cases),
+        compile_output = sqlc.narg(compile_output),
+        failed_case = sqlc.narg(failed_case),
+        judged_at = clock_timestamp()
+    FROM judge_job j
+    WHERE j.id = sqlc.arg(job_id)
+      AND s.id = j.submission_id
+      AND s.state = 'queued'
+    RETURNING s.user_id, s.problem_id, s.state, s.verdict, s.judged_at
+),
+upserted AS (
+    INSERT INTO user_problem_status (user_id, problem_id, status, first_ac_at)
+    SELECT u.user_id,
+           u.problem_id,
+           CASE WHEN u.verdict = 'AC' THEN 'solved'::text ELSE 'attempted'::text END,
+           CASE WHEN u.verdict = 'AC' THEN u.judged_at ELSE NULL::timestamptz END
+    FROM updated u
+    WHERE u.state = 'judged'
+    ON CONFLICT (user_id, problem_id) DO UPDATE
+    SET status = 'solved',
+        first_ac_at = COALESCE(user_problem_status.first_ac_at, EXCLUDED.first_ac_at)
+    WHERE EXCLUDED.status = 'solved'
+      AND user_problem_status.status <> 'solved'
+)
+SELECT COUNT(*)::bigint FROM updated;
+
+-- name: ListUserProblemStatuses :many
+SELECT p.slug, ups.status, ups.first_ac_at
+FROM user_problem_status ups
+JOIN problem p ON p.id = ups.problem_id
+WHERE ups.user_id = sqlc.arg(user_id)
+  AND (sqlc.arg(status)::text = '' OR ups.status = sqlc.arg(status)::text)
+  AND (
+      coalesce(cardinality(sqlc.arg(slugs)::text[]), 0) = 0
+      OR p.slug = ANY(sqlc.arg(slugs)::text[])
+  )
+ORDER BY p.no NULLS LAST, p.slug;
 
 -- name: GetSubmissionStateByJob :one
 SELECT s.state

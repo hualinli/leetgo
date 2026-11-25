@@ -84,3 +84,10 @@ type User struct {
 	CredentialVersion int64     `db:"credential_version" json:"credential_version"`
 	Role              string    `db:"role" json:"role"`
 }
+
+type UserProblemStatus struct {
+	UserID    uuid.UUID          `db:"user_id" json:"user_id"`
+	ProblemID string             `db:"problem_id" json:"problem_id"`
+	Status    string             `db:"status" json:"status"`
+	FirstAcAt pgtype.Timestamptz `db:"first_ac_at" json:"first_ac_at"`
+}

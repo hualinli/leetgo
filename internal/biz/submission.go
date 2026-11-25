@@ -15,7 +15,14 @@ var (
 	ErrSubmissionInvalidSource       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String(), "invalid submission source")
 	ErrSubmissionUnsupportedLanguage = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
 	ErrSubmissionInvalidResult       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT.String(), "invalid judge result")
+	ErrSubmissionInvalidStatus       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_STATUS.String(), "status must be attempted or solved")
 )
+
+type UserProblemStatus struct {
+	Slug      string
+	Status    string
+	FirstACAt *time.Time
+}
 
 type SubmissionFailedCase struct {
 	Kind      string
@@ -79,6 +86,7 @@ type JudgeResult struct {
 type SubmissionRepo interface {
 	CreateSubmission(context.Context, uuid.UUID, Submission) (*Submission, string, error)
 	GetOwnedSubmission(context.Context, uuid.UUID, string) (*Submission, error)
+	ListUserProblemStatuses(context.Context, uuid.UUID, string, []string) ([]UserProblemStatus, error)
 	GetJudgeTask(context.Context, string) (*JudgeTask, error)
 	ListProblemVersionTestCases(context.Context, string) ([]JudgeTestCase, error)
 	ReportJudgeResult(context.Context, JudgeResult) (bool, error)
@@ -113,6 +121,10 @@ func (uc *SubmissionUsecase) CreateSubmission(ctx context.Context, userID uuid.U
 
 func (uc *SubmissionUsecase) GetOwnedSubmission(ctx context.Context, userID uuid.UUID, id string) (*Submission, error) {
 	return uc.repo.GetOwnedSubmission(ctx, userID, id)
+}
+
+func (uc *SubmissionUsecase) ListUserProblemStatuses(ctx context.Context, userID uuid.UUID, status string, slugs []string) ([]UserProblemStatus, error) {
+	return uc.repo.ListUserProblemStatuses(ctx, userID, status, slugs)
 }
 
 func (uc *SubmissionUsecase) GetJudgeTask(ctx context.Context, jobID string) (*JudgeTask, error) {

@@ -10,6 +10,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+const maxStatusFilterSlugs = 100
+
 var (
 	submissionIDPattern     = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 	problemVersionIDPattern = regexp.MustCompile(`^[0-9A-Z]{26}$`)
@@ -54,6 +56,37 @@ func (s *SubmissionService) GetOwnedSubmission(ctx context.Context, req *v1.GetO
 		return nil, err
 	}
 	return submissionProto(submission), nil
+}
+
+func (s *SubmissionService) ListOwnedProblemStatuses(ctx context.Context, req *v1.ListOwnedProblemStatusesRequest) (*v1.ListOwnedProblemStatusesResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	status := req.GetStatus()
+	if status != "" && status != "attempted" && status != "solved" {
+		return nil, biz.ErrSubmissionInvalidStatus
+	}
+	slugs, err := convertProblemStatusSlugs(req.GetSlugs())
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.usecase.ListUserProblemStatuses(ctx, userID, status, slugs)
+	if err != nil {
+		return nil, err
+	}
+	statuses := make([]*v1.UserProblemStatus, 0, len(items))
+	for _, item := range items {
+		entry := &v1.UserProblemStatus{
+			Slug:   item.Slug,
+			Status: item.Status,
+		}
+		if item.FirstACAt != nil {
+			entry.FirstAcAt = timestamppb.New(*item.FirstACAt)
+		}
+		statuses = append(statuses, entry)
+	}
+	return &v1.ListOwnedProblemStatusesResponse{Statuses: statuses}, nil
 }
 
 func (s *SubmissionService) GetJudgeTask(ctx context.Context, req *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
@@ -238,4 +271,26 @@ func convertSubmission(req *v1.CreateOwnedSubmissionRequest) (biz.Submission, er
 		return biz.Submission{}, biz.ErrSubmissionInvalidSource
 	}
 	return biz.Submission{Slug: slug, Language: language, Source: source}, nil
+}
+
+func convertProblemStatusSlugs(raw []string) ([]string, error) {
+	if len(raw) > maxStatusFilterSlugs {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	slugs := make([]string, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, slug := range raw {
+		if !validProblemSlug(slug) {
+			return nil, biz.ErrProblemInvalidSlug
+		}
+		if _, ok := seen[slug]; ok {
+			continue
+		}
+		seen[slug] = struct{}{}
+		slugs = append(slugs, slug)
+	}
+	return slugs, nil
 }

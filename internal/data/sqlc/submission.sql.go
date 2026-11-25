@@ -12,21 +12,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const completeSubmissionByJob = `-- name: CompleteSubmissionByJob :execrows
-UPDATE submission s
-SET state = $1,
-    verdict = $2,
-    time_ms = $3,
-    memory_kb = $4,
-    passed_cases = $5,
-    total_cases = $6,
-    compile_output = $7,
-    failed_case = $8,
-    judged_at = clock_timestamp()
-FROM judge_job j
-WHERE j.id = $9
-  AND s.id = j.submission_id
-  AND s.state = 'queued'
+const completeSubmissionByJob = `-- name: CompleteSubmissionByJob :one
+WITH updated AS (
+    UPDATE submission s
+    SET state = $1,
+        verdict = $2,
+        time_ms = $3,
+        memory_kb = $4,
+        passed_cases = $5,
+        total_cases = $6,
+        compile_output = $7,
+        failed_case = $8,
+        judged_at = clock_timestamp()
+    FROM judge_job j
+    WHERE j.id = $9
+      AND s.id = j.submission_id
+      AND s.state = 'queued'
+    RETURNING s.user_id, s.problem_id, s.state, s.verdict, s.judged_at
+),
+upserted AS (
+    INSERT INTO user_problem_status (user_id, problem_id, status, first_ac_at)
+    SELECT u.user_id,
+           u.problem_id,
+           CASE WHEN u.verdict = 'AC' THEN 'solved'::text ELSE 'attempted'::text END,
+           CASE WHEN u.verdict = 'AC' THEN u.judged_at ELSE NULL::timestamptz END
+    FROM updated u
+    WHERE u.state = 'judged'
+    ON CONFLICT (user_id, problem_id) DO UPDATE
+    SET status = 'solved',
+        first_ac_at = COALESCE(user_problem_status.first_ac_at, EXCLUDED.first_ac_at)
+    WHERE EXCLUDED.status = 'solved'
+      AND user_problem_status.status <> 'solved'
+)
+SELECT COUNT(*)::bigint FROM updated
 `
 
 type CompleteSubmissionByJobParams struct {
@@ -42,7 +60,7 @@ type CompleteSubmissionByJobParams struct {
 }
 
 func (q *Queries) CompleteSubmissionByJob(ctx context.Context, arg CompleteSubmissionByJobParams) (int64, error) {
-	result, err := q.db.Exec(ctx, completeSubmissionByJob,
+	row := q.db.QueryRow(ctx, completeSubmissionByJob,
 		arg.State,
 		arg.Verdict,
 		arg.TimeMs,
@@ -53,10 +71,9 @@ func (q *Queries) CompleteSubmissionByJob(ctx context.Context, arg CompleteSubmi
 		arg.FailedCase,
 		arg.JobID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const getJudgeTask = `-- name: GetJudgeTask :one
@@ -243,6 +260,51 @@ func (q *Queries) ListProblemVersionTestCases(ctx context.Context, problemVersio
 			&i.Input,
 			&i.Expected,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserProblemStatuses = `-- name: ListUserProblemStatuses :many
+SELECT p.slug, ups.status, ups.first_ac_at
+FROM user_problem_status ups
+JOIN problem p ON p.id = ups.problem_id
+WHERE ups.user_id = $1
+  AND ($2::text = '' OR ups.status = $2::text)
+  AND (
+      coalesce(cardinality($3::text[]), 0) = 0
+      OR p.slug = ANY($3::text[])
+  )
+ORDER BY p.no NULLS LAST, p.slug
+`
+
+type ListUserProblemStatusesParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Status string    `db:"status" json:"status"`
+	Slugs  []string  `db:"slugs" json:"slugs"`
+}
+
+type ListUserProblemStatusesRow struct {
+	Slug      string             `db:"slug" json:"slug"`
+	Status    string             `db:"status" json:"status"`
+	FirstAcAt pgtype.Timestamptz `db:"first_ac_at" json:"first_ac_at"`
+}
+
+func (q *Queries) ListUserProblemStatuses(ctx context.Context, arg ListUserProblemStatusesParams) ([]ListUserProblemStatusesRow, error) {
+	rows, err := q.db.Query(ctx, listUserProblemStatuses, arg.UserID, arg.Status, arg.Slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserProblemStatusesRow
+	for rows.Next() {
+		var i ListUserProblemStatusesRow
+		if err := rows.Scan(&i.Slug, &i.Status, &i.FirstAcAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

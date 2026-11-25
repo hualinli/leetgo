@@ -129,6 +129,104 @@ func (x *GetSubmissionRequest) GetId() string {
 	return ""
 }
 
+type ListProblemStatusesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 可选筛选：attempted 或 solved；留空返回全部。
+	Status string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	// 可选按题目 slug 批量筛选（最多 100 个）。
+	Slugs         []string `protobuf:"bytes,2,rep,name=slugs,proto3" json:"slugs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProblemStatusesRequest) Reset() {
+	*x = ListProblemStatusesRequest{}
+	mi := &file_submission_v1_submission_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProblemStatusesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProblemStatusesRequest) ProtoMessage() {}
+
+func (x *ListProblemStatusesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_submission_v1_submission_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProblemStatusesRequest.ProtoReflect.Descriptor instead.
+func (*ListProblemStatusesRequest) Descriptor() ([]byte, []int) {
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ListProblemStatusesRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ListProblemStatusesRequest) GetSlugs() []string {
+	if x != nil {
+		return x.Slugs
+	}
+	return nil
+}
+
+type ListProblemStatusesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Statuses      []*UserProblemStatus   `protobuf:"bytes,1,rep,name=statuses,proto3" json:"statuses,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListProblemStatusesResponse) Reset() {
+	*x = ListProblemStatusesResponse{}
+	mi := &file_submission_v1_submission_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListProblemStatusesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListProblemStatusesResponse) ProtoMessage() {}
+
+func (x *ListProblemStatusesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_submission_v1_submission_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListProblemStatusesResponse.ProtoReflect.Descriptor instead.
+func (*ListProblemStatusesResponse) Descriptor() ([]byte, []int) {
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ListProblemStatusesResponse) GetStatuses() []*UserProblemStatus {
+	if x != nil {
+		return x.Statuses
+	}
+	return nil
+}
+
 type CreateOwnedSubmissionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -141,7 +239,7 @@ type CreateOwnedSubmissionRequest struct {
 
 func (x *CreateOwnedSubmissionRequest) Reset() {
 	*x = CreateOwnedSubmissionRequest{}
-	mi := &file_submission_v1_submission_proto_msgTypes[2]
+	mi := &file_submission_v1_submission_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -153,7 +251,7 @@ func (x *CreateOwnedSubmissionRequest) String() string {
 func (*CreateOwnedSubmissionRequest) ProtoMessage() {}
 
 func (x *CreateOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[2]
+	mi := &file_submission_v1_submission_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -166,7 +264,7 @@ func (x *CreateOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOwnedSubmissionRequest.ProtoReflect.Descriptor instead.
 func (*CreateOwnedSubmissionRequest) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{2}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CreateOwnedSubmissionRequest) GetUserId() string {
@@ -207,7 +305,7 @@ type GetOwnedSubmissionRequest struct {
 
 func (x *GetOwnedSubmissionRequest) Reset() {
 	*x = GetOwnedSubmissionRequest{}
-	mi := &file_submission_v1_submission_proto_msgTypes[3]
+	mi := &file_submission_v1_submission_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -219,7 +317,7 @@ func (x *GetOwnedSubmissionRequest) String() string {
 func (*GetOwnedSubmissionRequest) ProtoMessage() {}
 
 func (x *GetOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[3]
+	mi := &file_submission_v1_submission_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -232,7 +330,7 @@ func (x *GetOwnedSubmissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOwnedSubmissionRequest.ProtoReflect.Descriptor instead.
 func (*GetOwnedSubmissionRequest) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{3}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetOwnedSubmissionRequest) GetUserId() string {
@@ -249,6 +347,172 @@ func (x *GetOwnedSubmissionRequest) GetId() string {
 	return ""
 }
 
+type ListOwnedProblemStatusesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Slugs         []string               `protobuf:"bytes,3,rep,name=slugs,proto3" json:"slugs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOwnedProblemStatusesRequest) Reset() {
+	*x = ListOwnedProblemStatusesRequest{}
+	mi := &file_submission_v1_submission_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOwnedProblemStatusesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOwnedProblemStatusesRequest) ProtoMessage() {}
+
+func (x *ListOwnedProblemStatusesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_submission_v1_submission_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOwnedProblemStatusesRequest.ProtoReflect.Descriptor instead.
+func (*ListOwnedProblemStatusesRequest) Descriptor() ([]byte, []int) {
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListOwnedProblemStatusesRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *ListOwnedProblemStatusesRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ListOwnedProblemStatusesRequest) GetSlugs() []string {
+	if x != nil {
+		return x.Slugs
+	}
+	return nil
+}
+
+type ListOwnedProblemStatusesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Statuses      []*UserProblemStatus   `protobuf:"bytes,1,rep,name=statuses,proto3" json:"statuses,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOwnedProblemStatusesResponse) Reset() {
+	*x = ListOwnedProblemStatusesResponse{}
+	mi := &file_submission_v1_submission_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOwnedProblemStatusesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOwnedProblemStatusesResponse) ProtoMessage() {}
+
+func (x *ListOwnedProblemStatusesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_submission_v1_submission_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOwnedProblemStatusesResponse.ProtoReflect.Descriptor instead.
+func (*ListOwnedProblemStatusesResponse) Descriptor() ([]byte, []int) {
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListOwnedProblemStatusesResponse) GetStatuses() []*UserProblemStatus {
+	if x != nil {
+		return x.Statuses
+	}
+	return nil
+}
+
+type UserProblemStatus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Slug  string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	// attempted 或 solved。
+	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	// 仅 status=solved 时有值。
+	FirstAcAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=first_ac_at,json=firstAcAt,proto3" json:"first_ac_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UserProblemStatus) Reset() {
+	*x = UserProblemStatus{}
+	mi := &file_submission_v1_submission_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UserProblemStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UserProblemStatus) ProtoMessage() {}
+
+func (x *UserProblemStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_submission_v1_submission_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UserProblemStatus.ProtoReflect.Descriptor instead.
+func (*UserProblemStatus) Descriptor() ([]byte, []int) {
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *UserProblemStatus) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *UserProblemStatus) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *UserProblemStatus) GetFirstAcAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstAcAt
+	}
+	return nil
+}
+
 type GetJudgeTaskRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
@@ -258,7 +522,7 @@ type GetJudgeTaskRequest struct {
 
 func (x *GetJudgeTaskRequest) Reset() {
 	*x = GetJudgeTaskRequest{}
-	mi := &file_submission_v1_submission_proto_msgTypes[4]
+	mi := &file_submission_v1_submission_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +534,7 @@ func (x *GetJudgeTaskRequest) String() string {
 func (*GetJudgeTaskRequest) ProtoMessage() {}
 
 func (x *GetJudgeTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[4]
+	mi := &file_submission_v1_submission_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +547,7 @@ func (x *GetJudgeTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetJudgeTaskRequest.ProtoReflect.Descriptor instead.
 func (*GetJudgeTaskRequest) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{4}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetJudgeTaskRequest) GetJobId() string {
@@ -311,7 +575,7 @@ type GetJudgeTaskResponse struct {
 
 func (x *GetJudgeTaskResponse) Reset() {
 	*x = GetJudgeTaskResponse{}
-	mi := &file_submission_v1_submission_proto_msgTypes[5]
+	mi := &file_submission_v1_submission_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -323,7 +587,7 @@ func (x *GetJudgeTaskResponse) String() string {
 func (*GetJudgeTaskResponse) ProtoMessage() {}
 
 func (x *GetJudgeTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[5]
+	mi := &file_submission_v1_submission_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -336,7 +600,7 @@ func (x *GetJudgeTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetJudgeTaskResponse.ProtoReflect.Descriptor instead.
 func (*GetJudgeTaskResponse) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{5}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetJudgeTaskResponse) GetJobId() string {
@@ -411,7 +675,7 @@ type ListProblemVersionTestCasesRequest struct {
 
 func (x *ListProblemVersionTestCasesRequest) Reset() {
 	*x = ListProblemVersionTestCasesRequest{}
-	mi := &file_submission_v1_submission_proto_msgTypes[6]
+	mi := &file_submission_v1_submission_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -423,7 +687,7 @@ func (x *ListProblemVersionTestCasesRequest) String() string {
 func (*ListProblemVersionTestCasesRequest) ProtoMessage() {}
 
 func (x *ListProblemVersionTestCasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[6]
+	mi := &file_submission_v1_submission_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -436,7 +700,7 @@ func (x *ListProblemVersionTestCasesRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ListProblemVersionTestCasesRequest.ProtoReflect.Descriptor instead.
 func (*ListProblemVersionTestCasesRequest) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{6}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListProblemVersionTestCasesRequest) GetProblemVersionId() string {
@@ -455,7 +719,7 @@ type ListProblemVersionTestCasesResponse struct {
 
 func (x *ListProblemVersionTestCasesResponse) Reset() {
 	*x = ListProblemVersionTestCasesResponse{}
-	mi := &file_submission_v1_submission_proto_msgTypes[7]
+	mi := &file_submission_v1_submission_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -467,7 +731,7 @@ func (x *ListProblemVersionTestCasesResponse) String() string {
 func (*ListProblemVersionTestCasesResponse) ProtoMessage() {}
 
 func (x *ListProblemVersionTestCasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[7]
+	mi := &file_submission_v1_submission_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -480,7 +744,7 @@ func (x *ListProblemVersionTestCasesResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ListProblemVersionTestCasesResponse.ProtoReflect.Descriptor instead.
 func (*ListProblemVersionTestCasesResponse) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{7}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListProblemVersionTestCasesResponse) GetTestCases() []*JudgeTestCase {
@@ -502,7 +766,7 @@ type JudgeTestCase struct {
 
 func (x *JudgeTestCase) Reset() {
 	*x = JudgeTestCase{}
-	mi := &file_submission_v1_submission_proto_msgTypes[8]
+	mi := &file_submission_v1_submission_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -514,7 +778,7 @@ func (x *JudgeTestCase) String() string {
 func (*JudgeTestCase) ProtoMessage() {}
 
 func (x *JudgeTestCase) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[8]
+	mi := &file_submission_v1_submission_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -527,7 +791,7 @@ func (x *JudgeTestCase) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JudgeTestCase.ProtoReflect.Descriptor instead.
 func (*JudgeTestCase) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{8}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *JudgeTestCase) GetKind() string {
@@ -577,7 +841,7 @@ type ReportJudgeResultRequest struct {
 
 func (x *ReportJudgeResultRequest) Reset() {
 	*x = ReportJudgeResultRequest{}
-	mi := &file_submission_v1_submission_proto_msgTypes[9]
+	mi := &file_submission_v1_submission_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -589,7 +853,7 @@ func (x *ReportJudgeResultRequest) String() string {
 func (*ReportJudgeResultRequest) ProtoMessage() {}
 
 func (x *ReportJudgeResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[9]
+	mi := &file_submission_v1_submission_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -602,7 +866,7 @@ func (x *ReportJudgeResultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportJudgeResultRequest.ProtoReflect.Descriptor instead.
 func (*ReportJudgeResultRequest) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{9}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReportJudgeResultRequest) GetJobId() string {
@@ -677,7 +941,7 @@ type ReportJudgeResultResponse struct {
 
 func (x *ReportJudgeResultResponse) Reset() {
 	*x = ReportJudgeResultResponse{}
-	mi := &file_submission_v1_submission_proto_msgTypes[10]
+	mi := &file_submission_v1_submission_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -689,7 +953,7 @@ func (x *ReportJudgeResultResponse) String() string {
 func (*ReportJudgeResultResponse) ProtoMessage() {}
 
 func (x *ReportJudgeResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[10]
+	mi := &file_submission_v1_submission_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -702,7 +966,7 @@ func (x *ReportJudgeResultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportJudgeResultResponse.ProtoReflect.Descriptor instead.
 func (*ReportJudgeResultResponse) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{10}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ReportJudgeResultResponse) GetApplied() bool {
@@ -727,7 +991,7 @@ type FailedCase struct {
 
 func (x *FailedCase) Reset() {
 	*x = FailedCase{}
-	mi := &file_submission_v1_submission_proto_msgTypes[11]
+	mi := &file_submission_v1_submission_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -739,7 +1003,7 @@ func (x *FailedCase) String() string {
 func (*FailedCase) ProtoMessage() {}
 
 func (x *FailedCase) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[11]
+	mi := &file_submission_v1_submission_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -752,7 +1016,7 @@ func (x *FailedCase) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FailedCase.ProtoReflect.Descriptor instead.
 func (*FailedCase) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{11}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *FailedCase) GetKind() string {
@@ -829,7 +1093,7 @@ type Submission struct {
 
 func (x *Submission) Reset() {
 	*x = Submission{}
-	mi := &file_submission_v1_submission_proto_msgTypes[12]
+	mi := &file_submission_v1_submission_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -841,7 +1105,7 @@ func (x *Submission) String() string {
 func (*Submission) ProtoMessage() {}
 
 func (x *Submission) ProtoReflect() protoreflect.Message {
-	mi := &file_submission_v1_submission_proto_msgTypes[12]
+	mi := &file_submission_v1_submission_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -854,7 +1118,7 @@ func (x *Submission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Submission.ProtoReflect.Descriptor instead.
 func (*Submission) Descriptor() ([]byte, []int) {
-	return file_submission_v1_submission_proto_rawDescGZIP(), []int{12}
+	return file_submission_v1_submission_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Submission) GetId() string {
@@ -972,7 +1236,12 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x16\n" +
 	"\x06source\x18\x03 \x01(\tR\x06source\"&\n" +
 	"\x14GetSubmissionRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x7f\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"J\n" +
+	"\x1aListProblemStatusesRequest\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x12\x14\n" +
+	"\x05slugs\x18\x02 \x03(\tR\x05slugs\"[\n" +
+	"\x1bListProblemStatusesResponse\x12<\n" +
+	"\bstatuses\x18\x01 \x03(\v2 .submission.v1.UserProblemStatusR\bstatuses\"\x7f\n" +
 	"\x1cCreateOwnedSubmissionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x1a\n" +
@@ -980,7 +1249,17 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\x06source\x18\x04 \x01(\tR\x06source\"D\n" +
 	"\x19GetOwnedSubmissionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\",\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"h\n" +
+	"\x1fListOwnedProblemStatusesRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x14\n" +
+	"\x05slugs\x18\x03 \x03(\tR\x05slugs\"`\n" +
+	" ListOwnedProblemStatusesResponse\x12<\n" +
+	"\bstatuses\x18\x01 \x03(\v2 .submission.v1.UserProblemStatusR\bstatuses\"{\n" +
+	"\x11UserProblemStatus\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12:\n" +
+	"\vfirst_ac_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tfirstAcAt\",\n" +
 	"\x13GetJudgeTaskRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xaa\x02\n" +
 	"\x14GetJudgeTaskResponse\x12\x15\n" +
@@ -1058,13 +1337,15 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\n" +
 	"_memory_kbB\x0f\n" +
 	"\r_passed_casesB\x0e\n" +
-	"\f_total_cases2\xf5\x01\n" +
+	"\f_total_cases2\x8b\x03\n" +
 	"\x11SubmissionService\x12q\n" +
 	"\x10CreateSubmission\x12&.submission.v1.CreateSubmissionRequest\x1a\x19.submission.v1.Submission\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/submissions\x12m\n" +
-	"\rGetSubmission\x12#.submission.v1.GetSubmissionRequest\x1a\x19.submission.v1.Submission\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/submissions/{id}2\x9f\x04\n" +
+	"\rGetSubmission\x12#.submission.v1.GetSubmissionRequest\x1a\x19.submission.v1.Submission\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/submissions/{id}\x12\x93\x01\n" +
+	"\x13ListProblemStatuses\x12).submission.v1.ListProblemStatusesRequest\x1a*.submission.v1.ListProblemStatusesResponse\"%\x82\xd3\xe4\x93\x02\x1f\x12\x1d/v1/users/me/problem-statuses2\x9c\x05\n" +
 	"\x19InternalSubmissionService\x12_\n" +
 	"\x15CreateOwnedSubmission\x12+.submission.v1.CreateOwnedSubmissionRequest\x1a\x19.submission.v1.Submission\x12Y\n" +
-	"\x12GetOwnedSubmission\x12(.submission.v1.GetOwnedSubmissionRequest\x1a\x19.submission.v1.Submission\x12W\n" +
+	"\x12GetOwnedSubmission\x12(.submission.v1.GetOwnedSubmissionRequest\x1a\x19.submission.v1.Submission\x12{\n" +
+	"\x18ListOwnedProblemStatuses\x12..submission.v1.ListOwnedProblemStatusesRequest\x1a/.submission.v1.ListOwnedProblemStatusesResponse\x12W\n" +
 	"\fGetJudgeTask\x12\".submission.v1.GetJudgeTaskRequest\x1a#.submission.v1.GetJudgeTaskResponse\x12\x84\x01\n" +
 	"\x1bListProblemVersionTestCases\x121.submission.v1.ListProblemVersionTestCasesRequest\x1a2.submission.v1.ListProblemVersionTestCasesResponse\x12f\n" +
 	"\x11ReportJudgeResult\x12'.submission.v1.ReportJudgeResultRequest\x1a(.submission.v1.ReportJudgeResultResponseB1Z/github.com/hualinli/leetgo/api/submission/v1;v1b\x06proto3"
@@ -1081,48 +1362,60 @@ func file_submission_v1_submission_proto_rawDescGZIP() []byte {
 	return file_submission_v1_submission_proto_rawDescData
 }
 
-var file_submission_v1_submission_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_submission_v1_submission_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_submission_v1_submission_proto_goTypes = []any{
 	(*CreateSubmissionRequest)(nil),             // 0: submission.v1.CreateSubmissionRequest
 	(*GetSubmissionRequest)(nil),                // 1: submission.v1.GetSubmissionRequest
-	(*CreateOwnedSubmissionRequest)(nil),        // 2: submission.v1.CreateOwnedSubmissionRequest
-	(*GetOwnedSubmissionRequest)(nil),           // 3: submission.v1.GetOwnedSubmissionRequest
-	(*GetJudgeTaskRequest)(nil),                 // 4: submission.v1.GetJudgeTaskRequest
-	(*GetJudgeTaskResponse)(nil),                // 5: submission.v1.GetJudgeTaskResponse
-	(*ListProblemVersionTestCasesRequest)(nil),  // 6: submission.v1.ListProblemVersionTestCasesRequest
-	(*ListProblemVersionTestCasesResponse)(nil), // 7: submission.v1.ListProblemVersionTestCasesResponse
-	(*JudgeTestCase)(nil),                       // 8: submission.v1.JudgeTestCase
-	(*ReportJudgeResultRequest)(nil),            // 9: submission.v1.ReportJudgeResultRequest
-	(*ReportJudgeResultResponse)(nil),           // 10: submission.v1.ReportJudgeResultResponse
-	(*FailedCase)(nil),                          // 11: submission.v1.FailedCase
-	(*Submission)(nil),                          // 12: submission.v1.Submission
-	(*timestamppb.Timestamp)(nil),               // 13: google.protobuf.Timestamp
+	(*ListProblemStatusesRequest)(nil),          // 2: submission.v1.ListProblemStatusesRequest
+	(*ListProblemStatusesResponse)(nil),         // 3: submission.v1.ListProblemStatusesResponse
+	(*CreateOwnedSubmissionRequest)(nil),        // 4: submission.v1.CreateOwnedSubmissionRequest
+	(*GetOwnedSubmissionRequest)(nil),           // 5: submission.v1.GetOwnedSubmissionRequest
+	(*ListOwnedProblemStatusesRequest)(nil),     // 6: submission.v1.ListOwnedProblemStatusesRequest
+	(*ListOwnedProblemStatusesResponse)(nil),    // 7: submission.v1.ListOwnedProblemStatusesResponse
+	(*UserProblemStatus)(nil),                   // 8: submission.v1.UserProblemStatus
+	(*GetJudgeTaskRequest)(nil),                 // 9: submission.v1.GetJudgeTaskRequest
+	(*GetJudgeTaskResponse)(nil),                // 10: submission.v1.GetJudgeTaskResponse
+	(*ListProblemVersionTestCasesRequest)(nil),  // 11: submission.v1.ListProblemVersionTestCasesRequest
+	(*ListProblemVersionTestCasesResponse)(nil), // 12: submission.v1.ListProblemVersionTestCasesResponse
+	(*JudgeTestCase)(nil),                       // 13: submission.v1.JudgeTestCase
+	(*ReportJudgeResultRequest)(nil),            // 14: submission.v1.ReportJudgeResultRequest
+	(*ReportJudgeResultResponse)(nil),           // 15: submission.v1.ReportJudgeResultResponse
+	(*FailedCase)(nil),                          // 16: submission.v1.FailedCase
+	(*Submission)(nil),                          // 17: submission.v1.Submission
+	(*timestamppb.Timestamp)(nil),               // 18: google.protobuf.Timestamp
 }
 var file_submission_v1_submission_proto_depIdxs = []int32{
-	8,  // 0: submission.v1.ListProblemVersionTestCasesResponse.test_cases:type_name -> submission.v1.JudgeTestCase
-	11, // 1: submission.v1.ReportJudgeResultRequest.failed_case:type_name -> submission.v1.FailedCase
-	13, // 2: submission.v1.Submission.created_at:type_name -> google.protobuf.Timestamp
-	11, // 3: submission.v1.Submission.failed_case:type_name -> submission.v1.FailedCase
-	13, // 4: submission.v1.Submission.judged_at:type_name -> google.protobuf.Timestamp
-	0,  // 5: submission.v1.SubmissionService.CreateSubmission:input_type -> submission.v1.CreateSubmissionRequest
-	1,  // 6: submission.v1.SubmissionService.GetSubmission:input_type -> submission.v1.GetSubmissionRequest
-	2,  // 7: submission.v1.InternalSubmissionService.CreateOwnedSubmission:input_type -> submission.v1.CreateOwnedSubmissionRequest
-	3,  // 8: submission.v1.InternalSubmissionService.GetOwnedSubmission:input_type -> submission.v1.GetOwnedSubmissionRequest
-	4,  // 9: submission.v1.InternalSubmissionService.GetJudgeTask:input_type -> submission.v1.GetJudgeTaskRequest
-	6,  // 10: submission.v1.InternalSubmissionService.ListProblemVersionTestCases:input_type -> submission.v1.ListProblemVersionTestCasesRequest
-	9,  // 11: submission.v1.InternalSubmissionService.ReportJudgeResult:input_type -> submission.v1.ReportJudgeResultRequest
-	12, // 12: submission.v1.SubmissionService.CreateSubmission:output_type -> submission.v1.Submission
-	12, // 13: submission.v1.SubmissionService.GetSubmission:output_type -> submission.v1.Submission
-	12, // 14: submission.v1.InternalSubmissionService.CreateOwnedSubmission:output_type -> submission.v1.Submission
-	12, // 15: submission.v1.InternalSubmissionService.GetOwnedSubmission:output_type -> submission.v1.Submission
-	5,  // 16: submission.v1.InternalSubmissionService.GetJudgeTask:output_type -> submission.v1.GetJudgeTaskResponse
-	7,  // 17: submission.v1.InternalSubmissionService.ListProblemVersionTestCases:output_type -> submission.v1.ListProblemVersionTestCasesResponse
-	10, // 18: submission.v1.InternalSubmissionService.ReportJudgeResult:output_type -> submission.v1.ReportJudgeResultResponse
-	12, // [12:19] is the sub-list for method output_type
-	5,  // [5:12] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	8,  // 0: submission.v1.ListProblemStatusesResponse.statuses:type_name -> submission.v1.UserProblemStatus
+	8,  // 1: submission.v1.ListOwnedProblemStatusesResponse.statuses:type_name -> submission.v1.UserProblemStatus
+	18, // 2: submission.v1.UserProblemStatus.first_ac_at:type_name -> google.protobuf.Timestamp
+	13, // 3: submission.v1.ListProblemVersionTestCasesResponse.test_cases:type_name -> submission.v1.JudgeTestCase
+	16, // 4: submission.v1.ReportJudgeResultRequest.failed_case:type_name -> submission.v1.FailedCase
+	18, // 5: submission.v1.Submission.created_at:type_name -> google.protobuf.Timestamp
+	16, // 6: submission.v1.Submission.failed_case:type_name -> submission.v1.FailedCase
+	18, // 7: submission.v1.Submission.judged_at:type_name -> google.protobuf.Timestamp
+	0,  // 8: submission.v1.SubmissionService.CreateSubmission:input_type -> submission.v1.CreateSubmissionRequest
+	1,  // 9: submission.v1.SubmissionService.GetSubmission:input_type -> submission.v1.GetSubmissionRequest
+	2,  // 10: submission.v1.SubmissionService.ListProblemStatuses:input_type -> submission.v1.ListProblemStatusesRequest
+	4,  // 11: submission.v1.InternalSubmissionService.CreateOwnedSubmission:input_type -> submission.v1.CreateOwnedSubmissionRequest
+	5,  // 12: submission.v1.InternalSubmissionService.GetOwnedSubmission:input_type -> submission.v1.GetOwnedSubmissionRequest
+	6,  // 13: submission.v1.InternalSubmissionService.ListOwnedProblemStatuses:input_type -> submission.v1.ListOwnedProblemStatusesRequest
+	9,  // 14: submission.v1.InternalSubmissionService.GetJudgeTask:input_type -> submission.v1.GetJudgeTaskRequest
+	11, // 15: submission.v1.InternalSubmissionService.ListProblemVersionTestCases:input_type -> submission.v1.ListProblemVersionTestCasesRequest
+	14, // 16: submission.v1.InternalSubmissionService.ReportJudgeResult:input_type -> submission.v1.ReportJudgeResultRequest
+	17, // 17: submission.v1.SubmissionService.CreateSubmission:output_type -> submission.v1.Submission
+	17, // 18: submission.v1.SubmissionService.GetSubmission:output_type -> submission.v1.Submission
+	3,  // 19: submission.v1.SubmissionService.ListProblemStatuses:output_type -> submission.v1.ListProblemStatusesResponse
+	17, // 20: submission.v1.InternalSubmissionService.CreateOwnedSubmission:output_type -> submission.v1.Submission
+	17, // 21: submission.v1.InternalSubmissionService.GetOwnedSubmission:output_type -> submission.v1.Submission
+	7,  // 22: submission.v1.InternalSubmissionService.ListOwnedProblemStatuses:output_type -> submission.v1.ListOwnedProblemStatusesResponse
+	10, // 23: submission.v1.InternalSubmissionService.GetJudgeTask:output_type -> submission.v1.GetJudgeTaskResponse
+	12, // 24: submission.v1.InternalSubmissionService.ListProblemVersionTestCases:output_type -> submission.v1.ListProblemVersionTestCasesResponse
+	15, // 25: submission.v1.InternalSubmissionService.ReportJudgeResult:output_type -> submission.v1.ReportJudgeResultResponse
+	17, // [17:26] is the sub-list for method output_type
+	8,  // [8:17] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_submission_v1_submission_proto_init() }
@@ -1130,15 +1423,15 @@ func file_submission_v1_submission_proto_init() {
 	if File_submission_v1_submission_proto != nil {
 		return
 	}
-	file_submission_v1_submission_proto_msgTypes[9].OneofWrappers = []any{}
-	file_submission_v1_submission_proto_msgTypes[12].OneofWrappers = []any{}
+	file_submission_v1_submission_proto_msgTypes[14].OneofWrappers = []any{}
+	file_submission_v1_submission_proto_msgTypes[17].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_submission_v1_submission_proto_rawDesc), len(file_submission_v1_submission_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

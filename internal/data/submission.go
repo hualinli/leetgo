@@ -75,6 +75,30 @@ func (r *submissionRepo) GetOwnedSubmission(ctx context.Context, userID uuid.UUI
 	return submissionToBiz(row.Submission, row.Slug)
 }
 
+func (r *submissionRepo) ListUserProblemStatuses(ctx context.Context, userID uuid.UUID, status string, slugs []string) ([]biz.UserProblemStatus, error) {
+	if slugs == nil {
+		// 确保传给 PostgreSQL text[] 的是空数组而非 NULL。
+		slugs = []string{}
+	}
+	rows, err := r.data.queries.ListUserProblemStatuses(ctx, sqlc.ListUserProblemStatusesParams{
+		UserID: userID,
+		Status: status,
+		Slugs:  slugs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]biz.UserProblemStatus, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, biz.UserProblemStatus{
+			Slug:      row.Slug,
+			Status:    row.Status,
+			FirstACAt: timePtr(row.FirstAcAt),
+		})
+	}
+	return items, nil
+}
+
 func (r *submissionRepo) GetJudgeTask(ctx context.Context, jobID string) (*biz.JudgeTask, error) {
 	row, err := r.data.queries.GetJudgeTask(ctx, jobID)
 	if errors.Is(err, pgx.ErrNoRows) {

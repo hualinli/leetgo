@@ -19,6 +19,7 @@ const _ = http.SupportPackageIsVersion3
 
 const OperationSubmissionServiceCreateSubmission = "/submission.v1.SubmissionService/CreateSubmission"
 const OperationSubmissionServiceGetSubmission = "/submission.v1.SubmissionService/GetSubmission"
+const OperationSubmissionServiceListProblemStatuses = "/submission.v1.SubmissionService/ListProblemStatuses"
 
 type SubmissionServiceHTTPServer interface {
 	// CreateSubmission 为当前发布版本创建一条待判题的提交。
@@ -29,12 +30,15 @@ type SubmissionServiceHTTPServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	GetSubmission(context.Context, *GetSubmissionRequest) (*Submission, error)
+	// ListProblemStatuses 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
+	ListProblemStatuses(context.Context, *ListProblemStatusesRequest) (*ListProblemStatusesResponse, error)
 }
 
 func RegisterSubmissionServiceHTTPServer(s *http.Server, srv SubmissionServiceHTTPServer) {
 	r := s.Route("/")
 	r.Handle("POST", "/v1/submissions", _SubmissionService_CreateSubmission0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/submissions/{id}", _SubmissionService_GetSubmission0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/users/me/problem-statuses", _SubmissionService_ListProblemStatuses0_HTTP_Handler(srv))
 }
 
 func _SubmissionService_CreateSubmission0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
@@ -78,6 +82,25 @@ func _SubmissionService_GetSubmission0_HTTP_Handler(srv SubmissionServiceHTTPSer
 	}
 }
 
+func _SubmissionService_ListProblemStatuses0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListProblemStatusesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSubmissionServiceListProblemStatuses)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListProblemStatuses(ctx, req.(*ListProblemStatusesRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListProblemStatusesResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SubmissionServiceHTTPClient interface {
 	// CreateSubmission 为当前发布版本创建一条待判题的提交。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -87,6 +110,8 @@ type SubmissionServiceHTTPClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	GetSubmission(ctx context.Context, req *GetSubmissionRequest, opts ...http.CallOption) (rsp *Submission, err error)
+	// ListProblemStatuses 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
+	ListProblemStatuses(ctx context.Context, req *ListProblemStatusesRequest, opts ...http.CallOption) (rsp *ListProblemStatusesResponse, err error)
 }
 
 type SubmissionServiceHTTPClientImpl struct {
@@ -127,6 +152,23 @@ func (c *SubmissionServiceHTTPClientImpl) GetSubmission(ctx context.Context, in 
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationSubmissionServiceGetSubmission),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListProblemStatuses 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
+func (c *SubmissionServiceHTTPClientImpl) ListProblemStatuses(ctx context.Context, in *ListProblemStatusesRequest, opts ...http.CallOption) (*ListProblemStatusesResponse, error) {
+	var out ListProblemStatusesResponse
+	pattern := "/v1/users/me/problem-statuses"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSubmissionServiceListProblemStatuses),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
