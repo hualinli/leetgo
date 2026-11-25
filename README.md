@@ -14,11 +14,11 @@ LeetGo 是一个基于 Go（Kratos v3）+ `go-judge` + React 19 构建的在线�
 * **账户与安全会话**：邮箱验证码注册/登录/重置密码、Access + Refresh 双 Token 轮换与防重放、登录限流、个人资料与改密、管理员角色。
 * **题库与版本化管理**：公开题库（题号游标分页、标签筛选）、`/admin` 管理后台（发布、不可变改版、下架）。
 * **同步代码试跑（Run）**：Python / Go 公开样例与空输入自由运行，经 `go-judge` 沙箱秒级返回（Go 预热 `GOCACHE`、一次编译复用跑全部样例），不写入提交历史。
-* **正式提交与全量判题（Submit）**：提交与 `judge_job` 同事务落库并固定题目版本；`core` 经 Outbox 发往 RabbitMQ；`judge-worker` 消费队列、按题目版本缓存（64MB LRU）全量用例（含 `hidden / edge`）、调 `go-judge` 首个失败即停并条件原子幂等写回 `core`；题目页短轮询展示裁决、耗时/内存与首个失败用例详情。
+* **正式提交与全量判题（Submit）**：提交与 `judge_job` 同事务落库并固定题目版本；`core` 经 Outbox 发往 RabbitMQ；`judge-worker` 消费队列、按题目版本缓存（64MB LRU）全量用例（含 `hidden / edge`）、调 `go-judge` 首个失败即停并条件原子幂等写回 `core`，具备 `x-delivery-limit=3` 指数退避重试与 `judge.dead` 死信 `failed / SE` 兜底；题目页短轮询展示裁决、耗时/内存与首个失败用例详情。
 
 ### 规划与开发中（M2–M3，详见 [`docs/roadmap.md`](docs/roadmap.md)）
 
-* **M2 判题加固与实时体验**：队列延迟重试与死信队列、提交限流防抖、提交历史查询、`/admin` 隐藏用例录入、SSE + Redis Pub/Sub 实时状态推送、判题器安全回归自测集。
+* **M2 判题加固与实时体验**：提交限流防抖、提交历史查询、`/admin` 隐藏用例录入、SSE + Redis Pub/Sub 实时状态推送、判题器安全回归自测集。
 * **M3 AI 特色能力（独立 `agent` 服务）**：
   * **免爬虫自动化出题与边界攻击性样例**（管理员后台触发，用户侧无感）：结构化契约 + 双解沙箱对拍 + 典型错解卡点检验 + 盲解往返验证；
   * **多级渐进式提示 FSM**：从 tag 到题解 L1–L5 分级引导；
@@ -98,6 +98,6 @@ openapi.yaml          由 proto 生成的公开 HTTP OpenAPI 契约
 | [`docs/design/judge.md`](docs/design/judge.md) | 试跑与正式判题链路、消息拓扑与 `go-judge` 配置 |
 | [`docs/design/data.md`](docs/design/data.md) | 存储分工、核心表不变量与迁移纪律 |
 | [`docs/design/ai.md`](docs/design/ai.md) | AI 自动化出题、渐进式提示、LLM Hack 复核与辅助 Debug |
-| [`docs/notes/`](docs/notes/) | 技术选型取舍与模块复盘笔记 |
+| [`docs/notes/`](docs/notes/) | 技术选型取舍与模块复盘笔记（鉴权、Outbox、判题闭环与死信兜底） |
 | [`web/README.md`](web/README.md) | 前端技术栈、路由与本地命令 |
 | [`AGENTS.md`](AGENTS.md) | 仓库代码规范、分层约束与生成物规则 |

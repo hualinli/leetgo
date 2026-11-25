@@ -77,11 +77,12 @@ sequenceDiagram
 
 ### 3.1 RabbitMQ 拓扑（quorum queue）
 
-* **当前 / M1**：
-  * `exchange leetgo.judge (direct, durable)` → `rk judge.submit.normal` → `q judge.submit.normal (quorum)`
-* **M2 加固**：
-  * 源队列配置延迟重试与投递上限策略：`delayed-retry-type=failed`、`delayed-retry-min=5000`、`delayed-retry-max=30000`、`delivery-limit=3`、`overflow=reject-publish`；
-  * 增加死信交换机与队列：`exchange leetgo.dlx` → `rk dead.judge` → `q judge.dead (quorum)`；死信消费者将仍停留在 `queued` 的提交原子标记为 `failed / SE`，避免用户永远卡在「等待判题」。
+* **当前（M2 队列容错已落地）**：
+  * `exchange leetgo.judge (direct, durable)` → `rk judge.submit.normal` → `q judge.submit.normal (quorum)`：
+    * `x-delivery-limit=3`、`x-dead-letter-exchange=leetgo.dlx`、`x-dead-letter-routing-key=dead.judge`、`x-dead-letter-strategy=at-least-once`、`x-overflow=reject-publish`（`reject-publish` 为 `at-least-once` 死信的硬性前提）；
+    * 消费端瞬断重试按 `x-delivery-count` 做指数退避（默认 `2s → 4s → 8s`，上限 `15s`）并调用 `basic.reject(requeue=true)`（RabbitMQ 4.3+ 中只有 `reject(true)` 计入 `x-delivery-limit`，停机未开始任务仍用 `nack(true)` 归还）；如运维侧在 RabbitMQ ≥ 4.3 上开启 `delayed-retry-type=failed` Policy，也可无缝由 Broker 侧接管退避。
+  * `exchange leetgo.dlx (direct, durable)` → `rk dead.judge` → `q judge.dead (quorum, x-delivery-limit=-1)`：
+    * 禁用 RabbitMQ 4.0+ 默认的 20 次投递上限；`judge-worker` 同连接独立通道有序消费死信，将仍停留在 `queued` 的提交原子标记为 `failed / SE`（若 `core` 暂不可用则指数退避 `nack(true)` 永不丢弃），避免用户永远卡在「等待判题」。
 * **M3（AI 异步任务）**：
   * 增加 `exchange leetgo.agent` → `q agent.authoring`（管理员触发的自动化出题）与 `q agent.hack`（提交 AC 后的异步 LLM Hack 复核），配独立死信 `q agent.dead`。
 * **高并发演进（阶段 2）**：
@@ -90,7 +91,7 @@ sequenceDiagram
 ### 3.2 消费参数与优雅停机
 
 * **prefetch**：每个 `judge-worker` 按关联 `go-judge` 的 `-parallelism` 设置 `basic_qos(prefetch = parallelism)`，匹配执行槽位，避免编译期槽位空转或过度积压内存。
-* **连接规范**：每进程 1 个 AMQP connection，发布与消费使用独立 channel。
+* **连接与双通道协同规范**：`judge-worker` 每进程 1 个 AMQP connection，同一连接内主队列（`Qos(Concurrency)`）与死信队列（`Qos(1)`）使用独立 channel；任一 channel 异常断开或收到停机信号时通过派生 `connCtx` 同时取消两边订阅，防止单侧退出引发 `Wait()` 死锁；发布与消费亦保持独立 channel。
 * **优雅停机**：收到 `SIGTERM` → `consumer.cancel` 停止拉新任务 → 等待在飞判题完成并回写 ACK → 关闭 channel/connection。
 
 ### 3.3 故障兜底矩阵
@@ -99,7 +100,7 @@ sequenceDiagram
 |---|---|
 | 提交时 RabbitMQ 不可用 | `submission` 与 `judge_job` 已同事务落库，接口正常返回 `queued`；`core` 后台 `Dispatcher` 启动扫描 + 收到失败信号后通过 `FOR UPDATE SKIP LOCKED` 按 3s 退避补投 |
 | MQ Confirm 成功，但写 `published_at` 前 `core` 宕机 | 重启后补投一次（至少一次投递），由下游 `GetJudgeTask` 跳过或 `core` 条件更新幂等吸收 |
-| Worker 执行中途宕机或 `go-judge` 报 `Internal Error` | 未发送 `basic.ack`（或 `reject(requeue=true)`），由 quorum queue 延迟退避重投，超 3 次进 `judge.dead` 落 `failed / SE` |
+| Worker 执行中途宕机或 `go-judge` 报 `Internal Error` | 未发送 `basic.ack` 或指数退避 `basic.reject(requeue=true)`，达 `x-delivery-limit=3` 后进入 `judge.dead`，由同进程死信通道原子收口为 `failed / SE` |
 | `core` 回写成功，但 Worker 发 `basic.ack` 前断网 | MQ 重投后被 `core` 幂等逻辑吸收，不覆盖已有终态 |
 | Worker 被硬杀导致 `fileId` 未清理 | `go-judge` 启动参数 `-file-timeout=2m` 自动回收 `/dev/shm` 孤儿文件 |
 

@@ -55,7 +55,7 @@ go run ./cmd/mail-worker
 
 * `core` 默认监听 `127.0.0.1:9001`（内部 gRPC，唯一连 PostgreSQL）；
 * `api` 默认监听 HTTP `:8000` / gRPC `:9000`；
-* `judge-worker` 仅读取 `RABBITMQ_URL` 等环境变量（不连 PostgreSQL），消费 `judge.submit.normal` 并通过内部 gRPC 向 `core` 拉取任务与回写结果；
+* `judge-worker` 仅读取 `RABBITMQ_URL` 等环境变量（不连 PostgreSQL），消费 `judge.submit.normal` 与死信队列 `judge.dead`，并通过内部 gRPC 向 `core` 拉取任务与回写结果（若从早期无死信参数队列升级，需先停止 `core`/`judge-worker` 并删除旧 `judge.submit.normal` 队列后重启）；
 * `mail-worker` 本地使用模拟发送器，等待约 10 秒后将验证码 JSON 打印到**自身标准输出**，不会发送真实邮件：
 
 ```json
@@ -115,8 +115,9 @@ make test-pg
 ```bash
 LEETGO_TEST_REDIS=127.0.0.1:6379 go test -race ./internal/auth/data
 
+# 若与 `internal/judgeworker` 同指一个 RabbitMQ vhost，需加 -p 1 避免与 `submission/queue` 测试争抢 judge.dead
 LEETGO_TEST_RABBITMQ='amqp://leetgo:leetgo@127.0.0.1:5672/' \
-  go test -race ./internal/mail ./internal/submission/queue
+  go test -p 1 -race ./internal/mail ./internal/submission/queue ./internal/judgeworker
 
 # 启动独立的模拟 mail-worker 并将其 stdout 重定向到日志文件，传入该文件绝对路径
 LEETGO_TEST_API_HTTP=http://127.0.0.1:8000 LEETGO_TEST_API_GRPC=127.0.0.1:9000 \

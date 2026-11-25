@@ -1,6 +1,6 @@
 # 正式提交、事务 Outbox 与消息可靠性复盘
 
-> 面向自我理解与面试口述的专题笔记（对应已落地的提交入库与 Outbox 投递链路，以及 M1 正式判题幂等回写闭环）。
+> 面向自我理解与面试口述的专题笔记（覆盖提交入库与 Outbox 投递链路；下游消费、沙箱判题、退避重试与死信兜底见 [`judge-pipeline.md`](judge-pipeline.md)）。
 
 ---
 
@@ -63,7 +63,7 @@ sequenceDiagram
 |---|---|---|
 | 提交时 RabbitMQ 挂了 | 同步发布报错 | `submission` 和 `judge_job` 已落库，HTTP 仍返回 `queued`；`Dispatcher.Run` 收到 `d.retry` 信号后每 3 秒退避补投，MQ 恢复即自动续上 |
 | MQ Confirm 成功，写 `published_at` 前 `core` 宕机 | 重启后该条记录仍为 `published_at IS NULL` | 启动扫描重发一次（**至少一次投递**）→ 下游按 `job_id` 幂等吸收，不覆盖终态 |
-| Worker 判题一半宕机或 `go-judge` 报 `Internal Error` | 未发送 `basic.ack` | RabbitMQ 重投给其他 Worker；M2 配置 quorum queue 延迟重试（上限 3 次）+ 死信队列 `judge.dead` 落 `failed / SE` |
+| Worker 判题一半宕机或 `go-judge` 报 `Internal Error` | 未发送 `basic.ack` 或指数退避 `basic.reject(true)` | RabbitMQ 重投给其他 Worker；已配置 quorum queue `x-delivery-limit=3` + 死信队列 `judge.dead` 原子收口 `failed / SE` |
 | Worker 调 `core` 回写终态成功，ACK 前断网 | MQ 重投同一 `job_id` | `core` 查任务发现已终态（或条件更新 `WHERE state='queued'` 影响 0 行），直接返回成功确认，Worker 安全 ACK |
 
 ---
@@ -92,9 +92,22 @@ sequenceDiagram
 * **对比 Kafka**：Kafka 是高吞吐顺序日志流，分区内只能按 offset 顺序提交，不擅长「单条任务按需 ACK、单条失败延迟退避重试、单条超限进死信队列」以及按执行槽 `prefetch` 精准控流；判题是典型**工作队列**，RabbitMQ 的逐消息 ACK + quorum queue 原生重试/DLX 更贴合。
 * **对比 Redis**：Redis Pub/Sub 发后即忘会丢任务；Redis List 没有原生 ACK/重投/死信，用 Streams 自己维护消费组、超时认领和死信又是在重复造 RabbitMQ 的轮子。因此项目严守不变量 I8：**RabbitMQ 做工作队列，Redis Pub/Sub 只做实时事件扇出**。
 
+### Q6：既然已经建了 `judge_job` 表，为什么不直接去掉 RabbitMQ、纯靠 PostgreSQL 表做队列？
+* 如果去掉 RabbitMQ 只保留 `judge_job`，它就从「事务 Outbox」变成一个 **PG-backed 队列**。两边都能做到至少一次投递，取舍主要在**隔离性与运维复用**：
+  * **性能与主库隔离**：纯 PG 队列在领任务、心跳续约、失败重调度、完成归档时全打在主库上，突发高峰下容易给主库连接池和 `VACUUM` 带来写放大；当前 Outbox + MQ 正常只需插入 `judge_job` 和标记 `published_at`，消费/心跳/重投全由 RabbitMQ 承接，平时空闲期 `Dispatcher` 为 0 DB 轮询。
+  * **崩溃恢复与机制成本**：RabbitMQ 断线后依赖 AMQP 10s 心跳自动重投 `Unacked` 消息，并原生提供 `prefetch` 背压、`x-delivery-limit` 与死信队列；纯 PG 队列必须自己实现租约（`locked_until`）、长任务续约协程、过期回收扫描器与退避调度。
+  * **项目边界决策**：系统原本就为异步邮件引入了 RabbitMQ，复用成本接近零；同时 `AGENTS.md` 规定仅 `core` 连 PostgreSQL，`judge-worker` 不直接连库，因此把调度交给 RabbitMQ 最契合架构分工。（若未来做“中小体量且无现成 MQ”的新项目，PG 队列减少一个中间件反而是务实选项。）
+
+### Q7：正常链路下写入 `judge_job` 后还要 `UPDATE published_at`，算写放大吗？能不能跳过更新全交给兜底扫描？
+* 正常链路是「Tx1 插 `submission` + `judge_job` → 同步发 MQ Confirm → 放行 HTTP 响应 → Tx2 更新 `published_at`」。虽然每次确实多 1 次单行 `UPDATE`，但它带来明显收益：通过部分索引 `WHERE published_at IS NULL` 让正常消息立刻移出索引，兜底扫描集始终接近 0 行，不会在重启时把历史提交全量重投一遍。
+* `judge_job` 还承担另一半职责：`GetJudgeTask`、`CompleteSubmissionByJob` 和 `GetSubmissionStateByJob` 都通过 `job_id` 反向关联 `submission_id`，所以不能在发布后直接删行（否则需要调整 MQ 消息直接传 `submission_id` 并改造关联路径）。
+* 如果真想省掉 `published_at` 更新，兜底就得改为「定时扫描超过 N 秒仍停在 `submission.state = 'queued'` 的旧记录补发」——前提是能接受判题排队超过 N 秒触发误补投、且下游已有完全幂等保障；而对当前系统来说，比单行 `UPDATE` 更早成为瓶颈的是「持 PG 行锁等待 MQ Confirm」与单 channel 串行发布（见 Q2）。
+
 ---
 
 ## 4. 源码锚点（复习速查）
+
+* 下游消费、沙箱判题与死信兜底专题：[`judge-pipeline.md`](judge-pipeline.md)
 
 * 原子锁版本插入提交 SQL：[`db/queries/submission.sql`](../../db/queries/submission.sql)
 * Outbox 部分索引与 `FOR UPDATE SKIP LOCKED` SQL：[`db/migrations/000011_judge_jobs.up.sql`](../../db/migrations/000011_judge_jobs.up.sql)、[`db/queries/judge_job.sql`](../../db/queries/judge_job.sql)

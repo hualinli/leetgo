@@ -17,7 +17,7 @@
 
 ## M1：正式判题最小闭环（已完成）
 
-> 详细完成项见 [`status.md`](status.md)；待连接本地 `go-judge` 与 RabbitMQ 完成完整手测验收。
+> 详细完成项见 [`status.md`](status.md)；已完成本地 `go-judge` 与 RabbitMQ 真机链路实测。
 
 目标：跑通「用户提交 → MQ → `judge-worker` 沙箱全量判题 → 幂等写回 `core` → 页面展示裁决与失败用例」完整链路。
 
@@ -42,7 +42,7 @@
 
 ### Feature 清单
 
-* **队列容错与死信兜底**：为 `judge.submit.normal` 配置 quorum queue 延迟退避重试与 `delivery-limit=3`；接入死信队列 `judge.dead` 将毒消息原子标记为 `failed / SE`。
+* **队列容错与死信兜底（已完成）**：`judge.submit.normal` 已配 `x-delivery-limit=3`、`x-dead-letter-strategy=at-least-once` 与 `x-overflow=reject-publish`；`judge-worker` 瞬断按 `x-delivery-count` 指数退避并用 `basic.reject(true)` 重投，独立通道消费 `judge.dead`（`x-delivery-limit=-1`）将仍为 `queued` 的毒消息/超时任务原子标记为 `failed / SE`。
 * **提交防刷与防抖**：`api` 增加提交接口 Redis 限流（如 10 次/分钟/用户）；可选按 `code_hash` 做短窗口防重复提交。
 * **提交历史与后台体验**：支持按用户/题目查询历史提交列表与详情；优化 `/admin` 管理页面体验并支持界面录入隐藏与边界用例。
 * **实时进度推送（SSE）**：`core` 更新状态/终态时发布 Redis Pub/Sub 事件，`api` 提供 Kratos SSE 端点 `GET /v1/submissions/{id}/events`（先订阅后查库防漏事件 + 终态兜底），替换前端轮询。
