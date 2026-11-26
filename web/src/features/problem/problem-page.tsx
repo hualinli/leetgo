@@ -1,15 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CheckCircle2, CircleDot } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { Brand } from '../../components/brand'
 import { buttonVariants } from '../../components/ui/button-variants'
-import { formatDateTime } from '../../lib/utils'
+import { cn, formatDateTime } from '../../lib/utils'
 import { useSession } from '../auth/queries'
 import { difficultyLabels } from './difficulty'
 import { invalidateProblemStatuses, useProblemStatus, type UserProblemStatusItem } from './problem-status'
+import { SubmissionHistoryPanel } from './submission-history'
+import { invalidateProblemSubmissions } from './submission-queries'
 
 const CodeEditor = lazy(() => import('./code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
+
+type ProblemTab = 'statement' | 'submissions'
 
 export type Problem = {
   slug: string
@@ -34,12 +38,22 @@ export function ProblemPage({ problem }: { problem: Problem }) {
     // 保留访客登录时的草稿，切换离开已登录账号时清理其编辑状态。
     setEditorIdentity({ accountId, revision: editorIdentity.revision + (editorIdentity.accountId ? 1 : 0) })
   }
+  const tabKey = `${problem.slug}:${accountId ?? ''}`
+  const [selectedTabState, setSelectedTabState] = useState<{ key: string; tab: ProblemTab }>({
+    key: tabKey,
+    tab: 'statement',
+  })
+  const activeTab: ProblemTab = selectedTabState.key === tabKey ? selectedTabState.tab : 'statement'
   const statusQuery = useProblemStatus(problem.slug, accountId)
   const problemStatus = accountId ? statusQuery.data : undefined
   const sampleCount = problem.mode === 'stdin_stdout' ? (problem.samples?.length ?? 0) : 0
 
   function openLogin() {
     void navigate({ to: '.', search: (previous) => ({ ...previous, login: true }), replace: true, resetScroll: false })
+  }
+
+  function selectTab(tab: ProblemTab) {
+    setSelectedTabState({ key: tabKey, tab })
   }
 
   return (
@@ -72,20 +86,56 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               <div className="flex gap-2"><dt>内存限制</dt><dd>{problem.memoryLimitKb} KB</dd></div>
             </dl>
           </header>
-          <div className="space-y-7 px-5 py-6 sm:px-7">
-            <div className="whitespace-pre-wrap wrap-break-word leading-8 text-ink">
-              {problem.statementMd}
-            </div>
-            {problem.samples?.map((sample, index) => (
-              <section key={index}>
-                <h2 className="text-base font-semibold text-ink">样例 {index + 1}</h2>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  <SampleBlock label="输入" value={sample.input} />
-                  <SampleBlock label="期望输出" value={sample.expectedOutput} />
-                </div>
-              </section>
-            ))}
+
+          <div role="tablist" aria-label="题目面板" className="flex items-center gap-1 border-b border-line bg-panel px-5 py-2.5 sm:px-7">
+            <TabButton
+              id="problem-view-statement"
+              panelId="problem-panel-statement"
+              selected={activeTab === 'statement'}
+              onClick={() => selectTab('statement')}
+            >
+              题目描述
+            </TabButton>
+            <TabButton
+              id="problem-view-submissions"
+              panelId="problem-panel-submissions"
+              selected={activeTab === 'submissions'}
+              onClick={() => selectTab('submissions')}
+            >
+              提交记录
+            </TabButton>
           </div>
+
+          {activeTab === 'submissions' ? (
+            <div role="tabpanel" id="problem-panel-submissions" aria-labelledby="problem-view-submissions">
+              <SubmissionHistoryPanel
+                key={tabKey}
+                slug={problem.slug}
+                accountId={accountId}
+                onLoginRequired={openLogin}
+              />
+            </div>
+          ) : (
+            <div
+              role="tabpanel"
+              id="problem-panel-statement"
+              aria-labelledby="problem-view-statement"
+              className="space-y-7 px-5 py-6 sm:px-7"
+            >
+              <div className="whitespace-pre-wrap wrap-break-word leading-8 text-ink">
+                {problem.statementMd}
+              </div>
+              {problem.samples?.map((sample, index) => (
+                <section key={index}>
+                  <h2 className="text-base font-semibold text-ink">样例 {index + 1}</h2>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <SampleBlock label="输入" value={sample.input} />
+                    <SampleBlock label="期望输出" value={sample.expectedOutput} />
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </article>
         <div id="problem-editor" tabIndex={-1} className="min-h-0 min-w-0 scroll-mt-4">
           <Suspense fallback={<p role="status" className="rounded-2xl border border-line bg-panel p-5 text-sm text-muted">正在加载代码编辑器…</p>}>
@@ -98,14 +148,49 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               samples={problem.mode === 'stdin_stdout' ? problem.samples : undefined}
               signedIn={Boolean(accountId)}
               onLoginRequired={openLogin}
+              onSubmissionCreated={() => {
+                void invalidateProblemSubmissions(queryClient)
+              }}
               onSubmissionJudged={() => {
                 void invalidateProblemStatuses(queryClient)
+                void invalidateProblemSubmissions(queryClient)
               }}
             />
           </Suspense>
         </div>
       </div>
     </main>
+  )
+}
+
+function TabButton({
+  id,
+  panelId,
+  selected,
+  onClick,
+  children,
+}: {
+  id: string
+  panelId: string
+  selected: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      id={id}
+      aria-selected={selected}
+      aria-controls={panelId}
+      onClick={onClick}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
+        selected ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-elevated hover:text-ink',
+      )}
+    >
+      {children}
+    </button>
   )
 }
 

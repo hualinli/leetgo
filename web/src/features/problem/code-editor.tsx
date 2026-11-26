@@ -41,7 +41,7 @@ const verdictLabels: Record<string, string> = {
   RE: '运行错误',
 }
 
-export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, samples, signedIn, onLoginRequired, onSubmissionJudged }: {
+export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, samples, signedIn, onLoginRequired, onSubmissionCreated, onSubmissionJudged }: {
   slug: string
   defaultSource?: string
   goSource?: string
@@ -49,6 +49,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   samples?: SampleItem[]
   signedIn: boolean
   onLoginRequired: () => void
+  onSubmissionCreated?: (receipt: SubmissionReceipt) => void
   onSubmissionJudged?: (receipt: SubmissionReceipt) => void
 }) {
   const totalSamples = samples ? samples.length : sampleCount
@@ -74,6 +75,10 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   useEffect(() => {
     onLoginRequiredRef.current = onLoginRequired
   }, [onLoginRequired])
+  const onSubmissionCreatedRef = useRef(onSubmissionCreated)
+  useEffect(() => {
+    onSubmissionCreatedRef.current = onSubmissionCreated
+  }, [onSubmissionCreated])
   const onSubmissionJudgedRef = useRef(onSubmissionJudged)
   useEffect(() => {
     onSubmissionJudgedRef.current = onSubmissionJudged
@@ -258,6 +263,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
         [language]: { ...response, source },
       }))
       setPollErrorState(undefined)
+      onSubmissionCreatedRef.current?.(response)
       if (!isSubmissionPending(response.state) && response.state === 'judged') {
         onSubmissionJudgedRef.current?.(response)
       }
