@@ -41,7 +41,7 @@ const verdictLabels: Record<string, string> = {
   RE: '运行错误',
 }
 
-export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, samples, signedIn, onLoginRequired }: {
+export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, samples, signedIn, onLoginRequired, onSubmissionJudged }: {
   slug: string
   defaultSource?: string
   goSource?: string
@@ -49,6 +49,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   samples?: SampleItem[]
   signedIn: boolean
   onLoginRequired: () => void
+  onSubmissionJudged?: (receipt: SubmissionReceipt) => void
 }) {
   const totalSamples = samples ? samples.length : sampleCount
   const hasSamples = totalSamples > 0
@@ -73,6 +74,10 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   useEffect(() => {
     onLoginRequiredRef.current = onLoginRequired
   }, [onLoginRequired])
+  const onSubmissionJudgedRef = useRef(onSubmissionJudged)
+  useEffect(() => {
+    onSubmissionJudgedRef.current = onSubmissionJudged
+  }, [onSubmissionJudged])
   const receipt = latestSubmissions[language]
   const alreadySubmitted = receipt?.source === source
   const pendingSubmissionId = receipt && isSubmissionPending(receipt.state) ? receipt.id : undefined
@@ -139,7 +144,10 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
           }
           return updated
         })
-        if (!isSubmissionPending(next.state)) return
+        if (!isSubmissionPending(next.state)) {
+          if (next.state === 'judged') onSubmissionJudgedRef.current?.(next)
+          return
+        }
         if (attempts >= maxPollAttempts) {
           setPollErrorState({ id: pendingSubmissionId, message: '判题等待超时，请点击重新查询。' })
           return
@@ -250,6 +258,9 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
         [language]: { ...response, source },
       }))
       setPollErrorState(undefined)
+      if (!isSubmissionPending(response.state) && response.state === 'judged') {
+        onSubmissionJudgedRef.current?.(response)
+      }
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) onLoginRequired()
       else setSubmissionError(describeSubmissionError(cause))

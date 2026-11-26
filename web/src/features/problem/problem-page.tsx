@@ -1,9 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { CheckCircle2, CircleDot } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { Brand } from '../../components/brand'
 import { buttonVariants } from '../../components/ui/button-variants'
+import { formatDateTime } from '../../lib/utils'
 import { useSession } from '../auth/queries'
 import { difficultyLabels } from './difficulty'
+import { invalidateProblemStatuses, useProblemStatus, type UserProblemStatusItem } from './problem-status'
 
 const CodeEditor = lazy(() => import('./code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
@@ -22,6 +26,7 @@ export type Problem = {
 
 export function ProblemPage({ problem }: { problem: Problem }) {
   const session = useSession()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const accountId = session.data?.id
   const [editorIdentity, setEditorIdentity] = useState({ accountId, revision: 0 })
@@ -29,6 +34,8 @@ export function ProblemPage({ problem }: { problem: Problem }) {
     // 保留访客登录时的草稿，切换离开已登录账号时清理其编辑状态。
     setEditorIdentity({ accountId, revision: editorIdentity.revision + (editorIdentity.accountId ? 1 : 0) })
   }
+  const statusQuery = useProblemStatus(problem.slug, accountId)
+  const problemStatus = accountId ? statusQuery.data : undefined
   const sampleCount = problem.mode === 'stdin_stdout' ? (problem.samples?.length ?? 0) : 0
 
   function openLogin() {
@@ -52,9 +59,12 @@ export function ProblemPage({ problem }: { problem: Problem }) {
           className="min-h-0 min-w-0 rounded-2xl border border-line bg-panel lg:overflow-y-auto"
         >
           <header className="border-b border-line px-5 py-6 sm:px-7">
-            <h1 id="problem-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-              {problem.title}
-            </h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 id="problem-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+                {problem.title}
+              </h1>
+              {problemStatus && <ProblemStatusBadge item={problemStatus} />}
+            </div>
             <dl className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
               <div className="flex gap-2"><dt>题号</dt><dd>{problem.no}</dd></div>
               <div className="flex gap-2"><dt>难度</dt><dd className="text-accent">{difficultyLabels[problem.difficulty]}</dd></div>
@@ -88,12 +98,39 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               samples={problem.mode === 'stdin_stdout' ? problem.samples : undefined}
               signedIn={Boolean(accountId)}
               onLoginRequired={openLogin}
+              onSubmissionJudged={() => {
+                void invalidateProblemStatuses(queryClient)
+              }}
             />
           </Suspense>
         </div>
       </div>
     </main>
   )
+}
+
+function ProblemStatusBadge({ item }: { item: UserProblemStatusItem }) {
+  if (item.status === 'solved') {
+    const tooltip = item.firstAcAt ? `首次通过：${formatDateTime(item.firstAcAt)}` : '已通过'
+    return (
+      <span
+        title={tooltip}
+        className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent"
+      >
+        <CheckCircle2 className="size-3.5" aria-hidden="true" />
+        已通过
+      </span>
+    )
+  }
+  if (item.status === 'attempted') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning">
+        <CircleDot className="size-3.5" aria-hidden="true" />
+        尝试过
+      </span>
+    )
+  }
+  return null
 }
 
 function SampleBlock({ label, value }: { label: string; value?: string }) {

@@ -112,6 +112,7 @@ describe('login flow', () => {
           return json(profile)
         }
         if (url === '/v1/problems') return json({ problems: [] })
+        if (url === '/v1/users/me/problem-statuses') return json({ statuses: [] })
         throw new Error(`unexpected request: ${url}`)
       },
     )
@@ -128,6 +129,7 @@ describe('login flow', () => {
 
     expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(await screen.findByRole('tab', { name: /已通过\s*0/ })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
     await user.click(await screen.findByRole('link', { name: '我的账户' }))
     expect(
@@ -138,7 +140,7 @@ describe('login flow', () => {
     expect(await screen.findByText('已登录')).toBeInTheDocument()
     expect(window.localStorage.length).toBe(1)
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/v1/problems', '/v1/auth/login', '/v1/users/me',
+      '/v1/problems', '/v1/auth/login', '/v1/users/me', '/v1/users/me/problem-statuses',
     ])
   })
 
@@ -152,6 +154,7 @@ describe('login flow', () => {
         return json({})
       }
       if (path === '/v1/problems') return json({ problems: [] })
+      if (path === '/v1/users/me/problem-statuses') return json({ statuses: [] })
       throw new Error(`unexpected request: ${path}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -166,7 +169,7 @@ describe('login flow', () => {
     expect(await screen.findByRole('heading', { name: '管理后台' })).toBeInTheDocument()
     expect(await screen.findByText('暂无已发布题目。')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/admin')
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+    expect(fetchMock.mock.calls.map(([path]) => path).filter((path) => path !== '/v1/users/me/problem-statuses')).toEqual([
       '/v1/problems', '/v1/auth/login', '/v1/users/me', '/v1/admin/access', '/v1/problems',
     ])
     expect(JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')).toEqual(tokens)
@@ -194,6 +197,7 @@ describe('login flow', () => {
       if (url === '/v1/admin/access') return json({}, status)
       if (url === '/v1/users/me') return json(profile)
       if (url === '/v1/problems') return json({ problems: [] })
+      if (url === '/v1/users/me/problem-statuses') return json({ statuses: [] })
       throw new Error(`unexpected request: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -356,6 +360,8 @@ describe('login flow', () => {
           return json({ ...tokens, redirectTo: '/admin' })
         case '/v1/users/me':
           return json(profile)
+        case '/v1/users/me/problem-statuses?slugs=first-occurrence':
+          return json({ statuses: [] })
         case '/v1/runs':
           expect(JSON.parse(String(init?.body))).toEqual({ source: 'print(42)' })
           expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token')
@@ -396,8 +402,9 @@ describe('login flow', () => {
     expect(router.state.location.pathname).toBe(path)
     expect(screen.getByRole('textbox', { name: 'Python 源码' })).toBe(source)
     expect(editor.state.doc.toString()).toBe('print(42)')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/v1/users/me/problem-statuses?slugs=first-occurrence', expect.anything()))
     expect(fetchMock.mock.calls.map(([requestPath]) => requestPath)).toEqual([
-      '/v1' + path, '/v1/auth/login', '/v1/users/me',
+      '/v1' + path, '/v1/auth/login', '/v1/users/me', '/v1/users/me/problem-statuses?slugs=first-occurrence',
     ])
     await user.click(screen.getByRole('button', { name: '试跑' }))
     expect(await screen.findByRole('status', { name: '试跑结果' })).toHaveTextContent('42')
@@ -492,6 +499,7 @@ describe('login flow', () => {
         }
         if (url === '/v1/users/me') return json(profile)
         if (url === '/v1/problems') return json({ problems: [] })
+        if (url === '/v1/users/me/problem-statuses') return json({ statuses: [] })
         throw new Error(`unexpected request: ${url}`)
       },
     )
