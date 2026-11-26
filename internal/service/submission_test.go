@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"reflect"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
+	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	v1 "github.com/hualinli/leetgo/api/submission/v1"
 	"github.com/hualinli/leetgo/internal/biz"
 	"google.golang.org/protobuf/proto"
@@ -34,10 +36,25 @@ type fakeSubmissionRepo struct {
 	lastStatusUser   uuid.UUID
 	lastStatusFilter string
 	lastStatusSlugs  []string
+	summaries        []biz.SubmissionSummary
+	listCalls        int
+	lastListUser     uuid.UUID
+	lastListSlug     string
+	lastListBefore   *biz.SubmissionCursor
+	lastListLimit    int32
 }
 
 func (r *fakeSubmissionRepo) GetOwnedSubmission(context.Context, uuid.UUID, string) (*biz.Submission, error) {
 	return r.owned, nil
+}
+
+func (r *fakeSubmissionRepo) ListOwnedSubmissions(_ context.Context, userID uuid.UUID, slug string, before *biz.SubmissionCursor, limit int32) ([]biz.SubmissionSummary, error) {
+	r.listCalls++
+	r.lastListUser = userID
+	r.lastListSlug = slug
+	r.lastListBefore = before
+	r.lastListLimit = limit
+	return r.summaries, nil
 }
 
 func (r *fakeSubmissionRepo) ListUserProblemStatuses(_ context.Context, userID uuid.UUID, status string, slugs []string) ([]biz.UserProblemStatus, error) {
@@ -232,8 +249,8 @@ func TestListOwnedProblemStatuses(t *testing.T) {
 	firstAC := time.Unix(1700000100, 0).UTC()
 	repo := &fakeSubmissionRepo{
 		statuses: []biz.UserProblemStatus{
-			{Slug: "sum", Status: "solved", FirstACAt: &firstAC},
-			{Slug: "two-sum", Status: "attempted"},
+			{Slug: "sum", No: 1, Title: "两数之和", Difficulty: 1, Status: "solved", FirstACAt: &firstAC},
+			{Slug: "two-sum", No: 2, Title: "两数之和 II", Difficulty: 2, Status: "attempted"},
 		},
 	}
 	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
@@ -304,8 +321,110 @@ func TestListOwnedProblemStatuses(t *testing.T) {
 	}
 	got := resp.GetStatuses()
 	if len(got) != 2 ||
-		got[0].GetSlug() != "sum" || got[0].GetStatus() != "solved" || got[0].GetFirstAcAt() == nil || !got[0].GetFirstAcAt().AsTime().Equal(firstAC) ||
-		got[1].GetSlug() != "two-sum" || got[1].GetStatus() != "attempted" || got[1].GetFirstAcAt() != nil {
+		got[0].GetSlug() != "sum" || got[0].GetNo() != 1 || got[0].GetTitle() != "两数之和" || got[0].GetDifficulty() != problemv1.Difficulty_DIFFICULTY_EASY || got[0].GetStatus() != "solved" || got[0].GetFirstAcAt() == nil || !got[0].GetFirstAcAt().AsTime().Equal(firstAC) ||
+		got[1].GetSlug() != "two-sum" || got[1].GetNo() != 2 || got[1].GetTitle() != "两数之和 II" || got[1].GetDifficulty() != problemv1.Difficulty_DIFFICULTY_MEDIUM || got[1].GetStatus() != "attempted" || got[1].GetFirstAcAt() != nil {
 		t.Fatalf("unexpected mapped statuses: %+v", got)
+	}
+}
+
+func TestListOwnedSubmissions(t *testing.T) {
+	baseCreated := time.Unix(1700000500, 123000).UTC()
+	judgedAt := baseCreated.Add(500 * time.Millisecond)
+	var summaries []biz.SubmissionSummary
+	for i := range 21 {
+		id := fmt.Sprintf("AAAAAAAAAAAAAAAAAAAAAAAA%02d", i)
+		// 仅使用 base32 字母 A-Z 和 2-7。
+		id = validRecordID[:24] + string([]byte{'A' + byte(i/2), 'A' + byte(i%2)})
+		entry := biz.SubmissionSummary{
+			ID:               id,
+			Slug:             "sum",
+			ProblemVersionID: seedVersionID,
+			Language:         "go",
+			State:            "judged",
+			Verdict:          "AC",
+			CreatedAt:        baseCreated.Add(-time.Duration(i) * time.Second),
+			TimeMS:           int32Ptr(0),
+			MemoryKB:         int32Ptr(2048),
+			PassedCases:      int32Ptr(3),
+			TotalCases:       int32Ptr(3),
+			JudgedAt:         &judgedAt,
+		}
+		if i == 1 {
+			entry.State = "queued"
+			entry.Verdict = ""
+			entry.TimeMS = nil
+			entry.MemoryKB = nil
+			entry.PassedCases = nil
+			entry.TotalCases = nil
+			entry.JudgedAt = nil
+		}
+		summaries = append(summaries, entry)
+	}
+	repo := &fakeSubmissionRepo{summaries: summaries}
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	validUserID := uuid.New()
+
+	invalidCases := []struct {
+		name   string
+		req    *v1.ListOwnedSubmissionsRequest
+		reason string
+	}{
+		{"invalid user_id", &v1.ListOwnedSubmissionsRequest{UserId: "bad"}, biz.ErrUserInvalidArgument.Reason},
+		{"invalid slug", &v1.ListOwnedSubmissionsRequest{UserId: validUserID.String(), Slug: "Bad_Slug"}, biz.ErrProblemInvalidSlug.Reason},
+		{"bad base64 cursor", &v1.ListOwnedSubmissionsRequest{UserId: validUserID.String(), Cursor: "!!!"}, biz.ErrSubmissionInvalidCursor.Reason},
+		{"missing colon in cursor", &v1.ListOwnedSubmissionsRequest{UserId: validUserID.String(), Cursor: base64.RawURLEncoding.EncodeToString([]byte("123456"))}, biz.ErrSubmissionInvalidCursor.Reason},
+		{"non-numeric ts in cursor", &v1.ListOwnedSubmissionsRequest{UserId: validUserID.String(), Cursor: base64.RawURLEncoding.EncodeToString([]byte("abc:" + validRecordID))}, biz.ErrSubmissionInvalidCursor.Reason},
+		{"invalid id in cursor", &v1.ListOwnedSubmissionsRequest{UserId: validUserID.String(), Cursor: base64.RawURLEncoding.EncodeToString([]byte("12345:bad-id"))}, biz.ErrSubmissionInvalidCursor.Reason},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.ListOwnedSubmissions(t.Context(), tc.req)
+			if !errors.IsBadRequest(err) || errors.Reason(err) != tc.reason || repo.listCalls != 0 {
+				t.Fatalf("got err = %v (reason=%q), calls = %d, want reason=%q", err, errors.Reason(err), repo.listCalls, tc.reason)
+			}
+		})
+	}
+
+	resp1, err := svc.ListOwnedSubmissions(t.Context(), &v1.ListOwnedSubmissionsRequest{
+		UserId: validUserID.String(),
+		Slug:   "sum",
+	})
+	if err != nil {
+		t.Fatalf("ListOwnedSubmissions page 1 = %v", err)
+	}
+	if repo.listCalls != 1 || repo.lastListUser != validUserID || repo.lastListSlug != "sum" ||
+		repo.lastListBefore != nil || repo.lastListLimit != 21 {
+		t.Fatalf("unexpected repo args: calls=%d user=%v slug=%q before=%v limit=%d",
+			repo.listCalls, repo.lastListUser, repo.lastListSlug, repo.lastListBefore, repo.lastListLimit)
+	}
+	if len(resp1.GetSubmissions()) != 20 || resp1.GetNextCursor() == "" {
+		t.Fatalf("page1 len=%d nextCursor=%q", len(resp1.GetSubmissions()), resp1.GetNextCursor())
+	}
+	first := resp1.GetSubmissions()[0]
+	if first.TimeMs == nil || first.GetTimeMs() != 0 || first.GetMemoryKb() != 2048 ||
+		first.GetPassedCases() != 3 || first.GetTotalCases() != 3 || !first.GetJudgedAt().AsTime().Equal(judgedAt) {
+		t.Fatalf("unexpected first summary: %+v", first)
+	}
+	second := resp1.GetSubmissions()[1]
+	if second.GetState() != "queued" || second.GetVerdict() != "" || second.GetJudgedAt() != nil || second.TimeMs != nil {
+		t.Fatalf("unexpected queued summary: %+v", second)
+	}
+
+	// 验证 next_cursor 往返解析回到第 20 条记录的 (created_at, id)。
+	repo.summaries = summaries[20:]
+	resp2, err := svc.ListOwnedSubmissions(t.Context(), &v1.ListOwnedSubmissionsRequest{
+		UserId: validUserID.String(),
+		Slug:   "sum",
+		Cursor: resp1.GetNextCursor(),
+	})
+	if err != nil {
+		t.Fatalf("ListOwnedSubmissions page 2 = %v", err)
+	}
+	wantCursorTime := summaries[19].CreatedAt
+	if repo.lastListBefore == nil || repo.lastListBefore.ID != summaries[19].ID || !repo.lastListBefore.CreatedAt.Equal(wantCursorTime) {
+		t.Fatalf("decoded before cursor = %+v, want id=%s ts=%v", repo.lastListBefore, summaries[19].ID, wantCursorTime)
+	}
+	if len(resp2.GetSubmissions()) != 1 || resp2.GetNextCursor() != "" {
+		t.Fatalf("page2 len=%d nextCursor=%q", len(resp2.GetSubmissions()), resp2.GetNextCursor())
 	}
 }

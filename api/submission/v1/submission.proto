@@ -4,6 +4,7 @@ package submission.v1;
 
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
+import "problem/v1/problem.proto";
 
 option go_package = "github.com/hualinli/leetgo/api/submission/v1;v1";
 
@@ -28,6 +29,11 @@ service SubmissionService {
   // 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
   rpc ListProblemStatuses(ListProblemStatusesRequest) returns (ListProblemStatusesResponse) {
     option (google.api.http) = {get: "/v1/users/me/problem-statuses"};
+  }
+
+  // 按提交时间倒序查询当前用户自己的提交摘要列表。
+  rpc ListSubmissions(ListSubmissionsRequest) returns (ListSubmissionsResponse) {
+    option (google.api.http) = {get: "/v1/submissions"};
   }
 }
 
@@ -54,6 +60,18 @@ message ListProblemStatusesResponse {
   repeated UserProblemStatus statuses = 1;
 }
 
+message ListSubmissionsRequest {
+  // 可选按题目 slug 筛选。
+  string slug = 1;
+  // 上一页返回的下一页游标；请求第一页时不传。
+  string cursor = 2;
+}
+
+message ListSubmissionsResponse {
+  repeated SubmissionSummary submissions = 1;
+  string next_cursor = 2;
+}
+
 // 只在 core 的内部 gRPC 端口注册。用户身份由 api 进程验证后传入。
 service InternalSubmissionService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -66,6 +84,9 @@ service InternalSubmissionService {
 
   // 供 api 进程查询指定用户的题目完成状态。
   rpc ListOwnedProblemStatuses(ListOwnedProblemStatusesRequest) returns (ListOwnedProblemStatusesResponse);
+
+  // 供 api 进程按时间倒序查询指定用户的提交摘要列表。
+  rpc ListOwnedSubmissions(ListOwnedSubmissionsRequest) returns (ListOwnedSubmissionsResponse);
 
   // 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
   rpc GetJudgeTask(GetJudgeTaskRequest) returns (GetJudgeTaskResponse);
@@ -105,6 +126,37 @@ message UserProblemStatus {
   string status = 2;
   // 仅 status=solved 时有值。
   google.protobuf.Timestamp first_ac_at = 3;
+  int32 no = 4;
+  string title = 5;
+  problem.v1.Difficulty difficulty = 6;
+}
+
+message ListOwnedSubmissionsRequest {
+  string user_id = 1;
+  string slug = 2;
+  string cursor = 3;
+}
+
+message ListOwnedSubmissionsResponse {
+  repeated SubmissionSummary submissions = 1;
+  string next_cursor = 2;
+}
+
+message SubmissionSummary {
+  string id = 1;
+  string slug = 2;
+  string problem_version_id = 3;
+  string language = 4;
+  // queued、compiling、running、judged 或 failed。
+  string state = 5;
+  // 尚无裁决时为空。
+  string verdict = 6;
+  google.protobuf.Timestamp created_at = 7;
+  optional int32 time_ms = 8;
+  optional int32 memory_kb = 9;
+  optional int32 passed_cases = 10;
+  optional int32 total_cases = 11;
+  google.protobuf.Timestamp judged_at = 12;
 }
 
 message GetJudgeTaskRequest {

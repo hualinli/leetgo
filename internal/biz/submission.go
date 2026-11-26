@@ -16,12 +16,36 @@ var (
 	ErrSubmissionUnsupportedLanguage = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
 	ErrSubmissionInvalidResult       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT.String(), "invalid judge result")
 	ErrSubmissionInvalidStatus       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_STATUS.String(), "status must be attempted or solved")
+	ErrSubmissionInvalidCursor       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_CURSOR.String(), "invalid submission cursor")
 )
 
 type UserProblemStatus struct {
-	Slug      string
-	Status    string
-	FirstACAt *time.Time
+	Slug       string
+	No         int32
+	Title      string
+	Difficulty int16
+	Status     string
+	FirstACAt  *time.Time
+}
+
+type SubmissionCursor struct {
+	CreatedAt time.Time
+	ID        string
+}
+
+type SubmissionSummary struct {
+	ID               string
+	Slug             string
+	ProblemVersionID string
+	Language         string
+	State            string
+	Verdict          string
+	CreatedAt        time.Time
+	TimeMS           *int32
+	MemoryKB         *int32
+	PassedCases      *int32
+	TotalCases       *int32
+	JudgedAt         *time.Time
 }
 
 type SubmissionFailedCase struct {
@@ -86,6 +110,7 @@ type JudgeResult struct {
 type SubmissionRepo interface {
 	CreateSubmission(context.Context, uuid.UUID, Submission) (*Submission, string, error)
 	GetOwnedSubmission(context.Context, uuid.UUID, string) (*Submission, error)
+	ListOwnedSubmissions(context.Context, uuid.UUID, string, *SubmissionCursor, int32) ([]SubmissionSummary, error)
 	ListUserProblemStatuses(context.Context, uuid.UUID, string, []string) ([]UserProblemStatus, error)
 	GetJudgeTask(context.Context, string) (*JudgeTask, error)
 	ListProblemVersionTestCases(context.Context, string) ([]JudgeTestCase, error)
@@ -119,8 +144,24 @@ func (uc *SubmissionUsecase) CreateSubmission(ctx context.Context, userID uuid.U
 	return created, nil
 }
 
+const submissionPageSize = 20
+
 func (uc *SubmissionUsecase) GetOwnedSubmission(ctx context.Context, userID uuid.UUID, id string) (*Submission, error) {
 	return uc.repo.GetOwnedSubmission(ctx, userID, id)
+}
+
+func (uc *SubmissionUsecase) ListOwnedSubmissions(ctx context.Context, userID uuid.UUID, slug string, before *SubmissionCursor) ([]SubmissionSummary, *SubmissionCursor, error) {
+	items, err := uc.repo.ListOwnedSubmissions(ctx, userID, slug, before, submissionPageSize+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	var next *SubmissionCursor
+	if len(items) > submissionPageSize {
+		items = items[:submissionPageSize]
+		last := items[len(items)-1]
+		next = &SubmissionCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	return items, next, nil
 }
 
 func (uc *SubmissionUsecase) ListUserProblemStatuses(ctx context.Context, userID uuid.UUID, status string, slugs []string) ([]UserProblemStatus, error) {

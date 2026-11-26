@@ -274,6 +274,29 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/problem.v1.RunSampleResult'
     /v1/submissions:
+        get:
+            tags:
+                - SubmissionService
+            description: 按提交时间倒序查询当前用户自己的提交摘要列表。
+            operationId: SubmissionService_ListSubmissions
+            parameters:
+                - name: slug
+                  in: query
+                  description: 可选按题目 slug 筛选。
+                  schema:
+                    type: string
+                - name: cursor
+                  in: query
+                  description: 上一页返回的下一页游标；请求第一页时不传。
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/submission.v1.ListSubmissionsResponse'
         post:
             tags:
                 - SubmissionService
@@ -682,6 +705,15 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/submission.v1.UserProblemStatus'
+        submission.v1.ListSubmissionsResponse:
+            type: object
+            properties:
+                submissions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.SubmissionSummary'
+                nextCursor:
+                    type: string
         submission.v1.Submission:
             type: object
             properties:
@@ -723,6 +755,41 @@ components:
                 judgedAt:
                     type: string
                     format: date-time
+        submission.v1.SubmissionSummary:
+            type: object
+            properties:
+                id:
+                    type: string
+                slug:
+                    type: string
+                problemVersionId:
+                    type: string
+                language:
+                    type: string
+                state:
+                    type: string
+                    description: queued、compiling、running、judged 或 failed。
+                verdict:
+                    type: string
+                    description: 尚无裁决时为空。
+                createdAt:
+                    type: string
+                    format: date-time
+                timeMs:
+                    type: integer
+                    format: int32
+                memoryKb:
+                    type: integer
+                    format: int32
+                passedCases:
+                    type: integer
+                    format: int32
+                totalCases:
+                    type: integer
+                    format: int32
+                judgedAt:
+                    type: string
+                    format: date-time
         submission.v1.UserProblemStatus:
             type: object
             properties:
@@ -735,6 +802,14 @@ components:
                     type: string
                     description: 仅 status=solved 时有值。
                     format: date-time
+                no:
+                    type: integer
+                    format: int32
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
 tags:
     - name: AuthService
     - name: ProblemService

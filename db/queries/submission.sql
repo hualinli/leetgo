@@ -78,7 +78,7 @@ upserted AS (
 SELECT COUNT(*)::bigint FROM updated;
 
 -- name: ListUserProblemStatuses :many
-SELECT p.slug, ups.status, ups.first_ac_at
+SELECT p.slug, p.no, p.title, p.difficulty, ups.status, ups.first_ac_at
 FROM user_problem_status ups
 JOIN problem p ON p.id = ups.problem_id
 WHERE ups.user_id = sqlc.arg(user_id)
@@ -87,7 +87,31 @@ WHERE ups.user_id = sqlc.arg(user_id)
       coalesce(cardinality(sqlc.arg(slugs)::text[]), 0) = 0
       OR p.slug = ANY(sqlc.arg(slugs)::text[])
   )
-ORDER BY p.no NULLS LAST, p.slug;
+ORDER BY ups.first_ac_at DESC NULLS LAST, p.no NULLS LAST, p.slug;
+
+-- name: ListOwnedSubmissions :many
+SELECT s.id,
+       p.slug,
+       s.problem_version_id,
+       s.lang,
+       s.state,
+       s.verdict,
+       s.created_at,
+       s.time_ms,
+       s.memory_kb,
+       s.passed_cases,
+       s.total_cases,
+       s.judged_at
+FROM submission s
+JOIN problem p ON p.id = s.problem_id
+WHERE s.user_id = sqlc.arg(user_id)
+  AND (sqlc.arg(slug)::text = '' OR p.slug = sqlc.arg(slug)::text)
+  AND (
+      sqlc.narg(before_created_at)::timestamptz IS NULL
+      OR (s.created_at, s.id) < (sqlc.narg(before_created_at)::timestamptz, sqlc.narg(before_id)::char(26))
+  )
+ORDER BY s.created_at DESC, s.id DESC
+LIMIT sqlc.arg(page_limit)::integer;
 
 -- name: GetSubmissionStateByJob :one
 SELECT s.state

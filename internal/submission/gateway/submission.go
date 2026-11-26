@@ -52,6 +52,25 @@ func (g *Submissions) ListProblemStatuses(ctx context.Context, req *v1.ListProbl
 	return &v1.ListProblemStatusesResponse{Statuses: resp.GetStatuses()}, nil
 }
 
+func (g *Submissions) ListSubmissions(ctx context.Context, req *v1.ListSubmissionsRequest) (*v1.ListSubmissionsResponse, error) {
+	userID, err := g.subject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := g.client.ListOwnedSubmissions(ctx, &v1.ListOwnedSubmissionsRequest{
+		UserId: userID,
+		Slug:   req.GetSlug(),
+		Cursor: req.GetCursor(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListSubmissionsResponse{
+		Submissions: resp.GetSubmissions(),
+		NextCursor:  resp.GetNextCursor(),
+	}, nil
+}
+
 // subject 用于获取当前用户的 ID。
 func (g *Submissions) subject(ctx context.Context) (string, error) {
 	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {

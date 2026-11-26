@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	v1 "github.com/hualinli/leetgo/api/submission/v1"
 	authbiz "github.com/hualinli/leetgo/internal/auth/biz"
 	authdata "github.com/hualinli/leetgo/internal/auth/data"
@@ -39,11 +42,26 @@ func TestSubmissionAPI(t *testing.T) {
 	}
 	const jobID = "job-for-sum"
 	firstACAt := record.CreatedAt.Add(-time.Minute)
+	cursorTime := record.CreatedAt.Truncate(time.Microsecond)
+	validCursor := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("%d:%s", cursorTime.UnixMicro(), record.ID)))
+	timeMS := int32(12)
+	memKB := int32(2048)
+	passedCases := int32(3)
+	totalCases := int32(3)
+	summaryTime := cursorTime.Add(-time.Second)
 	dispatched := make(submissionDispatchProbe, 1)
 	core := NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
 		service.NewSubmissionService(biz.NewSubmissionUsecase(submissionStoreProbe{
 			owner: owner, record: record, jobID: jobID,
-			statuses: []biz.UserProblemStatus{{Slug: "sum", Status: "solved", FirstACAt: &firstACAt}},
+			statuses: []biz.UserProblemStatus{{
+				Slug: "sum", No: 1, Title: "求和", Difficulty: 1, Status: "solved", FirstACAt: &firstACAt,
+			}},
+			expectedCursor: &biz.SubmissionCursor{CreatedAt: cursorTime, ID: record.ID},
+			summaries: []biz.SubmissionSummary{{
+				ID: record.ID, Slug: "sum", ProblemVersionID: record.ProblemVersionID,
+				Language: "python", State: "judged", Verdict: "AC", CreatedAt: summaryTime,
+				TimeMS: &timeMS, MemoryKB: &memKB, PassedCases: &passedCases, TotalCases: &totalCases, JudgedAt: &cursorTime,
+			}},
 		}, dispatched)))
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = core.Serve(listener) }()
@@ -153,8 +171,50 @@ func TestSubmissionAPI(t *testing.T) {
 				t.Fatal(err)
 			}
 			if len(got.GetStatuses()) != 1 || got.GetStatuses()[0].GetSlug() != "sum" ||
+				got.GetStatuses()[0].GetNo() != 1 || got.GetStatuses()[0].GetTitle() != "求和" ||
+				got.GetStatuses()[0].GetDifficulty() != problemv1.Difficulty_DIFFICULTY_EASY ||
 				got.GetStatuses()[0].GetStatus() != "solved" || !got.GetStatuses()[0].GetFirstAcAt().AsTime().Equal(firstACAt) {
 				t.Fatalf("unexpected statuses response: %v", &got)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, query string
+		user        uuid.UUID
+		want        int
+	}{
+		{"anonymous list submissions", "?slug=sum", uuid.Nil, http.StatusUnauthorized},
+		{"invalid submission cursor", "?slug=sum&cursor=bad", owner, http.StatusBadRequest},
+		{"owner list submissions with cursor", "?slug=sum&cursor=" + validCursor, owner, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, listPath+tc.query, nil)
+			req.Header.Set("X-User-Id", owner.String())
+			if tc.user != uuid.Nil {
+				token, _, err := jwt.Sign(tc.user.String(), time.Minute)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			rec := httptest.NewRecorder()
+			api.ServeHTTP(rec, req)
+			if rec.Code != tc.want || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("status = %d, want %d; headers = %v; body = %s", rec.Code, tc.want, rec.Header(), rec.Body.String())
+			}
+			if tc.want != http.StatusOK {
+				return
+			}
+			var got v1.ListSubmissionsResponse
+			if err := protojson.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.GetSubmissions()) != 1 || got.GetSubmissions()[0].GetId() != record.ID ||
+				got.GetSubmissions()[0].GetSlug() != "sum" || got.GetSubmissions()[0].GetVerdict() != "AC" ||
+				got.GetSubmissions()[0].GetTimeMs() != 12 || !got.GetSubmissions()[0].GetCreatedAt().AsTime().Equal(summaryTime) ||
+				got.GetNextCursor() != "" {
+				t.Fatalf("unexpected list submissions response: %v", &got)
 			}
 		})
 	}
@@ -162,10 +222,22 @@ func TestSubmissionAPI(t *testing.T) {
 
 type submissionStoreProbe struct {
 	biz.SubmissionRepo
-	owner    uuid.UUID
-	record   biz.Submission
-	jobID    string
-	statuses []biz.UserProblemStatus
+	owner          uuid.UUID
+	record         biz.Submission
+	jobID          string
+	statuses       []biz.UserProblemStatus
+	expectedCursor *biz.SubmissionCursor
+	summaries      []biz.SubmissionSummary
+}
+
+func (p submissionStoreProbe) ListOwnedSubmissions(_ context.Context, user uuid.UUID, slug string, before *biz.SubmissionCursor, _ int32) ([]biz.SubmissionSummary, error) {
+	if user != p.owner {
+		return nil, nil
+	}
+	if slug != "sum" || before == nil || before.ID != p.expectedCursor.ID || !before.CreatedAt.Equal(p.expectedCursor.CreatedAt) {
+		return nil, biz.ErrSubmissionInvalidCursor
+	}
+	return p.summaries, nil
 }
 
 func (p submissionStoreProbe) ListUserProblemStatuses(_ context.Context, user uuid.UUID, status string, slugs []string) ([]biz.UserProblemStatus, error) {

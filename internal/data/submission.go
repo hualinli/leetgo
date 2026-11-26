@@ -75,6 +75,40 @@ func (r *submissionRepo) GetOwnedSubmission(ctx context.Context, userID uuid.UUI
 	return submissionToBiz(row.Submission, row.Slug)
 }
 
+func (r *submissionRepo) ListOwnedSubmissions(ctx context.Context, userID uuid.UUID, slug string, before *biz.SubmissionCursor, limit int32) ([]biz.SubmissionSummary, error) {
+	params := sqlc.ListOwnedSubmissionsParams{
+		UserID:    userID,
+		Slug:      slug,
+		PageLimit: limit,
+	}
+	if before != nil {
+		params.BeforeCreatedAt = pgtype.Timestamptz{Time: before.CreatedAt, Valid: true}
+		params.BeforeID = pgtype.Text{String: before.ID, Valid: true}
+	}
+	rows, err := r.data.queries.ListOwnedSubmissions(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]biz.SubmissionSummary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, biz.SubmissionSummary{
+			ID:               row.ID,
+			Slug:             row.Slug,
+			ProblemVersionID: row.ProblemVersionID,
+			Language:         row.Lang,
+			State:            row.State,
+			Verdict:          row.Verdict.String,
+			CreatedAt:        row.CreatedAt,
+			TimeMS:           int4Ptr(row.TimeMs),
+			MemoryKB:         int4Ptr(row.MemoryKb),
+			PassedCases:      int4Ptr(row.PassedCases),
+			TotalCases:       int4Ptr(row.TotalCases),
+			JudgedAt:         timePtr(row.JudgedAt),
+		})
+	}
+	return items, nil
+}
+
 func (r *submissionRepo) ListUserProblemStatuses(ctx context.Context, userID uuid.UUID, status string, slugs []string) ([]biz.UserProblemStatus, error) {
 	if slugs == nil {
 		// 确保传给 PostgreSQL text[] 的是空数组而非 NULL。
@@ -91,9 +125,12 @@ func (r *submissionRepo) ListUserProblemStatuses(ctx context.Context, userID uui
 	items := make([]biz.UserProblemStatus, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, biz.UserProblemStatus{
-			Slug:      row.Slug,
-			Status:    row.Status,
-			FirstACAt: timePtr(row.FirstAcAt),
+			Slug:       row.Slug,
+			No:         row.No.Int32,
+			Title:      row.Title,
+			Difficulty: row.Difficulty,
+			Status:     row.Status,
+			FirstACAt:  timePtr(row.FirstAcAt),
 		})
 	}
 	return items, nil

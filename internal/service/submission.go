@@ -2,9 +2,15 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
 	"regexp"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	v1 "github.com/hualinli/leetgo/api/submission/v1"
 	"github.com/hualinli/leetgo/internal/biz"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -78,8 +84,11 @@ func (s *SubmissionService) ListOwnedProblemStatuses(ctx context.Context, req *v
 	statuses := make([]*v1.UserProblemStatus, 0, len(items))
 	for _, item := range items {
 		entry := &v1.UserProblemStatus{
-			Slug:   item.Slug,
-			Status: item.Status,
+			Slug:       item.Slug,
+			Status:     item.Status,
+			No:         item.No,
+			Title:      item.Title,
+			Difficulty: problemv1.Difficulty(item.Difficulty),
 		}
 		if item.FirstACAt != nil {
 			entry.FirstAcAt = timestamppb.New(*item.FirstACAt)
@@ -87,6 +96,49 @@ func (s *SubmissionService) ListOwnedProblemStatuses(ctx context.Context, req *v
 		statuses = append(statuses, entry)
 	}
 	return &v1.ListOwnedProblemStatusesResponse{Statuses: statuses}, nil
+}
+
+func (s *SubmissionService) ListOwnedSubmissions(ctx context.Context, req *v1.ListOwnedSubmissionsRequest) (*v1.ListOwnedSubmissionsResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	slug := req.GetSlug()
+	if slug != "" && !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	before, err := parseSubmissionCursor(req.GetCursor())
+	if err != nil {
+		return nil, err
+	}
+	items, next, err := s.usecase.ListOwnedSubmissions(ctx, userID, slug, before)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]*v1.SubmissionSummary, 0, len(items))
+	for _, item := range items {
+		entry := &v1.SubmissionSummary{
+			Id:               item.ID,
+			Slug:             item.Slug,
+			ProblemVersionId: item.ProblemVersionID,
+			Language:         item.Language,
+			State:            item.State,
+			Verdict:          item.Verdict,
+			CreatedAt:        timestamppb.New(item.CreatedAt),
+			TimeMs:           copyInt32Ptr(item.TimeMS),
+			MemoryKb:         copyInt32Ptr(item.MemoryKB),
+			PassedCases:      copyInt32Ptr(item.PassedCases),
+			TotalCases:       copyInt32Ptr(item.TotalCases),
+		}
+		if item.JudgedAt != nil {
+			entry.JudgedAt = timestamppb.New(*item.JudgedAt)
+		}
+		summaries = append(summaries, entry)
+	}
+	return &v1.ListOwnedSubmissionsResponse{
+		Submissions: summaries,
+		NextCursor:  formatSubmissionCursor(next),
+	}, nil
 }
 
 func (s *SubmissionService) GetJudgeTask(ctx context.Context, req *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
@@ -293,4 +345,34 @@ func convertProblemStatusSlugs(raw []string) ([]string, error) {
 		slugs = append(slugs, slug)
 	}
 	return slugs, nil
+}
+
+func formatSubmissionCursor(c *biz.SubmissionCursor) string {
+	if c == nil {
+		return ""
+	}
+	raw := fmt.Sprintf("%d:%s", c.CreatedAt.UnixMicro(), c.ID)
+	return base64.RawURLEncoding.EncodeToString([]byte(raw))
+}
+
+func parseSubmissionCursor(raw string) (*biz.SubmissionCursor, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, biz.ErrSubmissionInvalidCursor
+	}
+	tsPart, idPart, ok := strings.Cut(string(decoded), ":")
+	if !ok || !submissionIDPattern.MatchString(idPart) {
+		return nil, biz.ErrSubmissionInvalidCursor
+	}
+	micro, err := strconv.ParseInt(tsPart, 10, 64)
+	if err != nil {
+		return nil, biz.ErrSubmissionInvalidCursor
+	}
+	return &biz.SubmissionCursor{
+		CreatedAt: time.UnixMicro(micro).UTC(),
+		ID:        idPart,
+	}, nil
 }

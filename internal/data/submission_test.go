@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -681,9 +682,13 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 	}
 
 	problems := NewProblemRepo(data)
-	for _, slug := range []string{"life-a", "life-b", "life-c", "life-archived"} {
+	for i, slug := range []string{"life-a", "life-b", "life-c", "life-archived"} {
+		diff := int16(i%3 + 1)
+		if slug == "life-archived" {
+			diff = 2
+		}
 		if _, err := problems.CreatePublished(ctx, biz.Problem{
-			Slug: slug, Title: slug, Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
+			Slug: slug, Title: "标题-" + slug, Difficulty: diff, StatementMD: "题面", Mode: "stdin_stdout",
 			TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
 		}, nil); err != nil {
 			t.Fatal(err)
@@ -800,9 +805,9 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(allU1) != 3 ||
-		allU1[0].Slug != "life-a" || allU1[0].Status != "solved" || allU1[0].FirstACAt == nil || !allU1[0].FirstACAt.Equal(*firstACAt) ||
-		allU1[1].Slug != "life-b" || allU1[1].Status != "attempted" || allU1[1].FirstACAt != nil ||
-		allU1[2].Slug != "life-archived" || allU1[2].Status != "solved" || allU1[2].FirstACAt == nil {
+		allU1[0].Slug != "life-archived" || allU1[0].No != 4 || allU1[0].Title != "标题-life-archived" || allU1[0].Difficulty != 2 || allU1[0].Status != "solved" || allU1[0].FirstACAt == nil ||
+		allU1[1].Slug != "life-a" || allU1[1].No != 1 || allU1[1].Title != "标题-life-a" || allU1[1].Difficulty != 1 || allU1[1].Status != "solved" || allU1[1].FirstACAt == nil || !allU1[1].FirstACAt.Equal(*firstACAt) ||
+		allU1[2].Slug != "life-b" || allU1[2].No != 2 || allU1[2].Title != "标题-life-b" || allU1[2].Difficulty != 2 || allU1[2].Status != "attempted" || allU1[2].FirstACAt != nil {
 		t.Fatalf("allU1 = %+v", allU1)
 	}
 
@@ -810,7 +815,7 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(solvedU1) != 2 || solvedU1[0].Slug != "life-a" || solvedU1[1].Slug != "life-archived" {
+	if len(solvedU1) != 2 || solvedU1[0].Slug != "life-archived" || solvedU1[1].Slug != "life-a" {
 		t.Fatalf("solvedU1 = %+v", solvedU1)
 	}
 
@@ -836,5 +841,176 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 	}
 	if len(emptyFilter) != 0 {
 		t.Fatalf("emptyFilter = %+v, want empty", emptyFilter)
+	}
+}
+
+func TestSubmissionListPaginationPostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	source, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.Migrate(14); err != nil {
+		t.Fatal(err)
+	}
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	ctx := t.Context()
+	// 验证 v15 索引迁移 14 -> 15 -> 14 -> 15 往返。
+	for _, version := range []uint{15, 14, 15} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatalf("migrate to v%d: %v", version, err)
+		}
+		var exists bool
+		if err := data.pool.QueryRow(ctx, `SELECT to_regclass('submission_user_problem_created_idx') IS NOT NULL`).Scan(&exists); err != nil || exists != (version == 15) {
+			t.Fatalf("v%d index exists = %t, err = %v", version, exists, err)
+		}
+	}
+
+	users := NewUserRepo(data)
+	user1, err := users.CreateUser(ctx, &biz.User{Email: "list-u1@example.com", Nickname: "u1", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user2, err := users.CreateUser(ctx, &biz.User{Email: "list-u2@example.com", Nickname: "u2", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	problems := NewProblemRepo(data)
+	for _, slug := range []string{"page-a", "page-b"} {
+		if _, err := problems.CreatePublished(ctx, biz.Problem{
+			Slug: slug, Title: slug, Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
+			TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := map[string][2]string{}
+	for _, slug := range []string{"page-a", "page-b"} {
+		var pid, vid string
+		if err := data.pool.QueryRow(ctx, `SELECT id, current_version_id FROM problem WHERE slug = $1`, slug).Scan(&pid, &vid); err != nil {
+			t.Fatal(err)
+		}
+		ids[slug] = [2]string{pid, vid}
+	}
+
+	baseTime := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+	// 在 page-a 插入 22 条记录：其中第 19~22 条（按倒序接近页边界）故意共享相同时间戳，检验 (created_at, id) 组合游标。
+	type insertedRow struct {
+		id        string
+		createdAt time.Time
+		state     string
+		verdict   string
+	}
+	var expectedA []insertedRow
+	tieTime := baseTime.Add(3 * time.Second)
+	for i := range 22 {
+		id := newRecordID()
+		createdAt := baseTime.Add(time.Duration(i+1) * time.Second)
+		if i >= 1 && i <= 4 {
+			createdAt = tieTime
+		}
+		state, verdict := "judged", "AC"
+		var verdictArg, timeMS, memKB, passed, total any
+		var judgedAt any
+		if i == 0 {
+			state, verdict = "queued", ""
+		} else if i == 1 {
+			state, verdict = "failed", "SE"
+			verdictArg = verdict
+			judgedAt = createdAt.Add(time.Second)
+		} else if i%2 == 0 {
+			verdict = "WA"
+			verdictArg = verdict
+			timeMS, memKB, passed, total = 0, 512, 1, 3
+			judgedAt = createdAt.Add(time.Second)
+		} else {
+			verdictArg = verdict
+			timeMS, memKB, passed, total = 15, 1024, 3, 3
+			judgedAt = createdAt.Add(time.Second)
+		}
+		if _, err := data.pool.Exec(ctx, `INSERT INTO submission
+			(id, user_id, problem_id, problem_version_id, lang, code, state, verdict, created_at, time_ms, memory_kb, passed_cases, total_cases, judged_at)
+			VALUES ($1, $2, $3, $4, 'python', 'secret-code', $5, $6, $7, $8, $9, $10, $11, $12)`,
+			id, user1.ID, ids["page-a"][0], ids["page-a"][1], state, verdictArg, createdAt, timeMS, memKB, passed, total, judgedAt); err != nil {
+			t.Fatalf("insert user1 page-a row %d: %v", i, err)
+		}
+		expectedA = append(expectedA, insertedRow{id: id, createdAt: createdAt, state: state, verdict: verdict})
+	}
+	sort.Slice(expectedA, func(i, j int) bool {
+		if !expectedA[i].createdAt.Equal(expectedA[j].createdAt) {
+			return expectedA[i].createdAt.After(expectedA[j].createdAt)
+		}
+		return expectedA[i].id > expectedA[j].id
+	})
+
+	// 插入其他题目与其他用户的提交，验证隔离。
+	for _, extra := range []struct {
+		uid  uuid.UUID
+		slug string
+		ts   time.Time
+	}{
+		{user1.ID, "page-b", baseTime.Add(5 * time.Second)},
+		{user1.ID, "page-b", baseTime.Add(25 * time.Second)},
+		{user2.ID, "page-a", baseTime.Add(26 * time.Second)},
+		{user2.ID, "page-a", baseTime.Add(4 * time.Second)},
+	} {
+		if _, err := data.pool.Exec(ctx, `INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, code, state, created_at)
+			VALUES ($1, $2, $3, $4, 'go', 'package main', 'queued', $5)`,
+			newRecordID(), extra.uid, ids[extra.slug][0], ids[extra.slug][1], extra.ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	uc := biz.NewSubmissionUsecase(NewSubmissionRepo(data), nil)
+	page1, next1, err := uc.ListOwnedSubmissions(ctx, user1.ID, "page-a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page1) != 20 || next1 == nil {
+		t.Fatalf("page1 len = %d, next1 = %v", len(page1), next1)
+	}
+	page2, next2, err := uc.ListOwnedSubmissions(ctx, user1.ID, "page-a", next1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page2) != 2 || next2 != nil {
+		t.Fatalf("page2 len = %d, next2 = %v", len(page2), next2)
+	}
+
+	combined := append(page1, page2...)
+	if len(combined) != len(expectedA) {
+		t.Fatalf("combined len = %d, want %d", len(combined), len(expectedA))
+	}
+	for i, got := range combined {
+		want := expectedA[i]
+		if got.ID != want.id || got.Slug != "page-a" || got.State != want.state || got.Verdict != want.verdict || !got.CreatedAt.Equal(want.createdAt) {
+			t.Fatalf("row %d = %+v, want id=%s created=%v state=%s verdict=%s", i, got, want.id, want.createdAt, want.state, want.verdict)
+		}
+	}
+
+	// 不传 slug 应返回 user1 的全部 24 条提交，不含 user2。
+	allP1, allNext, err := uc.ListOwnedSubmissions(ctx, user1.ID, "", nil)
+	if err != nil || len(allP1) != 20 || allNext == nil {
+		t.Fatalf("allP1 len=%d next=%v err=%v", len(allP1), allNext, err)
+	}
+	allP2, allNext2, err := uc.ListOwnedSubmissions(ctx, user1.ID, "", allNext)
+	if err != nil || len(allP2) != 4 || allNext2 != nil {
+		t.Fatalf("allP2 len=%d next=%v err=%v", len(allP2), allNext2, err)
+	}
+	for _, item := range append(allP1, allP2...) {
+		if item.Slug != "page-a" && item.Slug != "page-b" {
+			t.Fatalf("unexpected slug in all user1 list: %+v", item)
+		}
 	}
 }

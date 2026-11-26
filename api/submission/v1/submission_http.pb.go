@@ -20,6 +20,7 @@ const _ = http.SupportPackageIsVersion3
 const OperationSubmissionServiceCreateSubmission = "/submission.v1.SubmissionService/CreateSubmission"
 const OperationSubmissionServiceGetSubmission = "/submission.v1.SubmissionService/GetSubmission"
 const OperationSubmissionServiceListProblemStatuses = "/submission.v1.SubmissionService/ListProblemStatuses"
+const OperationSubmissionServiceListSubmissions = "/submission.v1.SubmissionService/ListSubmissions"
 
 type SubmissionServiceHTTPServer interface {
 	// CreateSubmission 为当前发布版本创建一条待判题的提交。
@@ -32,6 +33,8 @@ type SubmissionServiceHTTPServer interface {
 	GetSubmission(context.Context, *GetSubmissionRequest) (*Submission, error)
 	// ListProblemStatuses 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
 	ListProblemStatuses(context.Context, *ListProblemStatusesRequest) (*ListProblemStatusesResponse, error)
+	// ListSubmissions 按提交时间倒序查询当前用户自己的提交摘要列表。
+	ListSubmissions(context.Context, *ListSubmissionsRequest) (*ListSubmissionsResponse, error)
 }
 
 func RegisterSubmissionServiceHTTPServer(s *http.Server, srv SubmissionServiceHTTPServer) {
@@ -39,6 +42,7 @@ func RegisterSubmissionServiceHTTPServer(s *http.Server, srv SubmissionServiceHT
 	r.Handle("POST", "/v1/submissions", _SubmissionService_CreateSubmission0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/submissions/{id}", _SubmissionService_GetSubmission0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/users/me/problem-statuses", _SubmissionService_ListProblemStatuses0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/submissions", _SubmissionService_ListSubmissions0_HTTP_Handler(srv))
 }
 
 func _SubmissionService_CreateSubmission0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
@@ -101,6 +105,25 @@ func _SubmissionService_ListProblemStatuses0_HTTP_Handler(srv SubmissionServiceH
 	}
 }
 
+func _SubmissionService_ListSubmissions0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListSubmissionsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSubmissionServiceListSubmissions)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListSubmissions(ctx, req.(*ListSubmissionsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListSubmissionsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SubmissionServiceHTTPClient interface {
 	// CreateSubmission 为当前发布版本创建一条待判题的提交。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -112,6 +135,8 @@ type SubmissionServiceHTTPClient interface {
 	GetSubmission(ctx context.Context, req *GetSubmissionRequest, opts ...http.CallOption) (rsp *Submission, err error)
 	// ListProblemStatuses 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
 	ListProblemStatuses(ctx context.Context, req *ListProblemStatusesRequest, opts ...http.CallOption) (rsp *ListProblemStatusesResponse, err error)
+	// ListSubmissions 按提交时间倒序查询当前用户自己的提交摘要列表。
+	ListSubmissions(ctx context.Context, req *ListSubmissionsRequest, opts ...http.CallOption) (rsp *ListSubmissionsResponse, err error)
 }
 
 type SubmissionServiceHTTPClientImpl struct {
@@ -169,6 +194,23 @@ func (c *SubmissionServiceHTTPClientImpl) ListProblemStatuses(ctx context.Contex
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationSubmissionServiceListProblemStatuses),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSubmissions 按提交时间倒序查询当前用户自己的提交摘要列表。
+func (c *SubmissionServiceHTTPClientImpl) ListSubmissions(ctx context.Context, in *ListSubmissionsRequest, opts ...http.CallOption) (*ListSubmissionsResponse, error) {
+	var out ListSubmissionsResponse
+	pattern := "/v1/submissions"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSubmissionServiceListSubmissions),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

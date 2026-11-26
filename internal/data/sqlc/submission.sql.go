@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -223,6 +224,93 @@ func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionPara
 	return i, err
 }
 
+const listOwnedSubmissions = `-- name: ListOwnedSubmissions :many
+SELECT s.id,
+       p.slug,
+       s.problem_version_id,
+       s.lang,
+       s.state,
+       s.verdict,
+       s.created_at,
+       s.time_ms,
+       s.memory_kb,
+       s.passed_cases,
+       s.total_cases,
+       s.judged_at
+FROM submission s
+JOIN problem p ON p.id = s.problem_id
+WHERE s.user_id = $1
+  AND ($2::text = '' OR p.slug = $2::text)
+  AND (
+      $3::timestamptz IS NULL
+      OR (s.created_at, s.id) < ($3::timestamptz, $4::char(26))
+  )
+ORDER BY s.created_at DESC, s.id DESC
+LIMIT $5::integer
+`
+
+type ListOwnedSubmissionsParams struct {
+	UserID          uuid.UUID          `db:"user_id" json:"user_id"`
+	Slug            string             `db:"slug" json:"slug"`
+	BeforeCreatedAt pgtype.Timestamptz `db:"before_created_at" json:"before_created_at"`
+	BeforeID        pgtype.Text        `db:"before_id" json:"before_id"`
+	PageLimit       int32              `db:"page_limit" json:"page_limit"`
+}
+
+type ListOwnedSubmissionsRow struct {
+	ID               string             `db:"id" json:"id"`
+	Slug             string             `db:"slug" json:"slug"`
+	ProblemVersionID string             `db:"problem_version_id" json:"problem_version_id"`
+	Lang             string             `db:"lang" json:"lang"`
+	State            string             `db:"state" json:"state"`
+	Verdict          pgtype.Text        `db:"verdict" json:"verdict"`
+	CreatedAt        time.Time          `db:"created_at" json:"created_at"`
+	TimeMs           pgtype.Int4        `db:"time_ms" json:"time_ms"`
+	MemoryKb         pgtype.Int4        `db:"memory_kb" json:"memory_kb"`
+	PassedCases      pgtype.Int4        `db:"passed_cases" json:"passed_cases"`
+	TotalCases       pgtype.Int4        `db:"total_cases" json:"total_cases"`
+	JudgedAt         pgtype.Timestamptz `db:"judged_at" json:"judged_at"`
+}
+
+func (q *Queries) ListOwnedSubmissions(ctx context.Context, arg ListOwnedSubmissionsParams) ([]ListOwnedSubmissionsRow, error) {
+	rows, err := q.db.Query(ctx, listOwnedSubmissions,
+		arg.UserID,
+		arg.Slug,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnedSubmissionsRow
+	for rows.Next() {
+		var i ListOwnedSubmissionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.ProblemVersionID,
+			&i.Lang,
+			&i.State,
+			&i.Verdict,
+			&i.CreatedAt,
+			&i.TimeMs,
+			&i.MemoryKb,
+			&i.PassedCases,
+			&i.TotalCases,
+			&i.JudgedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProblemVersionTestCases = `-- name: ListProblemVersionTestCases :many
 SELECT id, kind, ordinal, input, expected
 FROM test_case
@@ -271,7 +359,7 @@ func (q *Queries) ListProblemVersionTestCases(ctx context.Context, problemVersio
 }
 
 const listUserProblemStatuses = `-- name: ListUserProblemStatuses :many
-SELECT p.slug, ups.status, ups.first_ac_at
+SELECT p.slug, p.no, p.title, p.difficulty, ups.status, ups.first_ac_at
 FROM user_problem_status ups
 JOIN problem p ON p.id = ups.problem_id
 WHERE ups.user_id = $1
@@ -280,7 +368,7 @@ WHERE ups.user_id = $1
       coalesce(cardinality($3::text[]), 0) = 0
       OR p.slug = ANY($3::text[])
   )
-ORDER BY p.no NULLS LAST, p.slug
+ORDER BY ups.first_ac_at DESC NULLS LAST, p.no NULLS LAST, p.slug
 `
 
 type ListUserProblemStatusesParams struct {
@@ -290,9 +378,12 @@ type ListUserProblemStatusesParams struct {
 }
 
 type ListUserProblemStatusesRow struct {
-	Slug      string             `db:"slug" json:"slug"`
-	Status    string             `db:"status" json:"status"`
-	FirstAcAt pgtype.Timestamptz `db:"first_ac_at" json:"first_ac_at"`
+	Slug       string             `db:"slug" json:"slug"`
+	No         pgtype.Int4        `db:"no" json:"no"`
+	Title      string             `db:"title" json:"title"`
+	Difficulty int16              `db:"difficulty" json:"difficulty"`
+	Status     string             `db:"status" json:"status"`
+	FirstAcAt  pgtype.Timestamptz `db:"first_ac_at" json:"first_ac_at"`
 }
 
 func (q *Queries) ListUserProblemStatuses(ctx context.Context, arg ListUserProblemStatusesParams) ([]ListUserProblemStatusesRow, error) {
@@ -304,7 +395,14 @@ func (q *Queries) ListUserProblemStatuses(ctx context.Context, arg ListUserProbl
 	var items []ListUserProblemStatusesRow
 	for rows.Next() {
 		var i ListUserProblemStatusesRow
-		if err := rows.Scan(&i.Slug, &i.Status, &i.FirstAcAt); err != nil {
+		if err := rows.Scan(
+			&i.Slug,
+			&i.No,
+			&i.Title,
+			&i.Difficulty,
+			&i.Status,
+			&i.FirstAcAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
