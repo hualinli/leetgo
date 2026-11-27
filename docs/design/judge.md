@@ -14,7 +14,7 @@
 | 链路 | 浏览器 → `api` → `go-judge`（同步返回） | 浏览器 → `api` → `core`（Outbox）→ RabbitMQ → `judge-worker` → `go-judge` → `core` |
 | 用例范围 | 公开样例或空 stdin 自由运行（**永不接触隐藏用例**） | 全量用例（公开样例 + 隐藏/边界/攻击性用例） |
 | 持久化 | 不写 `submission` 表 | 写入 `submission` 与 `judge_job`，锁定不可变 `problem_version_id` |
-| 过载保护 | Redis 按用户限流（10 次/60s）+ `api` 进程内并发槽（满则 429） | 提交限流（M2）+ RabbitMQ 队列削峰 + Worker 水平扩容 |
+| 过载保护 | Redis 按用户限流（10 次/60s）+ `api` 进程内并发槽（满则 429） | 提交限流与 10s 同代码防重（已落地）+ RabbitMQ 队列削峰 + Worker 水平扩容 |
 | 沙箱池隔离 | 生产环境使用独立试跑 `go-judge` 池 | 生产环境使用独立正式判题 `go-judge` 池，避免被高频试跑挤占 |
 | 失败展示 | 展示各样例输出与编译耗时；多样例超总预算（22s）返回已完成部分 | **首个失败即停**，返回首个失败用例的输入/期望/实际/stderr（I10，单字段按 4KB 做 UTF-8 安全截断） |
 
@@ -106,10 +106,12 @@ sequenceDiagram
 
 > **当前 Outbox 实现的并发演进注记**：当前 `internal/data/judge_job.go` 在 PG 事务内持行锁等待 MQ Confirm（超时 2s），且 `Dispatcher` 单进程串行发消息。早期流量下简单可靠；高并发演进时将 `Publisher` 升级为 **AMQP channel 池**，并把 DB 短事务与 MQ 网络确认解耦，避免 MQ 抖动占住数据库连接池。
 
-### 3.4 防重复提交与限流（M2）
+### 3.4 防重复提交与限流（已落地）
 
-* `api` 对 `POST /v1/submissions` 增加按用户维度的 Redis 限流（例如 10 次/分钟/用户）；
-* 可选按 `sha256(user_id | problem_version_id | lang | normalize(source))` 做短窗口防抖（`normalize` 只去行尾空白与 CRLF，不去注释和空行）。
+* `api` 网关对 `POST /v1/submissions` 在鉴权与前置参数校验之后、调用 `core` 之前，通过单条 Redis Lua 脚本原子执行：
+  1. **10 秒同代码防重**（`judge:submit-debounce:<user_id>:<sha256>`，指纹对带长度前缀的 `slug | lang | normalize(source)` 计算，`normalize` 统一换行符并裁剪行尾空白、保留注释与空行）：命中返回 `429 ERROR_REASON_SUBMISSION_DUPLICATE` + `Retry-After`，且**不扣减**限流配额；
+  2. **按用户 10 次/分钟限流**（`judge:submit-rate:<user_id>`）：超限返回 `429 ERROR_REASON_SUBMISSION_RATE_LIMITED` + `Retry-After`；
+  3. **失败回滚与兜底**：若下游 `core` 报错，使用随机占位 token 通过 Compare-And-Delete Lua 仅释放本次防重锁（不回退限流计数）；Redis 不可用时 fail-closed 返回 `503`。
 
 ---
 
