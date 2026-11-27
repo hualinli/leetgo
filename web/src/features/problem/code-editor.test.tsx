@@ -476,3 +476,17 @@ it('cancels pending poll timer and request on language switch or unmount', async
     vi.useRealTimers()
   }
 })
+
+it('shows friendly messages when submission returns 429 duplicate or rate-limit errors', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request.mockRejectedValueOnce(new ApiError(429, { reason: 'ERROR_REASON_SUBMISSION_DUPLICATE' }))
+  render(<CodeEditor {...signedIn} slug="range-sum-queries" />)
+  const user = userEvent.setup()
+
+  await user.click(screen.getByRole('button', { name: '提交' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('相同代码刚刚已提交，请稍后再试。')
+
+  request.mockRejectedValueOnce(new ApiError(429, { reason: 'ERROR_REASON_SUBMISSION_RATE_LIMITED' }))
+  await user.click(screen.getByRole('button', { name: '提交' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('提交过于频繁，请稍后再试。')
+})

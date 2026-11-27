@@ -17,5 +17,5 @@ import (
 )
 
 func wireApp(*conf.Server, *conf.Auth) (*kratos.App, func(), error) {
-	panic(wire.Build(newCoreClient, newUserClient, newProblemClient, newSubmissionClient, submissiongateway.NewSubmissions, problemgateway.NewProblems, problemgateway.NewRuns, problemgateway.NewRunLimiter, newJudgeRunner, gateway.NewUsers, wire.Bind(new(authbiz.Users), new(*gateway.Users)), newRedis, authdata.NewStore, wire.Bind(new(authbiz.Sessions), new(*authdata.Store)), newPublisher, wire.Bind(new(authbiz.Mailer), new(*mail.Publisher)), newJWT, wire.Bind(new(authbiz.Tokens), new(*authdata.JWT)), newProxyPolicy, authbiz.New, authservice.NewAuthService, server.NewAPIGRPCServer, server.NewAPIHTTPServer, newApp))
+	panic(wire.Build(newCoreClient, newUserClient, newProblemClient, newSubmissionClient, submissiongateway.NewSubmitLimiter, submissiongateway.NewSubmissions, problemgateway.NewProblems, problemgateway.NewRuns, problemgateway.NewRunLimiter, newJudgeRunner, gateway.NewUsers, wire.Bind(new(authbiz.Users), new(*gateway.Users)), newRedis, authdata.NewStore, wire.Bind(new(authbiz.Sessions), new(*authdata.Store)), newPublisher, wire.Bind(new(authbiz.Mailer), new(*mail.Publisher)), newJWT, wire.Bind(new(authbiz.Tokens), new(*authdata.JWT)), newProxyPolicy, authbiz.New, authservice.NewAuthService, server.NewAPIGRPCServer, server.NewAPIHTTPServer, newApp))
 }

@@ -72,7 +72,8 @@ func TestSubmissionAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	gateway := submissiongateway.NewSubmissions(v1.NewInternalSubmissionServiceClient(conn), auth)
+	guard := &stubSubmissionGuard{}
+	gateway := submissiongateway.NewSubmissions(v1.NewInternalSubmissionServiceClient(conn), auth, guard)
 	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway)
 	publicGRPC := NewAPIGRPCServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway)
 	services := publicGRPC.GetServiceInfo()
@@ -218,6 +219,54 @@ func TestSubmissionAPI(t *testing.T) {
 			}
 		})
 	}
+
+	token, _, err := jwt.Sign(owner.String(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, reason, retryAfter string
+		lease                    submissiongateway.SubmitLease
+	}{
+		{
+			name:       "duplicate debounce 429",
+			reason:     v1.ErrorReason_ERROR_REASON_SUBMISSION_DUPLICATE.String(),
+			retryAfter: "2",
+			lease:      submissiongateway.SubmitLease{Rejected: submissiongateway.RejectDuplicate, RetryAfter: 1500 * time.Millisecond},
+		},
+		{
+			name:       "rate limited 429",
+			reason:     v1.ErrorReason_ERROR_REASON_SUBMISSION_RATE_LIMITED.String(),
+			retryAfter: "42",
+			lease:      submissiongateway.SubmitLease{Rejected: submissiongateway.RejectRateLimited, RetryAfter: 42 * time.Second},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			guard.lease = tc.lease
+			t.Cleanup(func() { guard.lease = submissiongateway.SubmitLease{} })
+
+			req := httptest.NewRequest(http.MethodPost, listPath, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			api.ServeHTTP(rec, req)
+			if rec.Code != http.StatusTooManyRequests ||
+				rec.Header().Get("Cache-Control") != "no-store" ||
+				rec.Header().Get("Retry-After") != tc.retryAfter ||
+				!strings.Contains(rec.Body.String(), tc.reason) {
+				t.Fatalf("status=%d headers=%v body=%s, want 429 retry=%q reason=%q",
+					rec.Code, rec.Header(), rec.Body.String(), tc.retryAfter, tc.reason)
+			}
+		})
+	}
+}
+
+type stubSubmissionGuard struct {
+	lease submissiongateway.SubmitLease
+}
+
+func (g *stubSubmissionGuard) Acquire(context.Context, string, string, string, string) (submissiongateway.SubmitLease, error) {
+	return g.lease, nil
 }
 
 type submissionStoreProbe struct {
