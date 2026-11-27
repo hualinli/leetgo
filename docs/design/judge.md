@@ -48,7 +48,7 @@ sequenceDiagram
     W->>J: Go 编译一次复用 fileId / Python 直接运行，串行跑用例（首个失败即停）
     J-->>W: 运行状态、耗时、内存、stdout/stderr
     W->>C: 内部 gRPC ReportJudgeResult(job_id, verdict, failed_case...)
-    C->>PG: 条件原子更新（仅 WHERE state='queued' 时落终态）
+    C->>PG: 可写 CTE 原子回写（WHERE state='queued'，若 state='judged' 同步推进 user_problem_status）
     PG-->>C: 提交成功
     C-->>W: 返回落库确认 OK
     W->>MQ: basic.ack
@@ -64,9 +64,9 @@ sequenceDiagram
 * **执行顺序与首个失败即停**：
   1. **准备程序**：Go 在沙箱编译一次，通过 `copyOutCached` 拿到 `fileId`，后续用例复用并在结束后 `defer FileDelete` 清理；Python 直接执行源码并捕获 `SyntaxError` 为 `CE`。
   2. **串行跑公开样例 → 串行跑隐藏/边界用例**：逐条比对 `stdout` 与期望输出，**首个失败即停**并记录完整 `FailedCase`；全部通过则判 `AC`。
-* **终态幂等写入**：
-  * `core` 执行条件原子更新：`UPDATE submission SET state='judged', verdict=..., ... WHERE id=$1 AND state='queued'`。
-  * 影响行数为 0 说明已被先前的投递写过终态，`core` 不覆盖且仍返回成功确认，Worker 安全 ACK。
+* **终态幂等写入与做题状态维护**：
+  * `core` 执行单条可写 CTE：仅当 `submission.state = 'queued'` 时原子回写终态；若本次回写成功且 `state = 'judged'`，在同一条语句中将 `user_problem_status` 单调推进为 `attempted` 或 `solved`（`failed / SE` 不污染状态表，已 `solved` 的记录直接跳过更新并保留最早 `first_ac_at`）。
+  * 影响行数为 0 说明已被先前的投递写过终态，`core` 不覆盖也不会触发状态表写入，且仍返回成功确认供 Worker 安全 ACK。
 * **结果通知演进**：
   * **M1（最小闭环）**：状态为 `queued → judged / failed`，前端提交后短轮询 `GET /v1/submissions/{id}`。
   * **M2（实时推送）**：`core` 更新状态/终态时向 Redis Pub/Sub 发轻量事件；`api` 提供 SSE 端点 `GET /v1/submissions/{id}/events`，建立流时采用**「先订阅 Redis → 再查一次 `core` 当前状态」**防止漏事件，已是终态则直接返回并结束流。

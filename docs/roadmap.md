@@ -43,8 +43,9 @@
 ### Feature 清单
 
 * **队列容错与死信兜底（已完成）**：`judge.submit.normal` 已配 `x-delivery-limit=3`、`x-dead-letter-strategy=at-least-once` 与 `x-overflow=reject-publish`；`judge-worker` 瞬断按 `x-delivery-count` 指数退避并用 `basic.reject(true)` 重投，独立通道消费 `judge.dead`（`x-delivery-limit=-1`）将仍为 `queued` 的毒消息/超时任务原子标记为 `failed / SE`。
+* **做题状态与提交历史（已完成）**：新增 `user_problem_status` 稀疏派生表（通过终态可写 CTE 单调更新，`SE` 不写入）与 `submission_user_problem_created_idx` 索引，提供 `GET /v1/users/me/problem-statuses`（含题号/标题/难度）及 `GET /v1/submissions`（`(created_at DESC, id DESC)` 组合键游标分页）；前端已落地首页方案 A 状态列与按 AC 时间倒序「已通过」Tab、题面文字勋章，以及题面页左侧「提交记录」分页列表与点击查看只读源码/诊断详情。
 * **提交防刷与防抖**：`api` 增加提交接口 Redis 限流（如 10 次/分钟/用户）；可选按 `code_hash` 做短窗口防重复提交。
-* **提交历史与后台体验**：支持按用户/题目查询历史提交列表与详情；优化 `/admin` 管理页面体验并支持界面录入隐藏与边界用例。
+* **后台体验完善**：优化 `/admin` 管理页面体验并支持界面录入隐藏与边界用例。
 * **实时进度推送（SSE）**：`core` 更新状态/终态时发布 Redis Pub/Sub 事件，`api` 提供 Kratos SSE 端点 `GET /v1/submissions/{id}/events`（先订阅后查库防漏事件 + 终态兜底），替换前端轮询。
 * **判题器回归自测集与打点**：固定自测集覆盖 `AC / WA / TLE / MLE / RE / CE / OLE / fork bomb / 无限睡眠`；记录编译、排队、执行与回写耗时日志；锁定 `go-judge` 镜像 digest 并开启 `-auth-token`。
 

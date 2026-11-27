@@ -18,12 +18,14 @@
 
 ## 2. 核心实体关系与表不变量
 
-### 2.1 当前核心实体关系（对应 `db/migrations/` 已落地的 6 张表）
+### 2.1 当前核心实体关系（对应 `db/migrations/` 已落地的 7 张表）
 
 ```mermaid
 erDiagram
     users ||--o{ submission : "creates"
+    users ||--o{ user_problem_status : "tracks progress"
     problem ||--o{ problem_version : "has immutable versions"
+    problem ||--o{ user_problem_status : "summarizes"
     problem_version ||--o{ test_case : "owns"
     problem_version ||--o{ submission : "pinned at submit time"
     submission ||--|| judge_job : "outbox 1:1"
@@ -37,7 +39,8 @@ erDiagram
 | `problem` | 题号 `no`、`slug`、`tags`、`status`、`current_version_id` | 列表仅返回已发布题目；下架只改状态，**禁止物理删除** |
 | `problem_version` | 题面、模式、时间/内存限制、模板等版本快照 | **严格不可变（I4）**；管理员编辑题目永远新增版本并切换 `current_version_id` |
 | `test_case` | 挂在 `problem_version_id` 下，区分 `sample` 与 `hidden/edge`（M1 补齐） | 列表接口绝不扫描用例大字段；Worker 按 `problem_version_id` 本地 LRU 缓存（版本不可变故无需失效） |
-| `submission` | 提交记录、绑定 `(problem_id, problem_version_id)`、状态与裁决 | 终态写入必须条件原子更新（`WHERE id = $1 AND state = 'queued'`），保证重投幂等；M1 补齐耗时、内存与首个失败用例字段，M2 按需增加 `code_hash` 防抖 |
+| `submission` | 提交记录、绑定 `(problem_id, problem_version_id)`、状态与裁决 | 终态写入必须条件原子更新（`WHERE id = $1 AND state = 'queued'`）并通过可写 CTE 同步推进 `user_problem_status`；补齐耗时/内存与首个失败用例字段；建 `(user_id, problem_id, created_at DESC, id DESC)` 索引支撑按题分页 |
+| `user_problem_status` | 用户做题状态稀疏派生表（主键 `(user_id, problem_id)`，仅存 `status` 与 `first_ac_at`） | 未尝试不存行；仅在 `submission` 写入 `state = 'judged'` 时于同条可写 CTE 内单调推进（`attempted → solved`），`SE` 不写入、已 `solved` 跳过更新且不覆写 `first_ac_at` |
 | `judge_job` | Outbox 投递表（与 `submission` 1:1 同事务写入） | 通过部分索引 `WHERE published_at IS NULL` + `FOR UPDATE SKIP LOCKED` 支持多 `core` 实例无冲突补投 |
 
 ### 2.3 后续阶段按需增量（M3，具体字段在对应迁移中定义）
@@ -58,7 +61,7 @@ erDiagram
 * **固定查询**：写在 `db/queries/*.sql`，经 `make generate` 生成至 `internal/data/sqlc/`（禁止手改生成物）。
 * **写后返回**：优先使用 `INSERT ... RETURNING` / `UPDATE ... RETURNING`，一次数据库往返完成写入与读取。
 * **并发与幂等写入**：状态流转统一用条件更新（如 `UPDATE ... WHERE id = $1 AND state = 'queued'`）并检查影响行数；事务提交成功后再向上游返回落库确认或 ACK MQ（I9）。
-* **分页与筛选**：当前题库列表使用 `after_no` 游标（每页固定 30 条）+ 单标签筛选；后续若引入动态排序或筛选，**列名必须走白名单，值全部参数化**，严禁拼接用户输入。
+* **分页与筛选**：题库列表使用 `after_no` 游标（每页固定 30 条）+ 单标签筛选；提交历史列表按 `(created_at DESC, id DESC)` 组合键游标分页（每页固定 20 条，游标以 Base64URL 编码 `<unixMicro>:<id>`）；后续若引入动态排序或筛选，**列名必须走白名单，值全部参数化**，严禁拼接用户输入。
 * **驱动错误映射**：在 `internal/data/` 将 `pgx.ErrNoRows`、唯一键/外键冲突等错误映射为 `internal/biz/` 的类型化错误，不向业务层泄露驱动细节。
 
 ---
