@@ -7,7 +7,7 @@ import { Input } from '../../components/ui/input'
 import { ApiError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
 import { difficultyLabels } from '../problem/difficulty'
-import { ProblemSampleFields, ProblemStatementField, problemTextControl } from './problem-content-fields'
+import { ProblemStatementField, ProblemTestCasesFields, problemTextControl } from './problem-content-fields'
 import {
   loadProblemDraft,
   newProblemDraft,
@@ -42,7 +42,9 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
     defaultValues: initialDraft ?? newProblemDraft,
     resolver: zodResolver(publishProblemSchema),
   })
-  const { fields, append, remove } = useFieldArray({ control, name: 'samples' })
+  const samplesArray = useFieldArray({ control, name: 'samples' })
+  const hiddenArray = useFieldArray({ control, name: 'hiddenCases' })
+  const edgeArray = useFieldArray({ control, name: 'edgeCases' })
   const draft = useWatch({ control })
   const wasDirty = useRef(false)
 
@@ -131,11 +133,30 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
             <ProblemStatementField registration={register('statementMd')} error={errors.statementMd?.message} className="sm:col-span-2" />
           </div>
 
-          <ProblemSampleFields
-            fields={fields}
+          <ProblemTestCasesFields
+            groups={{
+              samples: {
+                fields: samplesArray.fields,
+                onAdd: () => samplesArray.append({ input: '', expectedOutput: '' }),
+                onRemove: samplesArray.remove,
+              },
+              hiddenCases: {
+                fields: hiddenArray.fields,
+                onAdd: () => hiddenArray.append({ input: '', expectedOutput: '' }),
+                onRemove: hiddenArray.remove,
+              },
+              edgeCases: {
+                fields: edgeArray.fields,
+                onAdd: () => edgeArray.append({ input: '', expectedOutput: '' }),
+                onRemove: edgeArray.remove,
+              },
+            }}
             register={register}
-            onAdd={() => append({ input: '', expectedOutput: '' })}
-            onRemove={remove}
+            errors={{
+              samples: errors.samples?.message,
+              hiddenCases: errors.hiddenCases?.message,
+              edgeCases: errors.edgeCases?.message,
+            }}
           />
 
           <details className="rounded-xl border border-line bg-panel p-5 sm:p-6">

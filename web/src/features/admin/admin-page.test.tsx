@@ -16,26 +16,30 @@ function signInAs(userId: string) {
   return accessToken
 }
 
-function renderAdmin() {
+function renderAdmin(initialEntry = '/admin', defaultStaleTime?: number) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({
     routeTree,
     context: { queryClient },
-    history: createMemoryHistory({ initialEntries: ['/admin'] }),
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
+    defaultStaleTime,
   })
 
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  )
+  return {
+    router,
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status })
 }
 
-it('restores an account-scoped draft, preserves it on conflict, and clears it on publication', async () => {
+it('restores an account-scoped draft with hidden and edge cases, preserves it on conflict, and clears it on publication', async () => {
   const token = signInAs('admin-a')
   const createRequests: unknown[] = []
   const published = { no: 2, slug: 'add-pair', title: '两数相加', difficulty: 'DIFFICULTY_MEDIUM', tags: ['数学', '入门'] }
@@ -75,6 +79,18 @@ it('restores an account-scoped draft, preserves it on conflict, and clears it on
   await user.click(screen.getByRole('button', { name: '添加样例' }))
   fireEvent.change(screen.getByLabelText('样例 2 输入'), { target: { value: '7 8\n' } })
   fireEvent.change(screen.getByLabelText('样例 2 预期输出'), { target: { value: '15\n' } })
+
+  await user.click(screen.getByRole('tab', { name: /隐藏用例/ }))
+  expect(screen.getByText(/暂无隐藏用例/)).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '添加隐藏用例' }))
+  fireEvent.change(screen.getByLabelText('隐藏用例 1 输入'), { target: { value: '100 200\n' } })
+  fireEvent.change(screen.getByLabelText('隐藏用例 1 预期输出'), { target: { value: '300\n' } })
+
+  await user.click(screen.getByRole('tab', { name: /边界用例/ }))
+  await user.click(screen.getByRole('button', { name: '添加边界用例' }))
+  fireEvent.change(screen.getByLabelText('边界用例 1 输入'), { target: { value: '-1 1\n' } })
+  fireEvent.change(screen.getByLabelText('边界用例 1 预期输出'), { target: { value: '0\n' } })
+
   await user.click(screen.getByText('起始代码模板（可选）'))
   fireEvent.change(screen.getByLabelText('Python 模板'), { target: { value: 'import sys\n' } })
   expect(await screen.findByText('草稿已保存在此浏览器')).toBeInTheDocument()
@@ -90,6 +106,11 @@ it('restores an account-scoped draft, preserves it on conflict, and clears it on
   renderAdmin()
   expect(await screen.findByLabelText('标题')).toHaveValue('两数相加')
   expect(screen.getByLabelText('样例 2 预期输出')).toHaveValue('15\n')
+  await user.click(screen.getByRole('tab', { name: /隐藏用例/ }))
+  expect(screen.getByLabelText('隐藏用例 1 输入')).toHaveValue('100 200\n')
+  await user.click(screen.getByRole('tab', { name: /边界用例/ }))
+  expect(screen.getByLabelText('边界用例 1 预期输出')).toHaveValue('0\n')
+
   await user.click(screen.getByRole('button', { name: '发布题目' }))
   expect(await screen.findByText('此 Slug 已被使用，请换一个。')).toBeInTheDocument()
   expect(screen.getByLabelText('Slug')).toHaveValue('sum')
@@ -98,6 +119,8 @@ it('restores an account-scoped draft, preserves it on conflict, and clears it on
     title: '两数相加', slug: 'sum', difficulty: 'DIFFICULTY_MEDIUM', tags: ['数学', '入门'],
     statementMd: '# 题面\n求和。', timeLimitMs: 2000, memoryLimitKb: 65536,
     samples: [{ input: ' 1 2\n', expectedOutput: '3\n' }, { input: '7 8\n', expectedOutput: '15\n' }],
+    hiddenCases: [{ input: '100 200\n', expectedOutput: '300\n' }],
+    edgeCases: [{ input: '-1 1\n', expectedOutput: '0\n' }],
     templates: { python: 'import sys\n' },
   })
 
@@ -108,6 +131,65 @@ it('restores an account-scoped draft, preserves it on conflict, and clears it on
   expect(await screen.findByRole('link', { name: '两数相加' })).toBeInTheDocument()
   expect(createRequests[1]).toMatchObject({ slug: 'add-pair' })
   expect(window.localStorage.getItem('leetgo.admin.problem-draft.v1:admin-a')).toBeNull()
+})
+
+it('restores legacy localStorage drafts without hiddenCases or edgeCases', async () => {
+  signInAs('admin-legacy')
+  window.localStorage.setItem('leetgo.admin.problem-draft.v1:admin-legacy', JSON.stringify({
+    title: '旧草稿题目',
+    slug: 'legacy-draft',
+    difficulty: 'DIFFICULTY_EASY',
+    tags: '',
+    statementMd: '旧题面。',
+    timeLimitMs: '1000',
+    memoryLimitKb: '65536',
+    samples: [{ input: '1\n', expectedOutput: '2\n' }],
+    pythonTemplate: '',
+    goTemplate: '',
+  }))
+  const createRequests: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    switch (String(input)) {
+      case '/v1/admin/access': return json({})
+      case '/v1/problems': return json({ problems: [] })
+      case '/v1/admin/problems':
+        createRequests.push(JSON.parse(String(init?.body)))
+        return json({ no: 5, slug: 'legacy-draft', title: '旧草稿题目', difficulty: 'DIFFICULTY_EASY' })
+      default: throw new Error(`unexpected request: ${input}`)
+    }
+  }))
+
+  const user = userEvent.setup()
+  renderAdmin()
+  expect(await screen.findByLabelText('标题')).toHaveValue('旧草稿题目')
+  await user.click(screen.getByRole('button', { name: '发布题目' }))
+  expect(await screen.findByRole('link', { name: '查看新题详情' })).toBeInTheDocument()
+  expect(createRequests[0]).toMatchObject({
+    slug: 'legacy-draft',
+    hiddenCases: [],
+    edgeCases: [],
+  })
+})
+
+it('keeps case values intact when collapsing and expanding cards', async () => {
+  signInAs('admin-collapse')
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    switch (String(input)) {
+      case '/v1/admin/access': return json({})
+      case '/v1/problems': return json({ problems: [] })
+      default: throw new Error(`unexpected request: ${input}`)
+    }
+  }))
+
+  const user = userEvent.setup()
+  renderAdmin()
+  await user.click(await screen.findByRole('button', { name: '新建题目' }))
+  fireEvent.change(screen.getByLabelText('样例 1 输入'), { target: { value: 'keep-me\n' } })
+  await user.click(screen.getByRole('button', { name: '收起样例 1' }))
+  expect(screen.getByLabelText('样例 1 输入')).not.toBeVisible()
+  await user.click(screen.getByRole('button', { name: '展开样例 1' }))
+  expect(screen.getByLabelText('样例 1 输入')).toBeVisible()
+  expect(screen.getByLabelText('样例 1 输入')).toHaveValue('keep-me\n')
 })
 
 it('lists published problems and follows the existing number cursor', async () => {
@@ -132,25 +214,30 @@ it('lists published problems and follows the existing number cursor', async () =
   expect(await screen.findByRole('link', { name: '第一页的题目' })).toBeInTheDocument()
 })
 
-it('loads the current content and sends only edited fields when saving a version', async () => {
+it('loads admin problem details and sends minimal field-masked patches for statement, samples, hidden and edge cases', async () => {
   const token = signInAs('admin-a')
   let problem = {
-    no: 9, slug: 'edit-me', title: '待编辑题目', difficulty: 'DIFFICULTY_EASY',
-    statementMd: '原题面。', samples: [{ input: '1 2\n', expectedOutput: '3\n' }],
+    no: 9, slug: 'edit-me', title: '待编辑题目', difficulty: 'DIFFICULTY_EASY', version: 2,
+    statementMd: '原题面。',
+    samples: [{ input: '1 2\n', expectedOutput: '3\n' }],
+    hiddenCases: [{ input: '10 20\n', expectedOutput: '30\n' }],
+    edgeCases: [{ input: '0 0\n', expectedOutput: '0\n' }],
   }
   const updates: unknown[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     switch (String(input)) {
       case '/v1/admin/access': return json({})
       case '/v1/problems': return json({ problems: [problem] })
-      case '/v1/problems/edit-me': return json(problem)
       case '/v1/admin/problems/edit-me': {
-        expect(init?.method).toBe('PATCH')
         expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
-        const patch: Partial<typeof problem> = JSON.parse(String(init?.body))
+        if (!init?.method || init.method === 'GET') {
+          return json(problem)
+        }
+        expect(init.method).toBe('PATCH')
+        const patch: Partial<typeof problem> = JSON.parse(String(init.body))
         updates.push(patch)
         if (updates.length === 1) return json({ message: '暂时无法保存' }, 503)
-        problem = { ...problem, ...patch }
+        problem = { ...problem, ...patch, version: problem.version + 1 }
         return json(problem)
       }
       default: throw new Error(`unexpected request: ${input}`)
@@ -161,6 +248,7 @@ it('loads the current content and sends only edited fields when saving a version
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: '编辑 待编辑题目' }))
   const statement = await screen.findByLabelText('题面 Markdown')
+  expect(screen.getByText('v2')).toBeInTheDocument()
   expect(statement).toHaveValue('原题面。')
   expect(screen.getByLabelText('样例 1 输入')).toHaveValue('1 2\n')
   expect(screen.queryByLabelText('Slug')).not.toBeInTheDocument()
@@ -182,21 +270,35 @@ it('loads the current content and sends only edited fields when saving a version
 
   await user.click(await screen.findByRole('button', { name: '编辑 待编辑题目' }))
   expect(await screen.findByLabelText('题面 Markdown')).toHaveValue('新题面。\n')
-  fireEvent.change(screen.getByLabelText('样例 1 预期输出'), { target: { value: '3' } })
+  expect(screen.getByText('v3')).toBeInTheDocument()
+  await user.click(screen.getByRole('tab', { name: /隐藏用例/ }))
+  fireEvent.change(screen.getByLabelText('隐藏用例 1 预期输出'), { target: { value: '30' } })
   await user.click(screen.getByRole('button', { name: '保存新版本' }))
   expect(await screen.findByRole('link', { name: '查看更新后的题目' })).toBeInTheDocument()
-  expect(updates[2]).toEqual({ samples: [{ input: '1 2\n', expectedOutput: '3' }], updateMask: 'samples' })
+  expect(updates[2]).toEqual({ hiddenCases: [{ input: '10 20\n', expectedOutput: '30' }], updateMask: 'hiddenCases' })
+
+  await user.click(await screen.findByRole('button', { name: '编辑 待编辑题目' }))
+  expect(await screen.findByText('v4')).toBeInTheDocument()
+  await user.click(screen.getByRole('tab', { name: /边界用例/ }))
+  await user.click(screen.getByRole('button', { name: '删除边界用例 1' }))
+  await user.click(screen.getByRole('button', { name: '保存新版本' }))
+  expect(await screen.findByRole('link', { name: '查看更新后的题目' })).toBeInTheDocument()
+  expect(updates[3]).toEqual({ edgeCases: [], updateMask: 'edgeCases' })
 })
 
-it('requires confirmation to archive and refreshes the published list on success', async () => {
+it('requires confirmation to archive, refreshes admin list, and clears public list router cache', async () => {
   const token = signInAs('admin-a')
   const problem = { no: 12, slug: 'archive-me', title: '待下架题目', difficulty: 'DIFFICULTY_EASY' }
   let requests = 0
   let archived = false
+  let listFetches = 0
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     switch (String(input)) {
       case '/v1/admin/access': return json({})
-      case '/v1/problems': return json({ problems: archived ? [] : [problem] })
+      case '/v1/users/me/problem-statuses': return json({ statuses: [] })
+      case '/v1/problems':
+        listFetches += 1
+        return json({ problems: archived ? [] : [problem] })
       case '/v1/admin/problems/archive-me':
         expect(init?.method).toBe('DELETE')
         expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
@@ -209,8 +311,12 @@ it('requires confirmation to archive and refreshes the published list on success
     }
   }))
 
-  renderAdmin()
+  const { router } = renderAdmin('/', 60_000)
   const user = userEvent.setup()
+  expect(await screen.findByRole('link', { name: '待下架题目' })).toBeInTheDocument()
+  const fetchesBeforeAdmin = listFetches
+
+  await router.navigate({ to: '/admin' })
   const archive = await screen.findByRole('button', { name: '下架 待下架题目' })
   await user.click(archive)
   expect(screen.getByText('下架「待下架题目」？')).toBeInTheDocument()
@@ -228,4 +334,8 @@ it('requires confirmation to archive and refreshes the published list on success
   expect(screen.getByRole('status')).toHaveTextContent('已下架 12. 待下架题目')
   expect(screen.queryByRole('link', { name: '待下架题目' })).not.toBeInTheDocument()
   expect(requests).toBe(2)
+
+  await user.click(screen.getByRole('link', { name: '公开题库' }))
+  expect(await screen.findByText('暂无已发布题目。')).toBeInTheDocument()
+  expect(listFetches).toBeGreaterThan(fetchesBeforeAdmin)
 })

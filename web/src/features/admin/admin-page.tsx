@@ -74,7 +74,7 @@ function ProblemManagement({ userId }: { userId: string | undefined }) {
     setCompleted({ action, problem })
     setEditor(null)
     void queryClient.invalidateQueries({ queryKey: publishedProblemsKey })
-    router.clearCache({ filter: (match) => match.routeId === '/problems' || match.routeId === '/problems/$slug' })
+    router.clearCache({ filter: (match) => match.routeId === '/' || match.routeId === '/problems/$slug' })
   }
 
   function openEditor(next: Editor) {

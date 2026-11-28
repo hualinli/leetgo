@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useFieldArray, useForm } from 'react-hook-form'
+import { useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Button } from '../../components/ui/button'
 import { FormAlert } from '../../components/ui/field'
-import { ApiError, apiRequest } from '../../lib/http'
+import { ApiError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
 import type { Problem } from '../problem/problem-page'
-import { ProblemSampleFields, ProblemStatementField } from './problem-content-fields'
+import { ProblemStatementField, ProblemTestCasesFields } from './problem-content-fields'
 import { problemContentSchema, type ProblemContent } from './problem-draft'
 import {
   adminProblemPath,
@@ -14,6 +14,17 @@ import {
   requireCurrentProblemSession,
   type PublishedProblem,
 } from './problem-mutations'
+
+type AdminProblemCase = {
+  input?: string
+  expectedOutput?: string
+}
+
+type AdminProblem = Problem & {
+  hiddenCases?: AdminProblemCase[]
+  edgeCases?: AdminProblemCase[]
+  version?: number
+}
 
 type ProblemEditCallbacks = {
   userId: string | undefined
@@ -25,15 +36,19 @@ const patchSchema = problemContentSchema.partial()
 
 export function ProblemEditPanel({ slug, ...callbacks }: ProblemEditCallbacks & { slug: string }) {
   const problem = useQuery({
-    queryKey: ['admin', 'problem-detail', slug],
-    queryFn: ({ signal }) => apiRequest<Problem>(`/v1/problems/${encodeURIComponent(slug)}`, { signal }),
+    queryKey: ['admin', 'problem-detail', slug, callbacks.userId],
+    queryFn: ({ signal }) => {
+      requireCurrentProblemSession(callbacks.userId)
+      return authorizedRequest<AdminProblem>(adminProblemPath(slug), { signal })
+    },
     gcTime: 0,
     retry: false,
   })
 
   if (problem.isSuccess) return <ProblemEditForm problem={problem.data} {...callbacks} />
 
-  const unavailable = problem.error instanceof ApiError && problem.error.status === 404
+  const status = problem.error instanceof ApiError ? problem.error.status : undefined
+  const canRetry = status !== 401 && status !== 403 && status !== 404
   return (
     <section aria-labelledby="edit-loading-title" className="max-w-3xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -44,28 +59,38 @@ export function ProblemEditPanel({ slug, ...callbacks }: ProblemEditCallbacks & 
         <p role="status" className="text-sm text-muted">正在加载题目…</p>
       ) : (
         <FormAlert>
-          {unavailable ? '题目已下架或不存在。' : '题目加载失败。'}
-          {!unavailable && <Button variant="ghost" size="sm" onClick={() => { void problem.refetch() }}>重试</Button>}
+          {describeProblemLoadError(problem.error)}
+          {canRetry && <Button variant="ghost" size="sm" onClick={() => { void problem.refetch() }}>重试</Button>}
         </FormAlert>
       )}
     </section>
   )
 }
 
-function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCallbacks & { problem: Problem }) {
+function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCallbacks & { problem: AdminProblem }) {
   const [initial] = useState<ProblemContent>(() => ({
     statementMd: problem.statementMd,
-    samples: (problem.samples ?? []).map((sample) => ({
-      input: sample.input ?? '',
-      expectedOutput: sample.expectedOutput ?? '',
-    })),
+    samples: normalizeCases(problem.samples),
+    hiddenCases: normalizeCases(problem.hiddenCases),
+    edgeCases: normalizeCases(problem.edgeCases),
   }))
   const [error, setFormError] = useState<string>()
   const {
     control, handleSubmit, register, setError,
-    formState: { errors, isDirty, isSubmitting },
+    formState: { errors, isSubmitting },
   } = useForm<ProblemContent>({ defaultValues: initial })
-  const { fields, append, remove } = useFieldArray({ control, name: 'samples' })
+  const samplesArray = useFieldArray({ control, name: 'samples' })
+  const hiddenArray = useFieldArray({ control, name: 'hiddenCases' })
+  const edgeArray = useFieldArray({ control, name: 'edgeCases' })
+  const watched = useWatch({ control })
+
+  const currentValues: ProblemContent = {
+    statementMd: watched.statementMd ?? initial.statementMd,
+    samples: normalizeCases(watched.samples ?? initial.samples),
+    hiddenCases: normalizeCases(watched.hiddenCases ?? initial.hiddenCases),
+    edgeCases: normalizeCases(watched.edgeCases ?? initial.edgeCases),
+  }
+  const hasChanges = Object.keys(problemContentPatch(currentValues, initial)).length > 0
 
   const submit = handleSubmit(async (values) => {
     setFormError(undefined)
@@ -77,7 +102,7 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
     if (!validated.success) {
       for (const issue of validated.error.issues) {
         const field = issue.path[0]
-        if (field === 'statementMd' || field === 'samples') {
+        if (field === 'statementMd' || field === 'samples' || field === 'hiddenCases' || field === 'edgeCases') {
           setError(field, { type: 'validate', message: issue.message })
         }
       }
@@ -102,7 +127,14 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="edit-problem-title" className="text-xl font-semibold">编辑题目</h2>
-          <p className="mt-1 text-sm text-muted">{problem.no}. {problem.title}</p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+            <span>{problem.no}. {problem.title}</span>
+            {problem.version !== undefined && (
+              <span className="rounded-full bg-elevated px-2 py-0.5 font-mono text-xs text-ink">
+                v{problem.version}
+              </span>
+            )}
+          </p>
         </div>
         <Button variant="ghost" disabled={isSubmitting} onClick={onClose}>返回列表</Button>
       </header>
@@ -115,30 +147,71 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
             error={errors.statementMd?.message}
             className="rounded-xl border border-line bg-panel p-5 sm:p-6"
           />
-          <ProblemSampleFields
-            fields={fields}
+          <ProblemTestCasesFields
+            groups={{
+              samples: {
+                fields: samplesArray.fields,
+                onAdd: () => samplesArray.append({ input: '', expectedOutput: '' }),
+                onRemove: samplesArray.remove,
+              },
+              hiddenCases: {
+                fields: hiddenArray.fields,
+                onAdd: () => hiddenArray.append({ input: '', expectedOutput: '' }),
+                onRemove: hiddenArray.remove,
+              },
+              edgeCases: {
+                fields: edgeArray.fields,
+                onAdd: () => edgeArray.append({ input: '', expectedOutput: '' }),
+                onRemove: edgeArray.remove,
+              },
+            }}
             register={register}
-            onAdd={() => append({ input: '', expectedOutput: '' })}
-            onRemove={remove}
-            allowEmpty={initial.samples.length === 0}
-            error={errors.samples?.message}
+            allowEmptySamples={initial.samples.length === 0}
+            errors={{
+              samples: errors.samples?.message,
+              hiddenCases: errors.hiddenCases?.message,
+              edgeCases: errors.edgeCases?.message,
+            }}
           />
         </fieldset>
         <div className="sticky bottom-0 mt-3 flex justify-end border-t border-line bg-canvas py-4">
-          <Button type="submit" size="lg" disabled={!isDirty} loading={isSubmitting}>保存新版本</Button>
+          <Button type="submit" size="lg" disabled={!hasChanges} loading={isSubmitting}>保存新版本</Button>
         </div>
       </form>
     </section>
   )
 }
 
+function describeProblemLoadError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return '登录已失效，请重新登录后再加载题目。'
+    if (error.status === 403) return '当前账号无权查看题目完整用例。'
+    if (error.status === 404) return '题目已下架或不存在。'
+  }
+  return error instanceof Error ? error.message : '题目加载失败。'
+}
+
+function normalizeCases(cases?: readonly AdminProblemCase[]) {
+  return (cases ?? []).map((tc) => ({
+    input: tc.input ?? '',
+    expectedOutput: tc.expectedOutput ?? '',
+  }))
+}
+
+function casesEqual(
+  current: readonly { input: string; expectedOutput: string }[],
+  initial: readonly { input: string; expectedOutput: string }[],
+) {
+  return current.length === initial.length && current.every((tc, index) => (
+    tc.input === initial[index].input && tc.expectedOutput === initial[index].expectedOutput
+  ))
+}
+
 function problemContentPatch(values: ProblemContent, initial: ProblemContent): Partial<ProblemContent> {
   const patch: Partial<ProblemContent> = {}
   if (values.statementMd !== initial.statementMd) patch.statementMd = values.statementMd
-  if (values.samples.length !== initial.samples.length || values.samples.some((sample, index) => (
-    sample.input !== initial.samples[index].input || sample.expectedOutput !== initial.samples[index].expectedOutput
-  ))) {
-    patch.samples = values.samples
-  }
+  if (!casesEqual(values.samples, initial.samples)) patch.samples = values.samples
+  if (!casesEqual(values.hiddenCases, initial.hiddenCases)) patch.hiddenCases = values.hiddenCases
+  if (!casesEqual(values.edgeCases, initial.edgeCases)) patch.edgeCases = values.edgeCases
   return patch
 }

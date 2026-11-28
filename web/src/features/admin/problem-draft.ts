@@ -6,9 +6,13 @@ export const problemDifficulties = [
   'DIFFICULTY_HARD',
 ] as const
 
+const testCaseSchema = z.object({ input: z.string(), expectedOutput: z.string() })
+
 const contentDraftSchema = z.object({
   statementMd: z.string(),
-  samples: z.array(z.object({ input: z.string(), expectedOutput: z.string() })).min(1, '请至少保留一个样例。'),
+  samples: z.array(testCaseSchema).min(1, '请至少保留一个样例。'),
+  hiddenCases: z.array(testCaseSchema),
+  edgeCases: z.array(testCaseSchema),
 })
 
 const draftSchema = contentDraftSchema.extend({
@@ -55,6 +59,8 @@ export const newProblemDraft: ProblemDraft = {
   timeLimitMs: '2000',
   memoryLimitKb: '65536',
   samples: [{ input: '', expectedOutput: '' }],
+  hiddenCases: [],
+  edgeCases: [],
   pythonTemplate: '',
   goTemplate: '',
 }
@@ -80,7 +86,11 @@ export function loadProblemDraft(userId: string | undefined): ProblemDraft | und
   if (!userId) return
   try {
     const raw = window.localStorage.getItem(draftKey(userId))
-    if (raw) return draftSchema.safeParse(JSON.parse(raw)).data
+    if (!raw) return
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return draftSchema.safeParse({ hiddenCases: [], edgeCases: [], ...parsed }).data
+    }
   } catch {
     // 浏览器禁用存储或草稿损坏时，从空表单开始。
   }
