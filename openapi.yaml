@@ -42,6 +42,26 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/problem.v1.Problem'
     /v1/admin/problems/{slug}:
+        get:
+            tags:
+                - ProblemService
+            description: |-
+                管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+            operationId: ProblemService_GetAdminProblem
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.AdminProblem'
         delete:
             tags:
                 - ProblemService
@@ -502,6 +522,51 @@ components:
                 updatedAt:
                     type: string
                     format: date-time
+        problem.v1.AdminProblem:
+            type: object
+            properties:
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                statementMd:
+                    type: string
+                timeLimitMs:
+                    type: integer
+                    format: int32
+                memoryLimitKb:
+                    type: integer
+                    format: int32
+                samples:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                mode:
+                    type: string
+                templates:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 按语言（例如 "python"）索引的起始代码模板。
+                no:
+                    type: integer
+                    description: 展示编号，在首次发布时分配。
+                    format: int32
+                hiddenCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                edgeCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                version:
+                    type: integer
+                    description: 当前生效版本号（从 1 开始递增）。
+                    format: int32
         problem.v1.CreateProblemRequest:
             type: object
             properties:
@@ -535,6 +600,16 @@ components:
                     additionalProperties:
                         type: string
                     description: 可选的起始代码，仅支持 python 和 go。
+                hiddenCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                    description: 可选的隐藏测试用例，按请求顺序保存。
+                edgeCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                    description: 可选的边界测试用例，按请求顺序保存。
         problem.v1.ListProblemsResponse:
             type: object
             properties:
@@ -653,6 +728,7 @@ components:
                     type: string
                 expectedOutput:
                     type: string
+            description: 一组标准输入输出用例（公开样例、隐藏用例或边界用例）。
         problem.v1.UpdateProblemRequest:
             type: object
             properties:
@@ -667,8 +743,18 @@ components:
                     description: 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
                 updateMask:
                     type: string
-                    description: 必填，仅支持 statement_md 和 samples。
+                    description: 必填，仅支持 statement_md、samples、hidden_cases 和 edge_cases。
                     format: field-mask
+                hiddenCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                    description: 选中此字段时按请求顺序替换整组隐藏用例，允许传空列表清空。
+                edgeCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                    description: 选中此字段时按请求顺序替换整组边界用例，允许传空列表清空。
         submission.v1.CreateSubmissionRequest:
             type: object
             properties:

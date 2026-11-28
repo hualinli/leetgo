@@ -20,11 +20,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ProblemService_ListProblems_FullMethodName  = "/problem.v1.ProblemService/ListProblems"
-	ProblemService_GetProblem_FullMethodName    = "/problem.v1.ProblemService/GetProblem"
-	ProblemService_CreateProblem_FullMethodName = "/problem.v1.ProblemService/CreateProblem"
-	ProblemService_UpdateProblem_FullMethodName = "/problem.v1.ProblemService/UpdateProblem"
-	ProblemService_DeleteProblem_FullMethodName = "/problem.v1.ProblemService/DeleteProblem"
+	ProblemService_ListProblems_FullMethodName    = "/problem.v1.ProblemService/ListProblems"
+	ProblemService_GetProblem_FullMethodName      = "/problem.v1.ProblemService/GetProblem"
+	ProblemService_GetAdminProblem_FullMethodName = "/problem.v1.ProblemService/GetAdminProblem"
+	ProblemService_CreateProblem_FullMethodName   = "/problem.v1.ProblemService/CreateProblem"
+	ProblemService_UpdateProblem_FullMethodName   = "/problem.v1.ProblemService/UpdateProblem"
+	ProblemService_DeleteProblem_FullMethodName   = "/problem.v1.ProblemService/DeleteProblem"
 )
 
 // ProblemServiceClient is the client API for ProblemService service.
@@ -36,6 +37,9 @@ type ProblemServiceClient interface {
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, in *GetProblemRequest, opts ...grpc.CallOption) (*Problem, error)
+	// 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	GetAdminProblem(ctx context.Context, in *GetAdminProblemRequest, opts ...grpc.CallOption) (*AdminProblem, error)
 	// 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -72,6 +76,16 @@ func (c *problemServiceClient) GetProblem(ctx context.Context, in *GetProblemReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Problem)
 	err := c.cc.Invoke(ctx, ProblemService_GetProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *problemServiceClient) GetAdminProblem(ctx context.Context, in *GetAdminProblemRequest, opts ...grpc.CallOption) (*AdminProblem, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminProblem)
+	err := c.cc.Invoke(ctx, ProblemService_GetAdminProblem_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +131,9 @@ type ProblemServiceServer interface {
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
+	// 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	GetAdminProblem(context.Context, *GetAdminProblemRequest) (*AdminProblem, error)
 	// 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -144,6 +161,9 @@ func (UnimplementedProblemServiceServer) ListProblems(context.Context, *ListProb
 }
 func (UnimplementedProblemServiceServer) GetProblem(context.Context, *GetProblemRequest) (*Problem, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetProblem not implemented")
+}
+func (UnimplementedProblemServiceServer) GetAdminProblem(context.Context, *GetAdminProblemRequest) (*AdminProblem, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetAdminProblem not implemented")
 }
 func (UnimplementedProblemServiceServer) CreateProblem(context.Context, *CreateProblemRequest) (*Problem, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateProblem not implemented")
@@ -207,6 +227,24 @@ func _ProblemService_GetProblem_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ProblemServiceServer).GetProblem(ctx, req.(*GetProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ProblemService_GetAdminProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAdminProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).GetAdminProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_GetAdminProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).GetAdminProblem(ctx, req.(*GetAdminProblemRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -279,6 +317,10 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetProblem",
 			Handler:    _ProblemService_GetProblem_Handler,
+		},
+		{
+			MethodName: "GetAdminProblem",
+			Handler:    _ProblemService_GetAdminProblem_Handler,
 		},
 		{
 			MethodName: "CreateProblem",

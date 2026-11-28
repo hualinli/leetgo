@@ -20,6 +20,7 @@ const _ = http.SupportPackageIsVersion3
 
 const OperationProblemServiceCreateProblem = "/problem.v1.ProblemService/CreateProblem"
 const OperationProblemServiceDeleteProblem = "/problem.v1.ProblemService/DeleteProblem"
+const OperationProblemServiceGetAdminProblem = "/problem.v1.ProblemService/GetAdminProblem"
 const OperationProblemServiceGetProblem = "/problem.v1.ProblemService/GetProblem"
 const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProblems"
 const OperationProblemServiceUpdateProblem = "/problem.v1.ProblemService/UpdateProblem"
@@ -33,6 +34,9 @@ type ProblemServiceHTTPServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(context.Context, *DeleteProblemRequest) (*emptypb.Empty, error)
+	// GetAdminProblem 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	GetAdminProblem(context.Context, *GetAdminProblemRequest) (*AdminProblem, error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
@@ -48,6 +52,7 @@ func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServ
 	r := s.Route("/")
 	r.Handle("GET", "/v1/problems", _ProblemService_ListProblems0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/problems/{slug}", _ProblemService_GetProblem0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/admin/problems/{slug}", _ProblemService_GetAdminProblem0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/admin/problems", _ProblemService_CreateProblem0_HTTP_Handler(srv))
 	r.Handle("PATCH", "/v1/admin/problems/{slug}", _ProblemService_UpdateProblem0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/v1/admin/problems/{slug}", _ProblemService_DeleteProblem0_HTTP_Handler(srv))
@@ -90,6 +95,28 @@ func _ProblemService_GetProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func
 			return err
 		}
 		reply := out.(*Problem)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_GetAdminProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetAdminProblemRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceGetAdminProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetAdminProblem(ctx, req.(*GetAdminProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*AdminProblem)
 		return ctx.Result(200, reply)
 	}
 }
@@ -166,6 +193,9 @@ type ProblemServiceHTTPClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(ctx context.Context, req *DeleteProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// GetAdminProblem 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	GetAdminProblem(ctx context.Context, req *GetAdminProblemRequest, opts ...http.CallOption) (rsp *AdminProblem, err error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
@@ -218,6 +248,24 @@ func (c *ProblemServiceHTTPClientImpl) DeleteProblem(ctx context.Context, in *De
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAdminProblem 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+func (c *ProblemServiceHTTPClientImpl) GetAdminProblem(ctx context.Context, in *GetAdminProblemRequest, opts ...http.CallOption) (*AdminProblem, error) {
+	var out AdminProblem
+	pattern := "/v1/admin/problems/{slug}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceGetAdminProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

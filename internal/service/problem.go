@@ -41,6 +41,26 @@ func (s *ProblemService) GetProblem(ctx context.Context, req *v1.GetProblemReque
 	}, nil
 }
 
+func (s *ProblemService) GetAdminProblem(ctx context.Context, req *v1.GetAdminProblemRequest) (*v1.AdminProblem, error) {
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	problem, err := s.usecase.GetPublishedAdmin(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+
+	return &v1.AdminProblem{
+		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
+		StatementMd: problem.StatementMD, Mode: problem.Mode, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
+		Samples: problemSamplesToProto(problem.Samples), Templates: problem.Templates, No: problem.No,
+		HiddenCases: problemSamplesToProto(problem.HiddenCases),
+		EdgeCases:   problemSamplesToProto(problem.EdgeCases),
+		Version:     problem.Version,
+	}, nil
+}
+
 func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
 	afterNo := req.GetAfterNo()
 	if afterNo < 0 {
@@ -140,14 +160,22 @@ func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error)
 		}
 		templates[language] = template
 	}
-	samples, err := convertProblemSamples(req.GetSamples())
+	samples, err := convertProblemCases(req.GetSamples(), true)
+	if err != nil {
+		return biz.Problem{}, nil, err
+	}
+	hiddenCases, err := convertProblemCases(req.GetHiddenCases(), false)
+	if err != nil {
+		return biz.Problem{}, nil, err
+	}
+	edgeCases, err := convertProblemCases(req.GetEdgeCases(), false)
 	if err != nil {
 		return biz.Problem{}, nil, err
 	}
 	return biz.Problem{
 		Slug: req.GetSlug(), Title: title, Difficulty: int16(difficulty), StatementMD: req.GetStatementMd(),
 		Mode: "stdin_stdout", TimeLimitMS: req.GetTimeLimitMs(), MemoryLimitKB: req.GetMemoryLimitKb(),
-		Samples: samples, Templates: templates,
+		Samples: samples, Templates: templates, HiddenCases: hiddenCases, EdgeCases: edgeCases,
 	}, tags, nil
 }
 
@@ -158,8 +186,10 @@ func convertProblemUpdate(req *v1.UpdateProblemRequest) (biz.ProblemUpdate, erro
 		return biz.ProblemUpdate{}, biz.ErrProblemInvalidContent("update mask is required")
 	}
 	for _, path := range paths {
-		if path != "statement_md" && path != "samples" {
-			return biz.ProblemUpdate{}, biz.ErrProblemInvalidContent("only statement_md and samples can be updated")
+		switch path {
+		case "statement_md", "samples", "hidden_cases", "edge_cases":
+		default:
+			return biz.ProblemUpdate{}, biz.ErrProblemInvalidContent("only statement_md, samples, hidden_cases and edge_cases can be updated")
 		}
 	}
 	patch := &v1.UpdateProblemRequest{}
@@ -172,25 +202,39 @@ func convertProblemUpdate(req *v1.UpdateProblemRequest) (biz.ProblemUpdate, erro
 		update.StatementMD = &patch.StatementMd
 	}
 	if slices.Contains(paths, "samples") {
-		samples, err := convertProblemSamples(patch.GetSamples())
+		samples, err := convertProblemCases(patch.GetSamples(), true)
 		if err != nil {
 			return biz.ProblemUpdate{}, err
 		}
 		update.Samples = samples
 	}
+	if slices.Contains(paths, "hidden_cases") {
+		hiddenCases, err := convertProblemCases(patch.GetHiddenCases(), false)
+		if err != nil {
+			return biz.ProblemUpdate{}, err
+		}
+		update.HiddenCases = &hiddenCases
+	}
+	if slices.Contains(paths, "edge_cases") {
+		edgeCases, err := convertProblemCases(patch.GetEdgeCases(), false)
+		if err != nil {
+			return biz.ProblemUpdate{}, err
+		}
+		update.EdgeCases = &edgeCases
+	}
 	return update, nil
 }
 
-func convertProblemSamples(samples []*v1.Sample) ([]biz.ProblemSample, error) {
-	if len(samples) == 0 {
+func convertProblemCases(cases []*v1.Sample, required bool) ([]biz.ProblemSample, error) {
+	if required && len(cases) == 0 {
 		return nil, biz.ErrProblemInvalidContent("at least one sample is required")
 	}
-	converted := make([]biz.ProblemSample, 0, len(samples))
-	for _, sample := range samples {
-		if sample == nil || strings.ContainsRune(sample.GetInput(), 0) || strings.ContainsRune(sample.GetExpectedOutput(), 0) {
+	converted := make([]biz.ProblemSample, 0, len(cases))
+	for _, tc := range cases {
+		if tc == nil || strings.ContainsRune(tc.GetInput(), 0) || strings.ContainsRune(tc.GetExpectedOutput(), 0) {
 			return nil, biz.ErrProblemInvalidContent("invalid sample")
 		}
-		converted = append(converted, biz.ProblemSample{Input: sample.GetInput(), ExpectedOutput: sample.GetExpectedOutput()})
+		converted = append(converted, biz.ProblemSample{Input: tc.GetInput(), ExpectedOutput: tc.GetExpectedOutput()})
 	}
 	return converted, nil
 }

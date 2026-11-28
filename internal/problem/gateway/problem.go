@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
+	"github.com/go-kratos/kratos/v3/transport"
 	v1 "github.com/hualinli/leetgo/api/problem/v1"
 	authbiz "github.com/hualinli/leetgo/internal/auth/biz"
 	authservice "github.com/hualinli/leetgo/internal/auth/service"
@@ -23,6 +24,13 @@ func NewProblems(client v1.ProblemServiceClient, auth *authservice.AuthService) 
 
 func (g *Problems) GetProblem(ctx context.Context, req *v1.GetProblemRequest) (*v1.Problem, error) {
 	return g.client.GetProblem(ctx, req)
+}
+
+func (g *Problems) GetAdminProblem(ctx context.Context, req *v1.GetAdminProblemRequest) (*v1.AdminProblem, error) {
+	if err := g.requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return g.client.GetAdminProblem(ctx, req)
 }
 
 func (g *Problems) ListProblems(ctx context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
@@ -51,6 +59,9 @@ func (g *Problems) DeleteProblem(ctx context.Context, req *v1.DeleteProblemReque
 }
 
 func (g *Problems) requireAdmin(ctx context.Context) error {
+	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {
+		tr.ReplyHeader().Set("Cache-Control", "no-store")
+	}
 	err := g.auth.RequireAdmin(ctx)
 	if errors.Is(err, authbiz.ErrAdminRequired) {
 		return kerrors.Forbidden(v1.ErrorReason_PROBLEM_ADMIN_REQUIRED.String(), "administrator role required")

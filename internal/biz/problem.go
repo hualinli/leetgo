@@ -29,6 +29,9 @@ type Problem struct {
 	Samples       []ProblemSample
 	Templates     map[string]string
 	No            int32
+	HiddenCases   []ProblemSample
+	EdgeCases     []ProblemSample
+	Version       int32
 }
 
 type ProblemSample struct {
@@ -38,7 +41,9 @@ type ProblemSample struct {
 
 type ProblemUpdate struct {
 	StatementMD *string
-	Samples     []ProblemSample // nil 表示沿用当前样例。
+	Samples     []ProblemSample  // nil 表示沿用当前公开样例。
+	HiddenCases *[]ProblemSample // nil 表示沿用当前隐藏用例；指向空切片表示清空。
+	EdgeCases   *[]ProblemSample // nil 表示沿用当前边界用例；指向空切片表示清空。
 }
 
 type ProblemSummary struct {
@@ -52,6 +57,7 @@ type ProblemSummary struct {
 type ProblemRepo interface {
 	ListPublished(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
+	GetPublishedAdmin(context.Context, string) (*Problem, error)
 	CreatePublished(context.Context, Problem, []string) (int32, error)
 	UpdatePublished(context.Context, string, ProblemUpdate) (*Problem, error)
 	ArchiveProblem(context.Context, string) error
@@ -67,6 +73,10 @@ func NewProblemUsecase(repo ProblemRepo) *ProblemUsecase {
 
 func (uc *ProblemUsecase) GetPublished(ctx context.Context, slug string) (*Problem, error) {
 	return uc.repo.GetPublished(ctx, slug)
+}
+
+func (uc *ProblemUsecase) GetPublishedAdmin(ctx context.Context, slug string) (*Problem, error) {
+	return uc.repo.GetPublishedAdmin(ctx, slug)
 }
 
 func (uc *ProblemUsecase) CreatePublished(ctx context.Context, problem Problem, tags []string) (int32, error) {

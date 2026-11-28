@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,16 +128,40 @@ func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 			}
 
 			const problemPath = "/v1/admin/problems/new-problem"
+			getAdmin := httptest.NewRequest(http.MethodGet, problemPath, nil)
 			patch := httptest.NewRequest(http.MethodPatch, problemPath, strings.NewReader(`{"statementMd":"updated","updateMask":"statementMd"}`))
 			patch.Header.Set("Content-Type", "application/json")
+			patchCases := httptest.NewRequest(http.MethodPatch, problemPath, strings.NewReader(`{"hiddenCases":[{"input":"10","expectedOutput":"20"}],"edgeCases":[],"updateMask":"hiddenCases,edgeCases"}`))
+			patchCases.Header.Set("Content-Type", "application/json")
 			remove := httptest.NewRequest(http.MethodDelete, problemPath, nil)
-			for _, request := range []*http.Request{patch, remove} {
+			for _, request := range []*http.Request{getAdmin, patch, patchCases, remove} {
 				request.Header.Set("Authorization", req.Header.Get("Authorization"))
 				rec := httptest.NewRecorder()
 				httpServer.ServeHTTP(rec, request)
 				if rec.Code != tc.httpCode {
-					t.Errorf("%s HTTP status = %d, want %d: %s", request.Method, rec.Code, tc.httpCode, rec.Body.String())
+					t.Errorf("%s %s HTTP status = %d, want %d: %s", request.Method, request.URL.Path, rec.Code, tc.httpCode, rec.Body.String())
 				}
+				if request == getAdmin && tc.httpCode == http.StatusOK {
+					if rec.Header().Get("Cache-Control") != "no-store" {
+						t.Errorf("admin problem Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
+					}
+					var adminProblem v1.AdminProblem
+					if err := protojson.Unmarshal(rec.Body.Bytes(), &adminProblem); err != nil {
+						t.Fatal(err)
+					}
+					if adminProblem.GetSlug() != "new-problem" || adminProblem.GetVersion() != 2 ||
+						len(adminProblem.GetHiddenCases()) != 1 || adminProblem.GetHiddenCases()[0].GetExpectedOutput() != "20" ||
+						len(adminProblem.GetEdgeCases()) != 1 {
+						t.Errorf("unexpected HTTP admin problem: %v", &adminProblem)
+					}
+				}
+			}
+			adminGot, err := client.GetAdminProblem(ctx, &v1.GetAdminProblemRequest{Slug: "new-problem"})
+			if status.Code(err) != tc.grpcCode {
+				t.Errorf("get admin problem gRPC status = %v, want %v", err, tc.grpcCode)
+			}
+			if tc.grpcCode == codes.OK && (adminGot.GetSlug() != "new-problem" || adminGot.GetVersion() != 2 || len(adminGot.GetHiddenCases()) != 1) {
+				t.Errorf("unexpected gRPC admin problem: %v", adminGot)
 			}
 			_, err = client.UpdateProblem(ctx, &v1.UpdateProblemRequest{
 				Slug: "new-problem", StatementMd: "updated", UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"statement_md"}},
@@ -167,16 +192,39 @@ func (u publishUsers) ByID(_ context.Context, id string) (*authbiz.User, error) 
 
 type publishClient struct{ v1.ProblemServiceClient }
 
+func (publishClient) GetAdminProblem(_ context.Context, req *v1.GetAdminProblemRequest, _ ...grpc.CallOption) (*v1.AdminProblem, error) {
+	if req.GetSlug() != "new-problem" {
+		return nil, status.Errorf(codes.InvalidArgument, "unexpected get admin request: %v", req)
+	}
+	return &v1.AdminProblem{
+		Slug:        req.GetSlug(),
+		No:          42,
+		Version:     2,
+		Samples:     []*v1.Sample{{Input: "1", ExpectedOutput: "2"}},
+		HiddenCases: []*v1.Sample{{Input: "10", ExpectedOutput: "20"}},
+		EdgeCases:   []*v1.Sample{{Input: "0", ExpectedOutput: "0"}},
+	}, nil
+}
+
 func (publishClient) CreateProblem(_ context.Context, req *v1.CreateProblemRequest, _ ...grpc.CallOption) (*v1.Problem, error) {
 	return &v1.Problem{Slug: req.GetSlug(), No: 42}, nil
 }
 
 func (publishClient) UpdateProblem(_ context.Context, req *v1.UpdateProblemRequest, _ ...grpc.CallOption) (*v1.Problem, error) {
 	paths := req.GetUpdateMask().GetPaths()
-	if req.GetSlug() != "new-problem" || req.GetStatementMd() != "updated" || len(paths) != 1 || paths[0] != "statement_md" {
+	if req.GetSlug() != "new-problem" {
+		return nil, status.Errorf(codes.InvalidArgument, "unexpected update slug: %v", req)
+	}
+	switch {
+	case slices.Equal(paths, []string{"statement_md"}) && req.GetStatementMd() == "updated":
+		return &v1.Problem{Slug: req.GetSlug(), StatementMd: req.GetStatementMd(), No: 42}, nil
+	case slices.Equal(paths, []string{"hidden_cases", "edge_cases"}) &&
+		len(req.GetHiddenCases()) == 1 && req.GetHiddenCases()[0].GetExpectedOutput() == "20" &&
+		len(req.GetEdgeCases()) == 0:
+		return &v1.Problem{Slug: req.GetSlug(), No: 42}, nil
+	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unexpected update request: %v", req)
 	}
-	return &v1.Problem{Slug: req.GetSlug(), StatementMd: req.GetStatementMd(), No: 42}, nil
 }
 
 func (publishClient) DeleteProblem(_ context.Context, req *v1.DeleteProblemRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {

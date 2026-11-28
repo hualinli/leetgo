@@ -27,6 +27,12 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 			{Input: " 1 2\n", ExpectedOutput: "3\n"},
 			{Input: "", ExpectedOutput: ""},
 		},
+		HiddenCases: []biz.ProblemSample{
+			{Input: "100 200\n", ExpectedOutput: "300\n"},
+		},
+		EdgeCases: []biz.ProblemSample{
+			{Input: "-1 1\n", ExpectedOutput: "0\n"},
+		},
 	}
 	tags := []string{"数学"}
 	no, err := repo.CreatePublished(ctx, problem, tags)
@@ -34,9 +40,18 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 		t.Fatalf("create published problem = %d, %v", no, err)
 	}
 	problem.No = no
+	wantPublic := problem
+	wantPublic.HiddenCases = nil
+	wantPublic.EdgeCases = nil
 	got, err := repo.GetPublished(ctx, problem.Slug)
-	if err != nil || !reflect.DeepEqual(got, &problem) {
-		t.Fatalf("published problem = %+v, %v, want %+v", got, err, problem)
+	if err != nil || !reflect.DeepEqual(got, &wantPublic) {
+		t.Fatalf("published problem = %+v, %v, want %+v", got, err, wantPublic)
+	}
+	wantAdmin := problem
+	wantAdmin.Version = 1
+	gotAdmin, err := repo.GetPublishedAdmin(ctx, problem.Slug)
+	if err != nil || !reflect.DeepEqual(gotAdmin, &wantAdmin) {
+		t.Fatalf("admin problem = %+v, %v, want %+v", gotAdmin, err, wantAdmin)
 	}
 	list, err := repo.ListPublished(ctx, 0, tags[0], 30)
 	if err != nil || len(list) != 1 || list[0].Slug != problem.Slug || list[0].No != no || !reflect.DeepEqual(list[0].Tags, tags) {
@@ -46,7 +61,7 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 		t.Fatalf("duplicate slug = %v, want conflict", err)
 	}
 
-	// 第二条样例写入失败时，题目、版本和第一条样例都应回滚。
+	// 第二条样例写入失败时，题目、版本和所有用例都应回滚。
 	if _, err := data.pool.Exec(ctx, `ALTER TABLE test_case ADD CONSTRAINT reject_test_sample CHECK (expected <> 'blocked-for-test')`); err != nil {
 		t.Fatal(err)
 	}
@@ -55,13 +70,19 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 	if _, err := repo.CreatePublished(ctx, problem, tags); err == nil {
 		t.Fatal("create with rejected sample succeeded")
 	}
-	var problems, versions, samples int
-	err = data.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM problem),
-		(SELECT count(*) FROM problem_version), (SELECT count(*) FROM test_case)`).Scan(&problems, &versions, &samples)
-	if err != nil || problems != 1 || versions != 1 || samples != 2 {
-		t.Fatalf("rows after failure = %d problems, %d versions, %d samples, %v", problems, versions, samples, err)
-	}
+	// 隐藏用例写入失败时，题目、版本和公开样例也应回滚。
 	problem.Samples[1].ExpectedOutput = ""
+	problem.HiddenCases[0].ExpectedOutput = "blocked-for-test"
+	if _, err := repo.CreatePublished(ctx, problem, tags); err == nil {
+		t.Fatal("create with rejected hidden case succeeded")
+	}
+	var problems, versions, cases int
+	err = data.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM problem),
+		(SELECT count(*) FROM problem_version), (SELECT count(*) FROM test_case)`).Scan(&problems, &versions, &cases)
+	if err != nil || problems != 1 || versions != 1 || cases != 4 {
+		t.Fatalf("rows after failure = %d problems, %d versions, %d cases, %v", problems, versions, cases, err)
+	}
+	problem.HiddenCases[0].ExpectedOutput = "300\n"
 	if retry, err := repo.CreatePublished(ctx, problem, tags); err != nil || retry <= no {
 		t.Fatalf("retry after rollback = %d, %v", retry, err)
 	}
@@ -167,6 +188,58 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 		t.Fatalf("problem after rollback = %+v, %v", got, err)
 	}
 
+	// 单独替换隐藏用例应保留公开样例与边界用例，同时递增版本号。
+	newHidden := []biz.ProblemSample{{Input: "100 200\n", ExpectedOutput: "300\n"}}
+	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{HiddenCases: &newHidden}); err != nil {
+		t.Fatal(err)
+	}
+	gotAdmin, err := repo.GetPublishedAdmin(ctx, original.Slug)
+	if err != nil || gotAdmin.Version != 5 || !reflect.DeepEqual(gotAdmin.Samples, want.Samples) ||
+		!reflect.DeepEqual(gotAdmin.HiddenCases, newHidden) ||
+		!reflect.DeepEqual(gotAdmin.EdgeCases, []biz.ProblemSample{{Input: "-5 5\n", ExpectedOutput: "0\n"}}) {
+		t.Fatalf("admin after hidden update = %+v, %v", gotAdmin, err)
+	}
+
+	// 传入空边界用例切片应在新版本清空边界用例，旧版本仍保留原行。
+	emptyEdge := []biz.ProblemSample{}
+	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{EdgeCases: &emptyEdge}); err != nil {
+		t.Fatal(err)
+	}
+	gotAdmin, err = repo.GetPublishedAdmin(ctx, original.Slug)
+	if err != nil || gotAdmin.Version != 6 || len(gotAdmin.EdgeCases) != 0 ||
+		!reflect.DeepEqual(gotAdmin.HiddenCases, newHidden) || !reflect.DeepEqual(gotAdmin.Samples, want.Samples) {
+		t.Fatalf("admin after clearing edge cases = %+v, %v", gotAdmin, err)
+	}
+	var originalEdgeCount int
+	if err := data.pool.QueryRow(ctx, `SELECT count(*) FROM test_case WHERE problem_version_id = $1 AND kind = 'edge'`, originalVersionID).
+		Scan(&originalEdgeCount); err != nil || originalEdgeCount != 2 {
+		t.Fatalf("original version edge count = %d, %v", originalEdgeCount, err)
+	}
+
+	// 并发更新隐藏用例与边界用例时，双方修改都应保留。
+	concurrentHidden := []biz.ProblemSample{{Input: "7 8\n", ExpectedOutput: "15\n"}}
+	concurrentEdge := []biz.ProblemSample{{Input: "0 0\n", ExpectedOutput: "0\n"}}
+	startCases := make(chan struct{})
+	caseResults := make(chan error, 2)
+	for _, patch := range []biz.ProblemUpdate{{HiddenCases: &concurrentHidden}, {EdgeCases: &concurrentEdge}} {
+		go func() {
+			<-startCases
+			_, err := repo.UpdatePublished(ctx, original.Slug, patch)
+			caseResults <- err
+		}()
+	}
+	close(startCases)
+	for range 2 {
+		if err := <-caseResults; err != nil {
+			t.Error(err)
+		}
+	}
+	gotAdmin, err = repo.GetPublishedAdmin(ctx, original.Slug)
+	if err != nil || gotAdmin.Version != 8 || !reflect.DeepEqual(gotAdmin.HiddenCases, concurrentHidden) ||
+		!reflect.DeepEqual(gotAdmin.EdgeCases, concurrentEdge) {
+		t.Fatalf("admin after concurrent case updates = %+v, %v", gotAdmin, err)
+	}
+
 	for range 2 {
 		if err := repo.ArchiveProblem(ctx, original.Slug); err != nil {
 			t.Fatal(err)
@@ -177,6 +250,9 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	}
 	if _, err := repo.GetPublished(ctx, original.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
 		t.Fatalf("read archived problem = %v", err)
+	}
+	if _, err := repo.GetPublishedAdmin(ctx, original.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("admin read archived problem = %v", err)
 	}
 	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{StatementMD: &want.StatementMD}); !errors.Is(err, biz.ErrProblemNotFound) {
 		t.Fatalf("update archived problem = %v", err)
@@ -189,7 +265,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	err = data.pool.QueryRow(ctx, `SELECT status, no, current_version_id,
 		(SELECT count(*) FROM problem_version WHERE problem_id = p.id) FROM problem p WHERE p.id = $1`, problemID).
 		Scan(&status, &no, &archivedVersionID, &versions)
-	if err != nil || status != "archived" || no != original.No || archivedVersionID != currentVersionID || versions != 4 {
+	if err != nil || status != "archived" || no != original.No || archivedVersionID == "" || versions != 8 {
 		t.Fatalf("archived row = %q, %d, %q, %d versions, %v", status, no, archivedVersionID, versions, err)
 	}
 }

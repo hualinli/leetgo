@@ -46,6 +46,71 @@ func (q *Queries) CopyProblemVersionCases(ctx context.Context, arg CopyProblemVe
 	return err
 }
 
+const getPublishedAdminProblem = `-- name: GetPublishedAdminProblem :one
+SELECT p.slug, p.title, p.difficulty, p.no, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
+       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
+                            ORDER BY c.ordinal)
+           FROM test_case c
+           WHERE c.problem_version_id = v.id AND c.kind = 'sample'
+       ), '[]'::jsonb)::jsonb AS samples,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
+                            ORDER BY c.ordinal)
+           FROM test_case c
+           WHERE c.problem_version_id = v.id AND c.kind = 'hidden'
+             AND c.input IS NOT NULL AND c.expected IS NOT NULL
+       ), '[]'::jsonb)::jsonb AS hidden_cases,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
+                            ORDER BY c.ordinal)
+           FROM test_case c
+           WHERE c.problem_version_id = v.id AND c.kind = 'edge'
+             AND c.input IS NOT NULL AND c.expected IS NOT NULL
+       ), '[]'::jsonb)::jsonb AS edge_cases
+FROM problem p
+JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status = 'published'
+`
+
+type GetPublishedAdminProblemRow struct {
+	Slug          string      `db:"slug" json:"slug"`
+	Title         string      `db:"title" json:"title"`
+	Difficulty    int16       `db:"difficulty" json:"difficulty"`
+	No            pgtype.Int4 `db:"no" json:"no"`
+	Ver           int32       `db:"ver" json:"ver"`
+	StatementMd   string      `db:"statement_md" json:"statement_md"`
+	TimeLimitMs   int32       `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb int32       `db:"memory_limit_kb" json:"memory_limit_kb"`
+	Templates     []byte      `db:"templates" json:"templates"`
+	Mode          string      `db:"mode" json:"mode"`
+	Samples       []byte      `db:"samples" json:"samples"`
+	HiddenCases   []byte      `db:"hidden_cases" json:"hidden_cases"`
+	EdgeCases     []byte      `db:"edge_cases" json:"edge_cases"`
+}
+
+func (q *Queries) GetPublishedAdminProblem(ctx context.Context, slug string) (GetPublishedAdminProblemRow, error) {
+	row := q.db.QueryRow(ctx, getPublishedAdminProblem, slug)
+	var i GetPublishedAdminProblemRow
+	err := row.Scan(
+		&i.Slug,
+		&i.Title,
+		&i.Difficulty,
+		&i.No,
+		&i.Ver,
+		&i.StatementMd,
+		&i.TimeLimitMs,
+		&i.MemoryLimitKb,
+		&i.Templates,
+		&i.Mode,
+		&i.Samples,
+		&i.HiddenCases,
+		&i.EdgeCases,
+	)
+	return i, err
+}
+
 const getPublishedProblem = `-- name: GetPublishedProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
@@ -166,23 +231,25 @@ func (q *Queries) InsertProblem(ctx context.Context, arg InsertProblemParams) er
 	return err
 }
 
-const insertProblemSample = `-- name: InsertProblemSample :exec
+const insertProblemTestCase = `-- name: InsertProblemTestCase :exec
 INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
-VALUES ($1, $2, 'sample', $3, $4, $5)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
-type InsertProblemSampleParams struct {
+type InsertProblemTestCaseParams struct {
 	ID               string      `db:"id" json:"id"`
 	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
+	Kind             string      `db:"kind" json:"kind"`
 	Ordinal          int32       `db:"ordinal" json:"ordinal"`
 	Input            pgtype.Text `db:"input" json:"input"`
 	Expected         pgtype.Text `db:"expected" json:"expected"`
 }
 
-func (q *Queries) InsertProblemSample(ctx context.Context, arg InsertProblemSampleParams) error {
-	_, err := q.db.Exec(ctx, insertProblemSample,
+func (q *Queries) InsertProblemTestCase(ctx context.Context, arg InsertProblemTestCaseParams) error {
+	_, err := q.db.Exec(ctx, insertProblemTestCase,
 		arg.ID,
 		arg.ProblemVersionID,
+		arg.Kind,
 		arg.Ordinal,
 		arg.Input,
 		arg.Expected,
@@ -192,16 +259,28 @@ func (q *Queries) InsertProblemSample(ctx context.Context, arg InsertProblemSamp
 
 const listProblemVersionCaseIDs = `-- name: ListProblemVersionCaseIDs :many
 SELECT id FROM test_case
-WHERE problem_version_id = $1 AND ($2::boolean OR kind <> 'sample')
+WHERE problem_version_id = $1
+  AND (
+    (kind = 'sample' AND $2::boolean)
+    OR (kind = 'hidden' AND $3::boolean)
+    OR (kind = 'edge' AND $4::boolean)
+  )
 `
 
 type ListProblemVersionCaseIDsParams struct {
 	ProblemVersionID string `db:"problem_version_id" json:"problem_version_id"`
 	CopySamples      bool   `db:"copy_samples" json:"copy_samples"`
+	CopyHidden       bool   `db:"copy_hidden" json:"copy_hidden"`
+	CopyEdge         bool   `db:"copy_edge" json:"copy_edge"`
 }
 
 func (q *Queries) ListProblemVersionCaseIDs(ctx context.Context, arg ListProblemVersionCaseIDsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listProblemVersionCaseIDs, arg.ProblemVersionID, arg.CopySamples)
+	rows, err := q.db.Query(ctx, listProblemVersionCaseIDs,
+		arg.ProblemVersionID,
+		arg.CopySamples,
+		arg.CopyHidden,
+		arg.CopyEdge,
+	)
 	if err != nil {
 		return nil, err
 	}
