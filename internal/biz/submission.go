@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -114,7 +115,7 @@ type SubmissionRepo interface {
 	ListUserProblemStatuses(context.Context, uuid.UUID, string, []string) ([]UserProblemStatus, error)
 	GetJudgeTask(context.Context, string) (*JudgeTask, error)
 	ListProblemVersionTestCases(context.Context, string) ([]JudgeTestCase, error)
-	ReportJudgeResult(context.Context, JudgeResult) (bool, error)
+	ReportJudgeResult(context.Context, JudgeResult) (string, error)
 }
 
 type SubmissionJobRepo interface {
@@ -126,13 +127,18 @@ type SubmissionJobDispatcher interface {
 	DispatchSubmissionJob(context.Context, string)
 }
 
+type SubmissionTerminalPublisher interface {
+	PublishTerminal(context.Context, string) error
+}
+
 type SubmissionUsecase struct {
 	repo       SubmissionRepo
 	dispatcher SubmissionJobDispatcher
+	terminal   SubmissionTerminalPublisher
 }
 
-func NewSubmissionUsecase(repo SubmissionRepo, dispatcher SubmissionJobDispatcher) *SubmissionUsecase {
-	return &SubmissionUsecase{repo: repo, dispatcher: dispatcher}
+func NewSubmissionUsecase(repo SubmissionRepo, dispatcher SubmissionJobDispatcher, terminal SubmissionTerminalPublisher) *SubmissionUsecase {
+	return &SubmissionUsecase{repo: repo, dispatcher: dispatcher, terminal: terminal}
 }
 
 func (uc *SubmissionUsecase) CreateSubmission(ctx context.Context, userID uuid.UUID, submission Submission) (*Submission, error) {
@@ -177,5 +183,18 @@ func (uc *SubmissionUsecase) ListProblemVersionTestCases(ctx context.Context, ve
 }
 
 func (uc *SubmissionUsecase) ReportJudgeResult(ctx context.Context, result JudgeResult) (bool, error) {
-	return uc.repo.ReportJudgeResult(ctx, result)
+	id, err := uc.repo.ReportJudgeResult(ctx, result)
+	if err != nil || id == "" {
+		return false, err
+	}
+	if uc.terminal != nil {
+		go func() {
+			notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer cancel()
+			if err := uc.terminal.PublishTerminal(notifyCtx, id); err != nil {
+				slog.Warn("publish terminal submission notification", "submission_id", id, "err", err)
+			}
+		}()
+	}
+	return true, nil
 }

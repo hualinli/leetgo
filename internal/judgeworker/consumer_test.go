@@ -135,7 +135,7 @@ func (r *threadSafeCoreRepo) ListProblemVersionTestCases(_ context.Context, vers
 	return r.cases, nil
 }
 
-func (r *threadSafeCoreRepo) ReportJudgeResult(_ context.Context, res biz.JudgeResult) (bool, error) {
+func (r *threadSafeCoreRepo) ReportJudgeResult(_ context.Context, res biz.JudgeResult) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.task == nil || r.task.JobID != res.JobID {
@@ -145,10 +145,10 @@ func (r *threadSafeCoreRepo) ReportJudgeResult(_ context.Context, res biz.JudgeR
 			default:
 			}
 		}
-		return false, biz.ErrSubmissionNotFound
+		return "", biz.ErrSubmissionNotFound
 	}
 	if r.task.State != "queued" {
-		return false, nil
+		return "", nil
 	}
 	r.task.State = res.State
 	copied := res
@@ -157,7 +157,7 @@ func (r *threadSafeCoreRepo) ReportJudgeResult(_ context.Context, res biz.JudgeR
 	case r.reported <- copied:
 	default:
 	}
-	return true, nil
+	return r.task.SubmissionID, nil
 }
 
 type failingExecutor struct {
@@ -214,7 +214,7 @@ func TestConsumeRetryAndDeadLetterRabbitMQ(t *testing.T) {
 		notFound: make(chan string, 1),
 	}
 	coreSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)))
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = coreSrv.Serve(listener) }()
 	t.Cleanup(coreSrv.Server.Stop)

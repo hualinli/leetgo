@@ -22,6 +22,7 @@ import (
 	"github.com/hualinli/leetgo/internal/conf"
 	problemgateway "github.com/hualinli/leetgo/internal/problem/gateway"
 	"github.com/hualinli/leetgo/internal/service"
+	"github.com/hualinli/leetgo/internal/submission/events"
 	submissiongateway "github.com/hualinli/leetgo/internal/submission/gateway"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -62,7 +63,7 @@ func TestSubmissionAPI(t *testing.T) {
 				Language: "python", State: "judged", Verdict: "AC", CreatedAt: summaryTime,
 				TimeMS: &timeMS, MemoryKB: &memKB, PassedCases: &passedCases, TotalCases: &totalCases, JudgedAt: &cursorTime,
 			}},
-		}, dispatched)))
+		}, dispatched, nil)))
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = core.Serve(listener) }()
 	t.Cleanup(core.Server.Stop)
@@ -74,7 +75,8 @@ func TestSubmissionAPI(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 	guard := &stubSubmissionGuard{}
 	gateway := submissiongateway.NewSubmissions(v1.NewInternalSubmissionServiceClient(conn), auth, guard)
-	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway)
+	submissionEvents := submissiongateway.NewSubmissionEvents(gateway, &events.Redis{})
+	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway, submissionEvents)
 	publicGRPC := NewAPIGRPCServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway)
 	services := publicGRPC.GetServiceInfo()
 	if _, ok := services[v1.SubmissionService_ServiceDesc.ServiceName]; !ok {
@@ -94,6 +96,8 @@ func TestSubmissionAPI(t *testing.T) {
 	}{
 		{"anonymous create", http.MethodPost, listPath, body, uuid.Nil, http.StatusUnauthorized},
 		{"anonymous query", http.MethodGet, path, "", uuid.Nil, http.StatusUnauthorized},
+		{"anonymous event stream", http.MethodGet, path + "/events", "", uuid.Nil, http.StatusUnauthorized},
+		{"event stream as another user", http.MethodGet, path + "/events", "", other, http.StatusNotFound},
 		{"create as owner", http.MethodPost, listPath, body, owner, http.StatusOK},
 		{"query as owner", http.MethodGet, path, "", owner, http.StatusOK},
 		{"query as another user", http.MethodGet, path, "", other, http.StatusNotFound},

@@ -13,6 +13,7 @@ import (
 	"github.com/hualinli/leetgo/internal/data"
 	"github.com/hualinli/leetgo/internal/server"
 	"github.com/hualinli/leetgo/internal/service"
+	"github.com/hualinli/leetgo/internal/submission/events"
 	"github.com/hualinli/leetgo/internal/submission/queue"
 )
 
@@ -37,11 +38,14 @@ func wireApp(confServer *conf.Server, confData *conf.Data) (*kratos.App, func(),
 		return nil, nil, err
 	}
 	dispatcher := queue.NewDispatcher(submissionJobRepo, publisher)
-	submissionUsecase := biz.NewSubmissionUsecase(submissionRepo, dispatcher)
+	client, cleanup3 := newRedis(confData)
+	redis := events.NewRedis(client)
+	submissionUsecase := biz.NewSubmissionUsecase(submissionRepo, dispatcher, redis)
 	submissionService := service.NewSubmissionService(submissionUsecase)
 	grpcServer := server.NewCoreServer(confServer, userService, problemService, submissionService)
-	app, cleanup3 := newApp(grpcServer, dispatcher)
+	app, cleanup4 := newApp(grpcServer, dispatcher)
 	return app, func() {
+		cleanup4()
 		cleanup3()
 		cleanup2()
 		cleanup()

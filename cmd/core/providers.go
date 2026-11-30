@@ -1,8 +1,11 @@
 package main
 
 import (
+	"time"
+
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/submission/queue"
+	"github.com/redis/go-redis/v9"
 )
 
 func newSubmissionPublisher(c *conf.Data) (*queue.Publisher, func(), error) {
@@ -11,4 +14,13 @@ func newSubmissionPublisher(c *conf.Data) (*queue.Publisher, func(), error) {
 		return nil, nil, err
 	}
 	return publisher, publisher.Close, nil
+}
+
+func newRedis(c *conf.Data) (*redis.Client, func()) {
+	client := redis.NewClient(&redis.Options{
+		Addr: c.GetRedis().GetAddr(), ContextTimeoutEnabled: true,
+		DialTimeout: time.Second, WriteTimeout: time.Second, ReadTimeout: time.Second,
+		MaxRetries: -1,
+	})
+	return client, func() { _ = client.Close() }
 }

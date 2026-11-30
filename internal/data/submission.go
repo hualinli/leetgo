@@ -188,7 +188,7 @@ func (r *submissionRepo) ListProblemVersionTestCases(ctx context.Context, versio
 // PostgreSQL 的 text 和 jsonb 均不接受 NUL，写入诊断时用可见转义保留该信息。
 var judgeDiagnosticText = strings.NewReplacer("\x00", `\x00`)
 
-func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.JudgeResult) (bool, error) {
+func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.JudgeResult) (string, error) {
 	var failedJSON []byte
 	if result.FailedCase != nil {
 		encoded, err := json.Marshal(storedFailedCase{
@@ -201,7 +201,7 @@ func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.Judge
 			Truncated: result.FailedCase.Truncated,
 		})
 		if err != nil {
-			return false, fmt.Errorf("encode failed case: %w", err)
+			return "", fmt.Errorf("encode failed case: %w", err)
 		}
 		failedJSON = encoded
 	}
@@ -210,7 +210,7 @@ func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.Judge
 		compileOutput = pgtype.Text{String: judgeDiagnosticText.Replace(result.CompileOutput), Valid: true}
 	}
 
-	rows, err := r.data.queries.CompleteSubmissionByJob(ctx, sqlc.CompleteSubmissionByJobParams{
+	ids, err := r.data.queries.CompleteSubmissionByJob(ctx, sqlc.CompleteSubmissionByJobParams{
 		JobID:         result.JobID,
 		State:         result.State,
 		Verdict:       pgtype.Text{String: result.Verdict, Valid: true},
@@ -222,20 +222,20 @@ func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.Judge
 		FailedCase:    failedJSON,
 	})
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	if rows > 0 {
-		return true, nil
+	if len(ids) > 0 {
+		return ids[0], nil
 	}
 
 	if _, err := r.data.queries.GetSubmissionStateByJob(ctx, result.JobID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return false, biz.ErrSubmissionNotFound
+			return "", biz.ErrSubmissionNotFound
 		}
-		return false, err
+		return "", err
 	}
-	// 仅在仍处于 queued 时覆盖；已终态的重复投递幂等返回 false。
-	return false, nil
+	// 仅在仍处于 queued 时覆盖；已终态的重复投递幂等返回空 ID。
+	return "", nil
 }
 
 func submissionToBiz(row sqlc.Submission, slug string) (*biz.Submission, error) {

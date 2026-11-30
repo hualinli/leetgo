@@ -43,7 +43,7 @@ ORDER BY CASE kind
          END,
          ordinal;
 
--- name: CompleteSubmissionByJob :one
+-- name: CompleteSubmissionByJob :many
 WITH updated AS (
     UPDATE submission s
     SET state = sqlc.arg(state),
@@ -59,7 +59,7 @@ WITH updated AS (
     WHERE j.id = sqlc.arg(job_id)
       AND s.id = j.submission_id
       AND s.state = 'queued'
-    RETURNING s.user_id, s.problem_id, s.state, s.verdict, s.judged_at
+    RETURNING s.id, s.user_id, s.problem_id, s.state, s.verdict, s.judged_at
 ),
 upserted AS (
     INSERT INTO user_problem_status (user_id, problem_id, status, first_ac_at)
@@ -75,7 +75,7 @@ upserted AS (
     WHERE EXCLUDED.status = 'solved'
       AND user_problem_status.status <> 'solved'
 )
-SELECT COUNT(*)::bigint FROM updated;
+SELECT id FROM updated;
 
 -- name: ListUserProblemStatuses :many
 SELECT p.slug, p.no, p.title, p.difficulty, ups.status, ups.first_ac_at

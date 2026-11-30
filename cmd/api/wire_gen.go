@@ -15,6 +15,7 @@ import (
 	"github.com/hualinli/leetgo/internal/conf"
 	gateway2 "github.com/hualinli/leetgo/internal/problem/gateway"
 	"github.com/hualinli/leetgo/internal/server"
+	"github.com/hualinli/leetgo/internal/submission/events"
 	gateway3 "github.com/hualinli/leetgo/internal/submission/gateway"
 )
 
@@ -70,7 +71,9 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 	submitGuard := gateway3.NewSubmitLimiter(client)
 	submissions := gateway3.NewSubmissions(internalSubmissionServiceClient, authService, submitGuard)
 	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs, submissions)
-	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions)
+	redis := events.NewRedis(client)
+	submissionEvents := gateway3.NewSubmissionEvents(submissions, redis)
+	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions, submissionEvents)
 	app := newApp(grpcServer, httpServer)
 	return app, func() {
 		cleanup4()

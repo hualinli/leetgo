@@ -380,18 +380,18 @@ func (r *inMemCoreRepo) ListProblemVersionTestCases(_ context.Context, versionID
 	return r.cases, nil
 }
 
-func (r *inMemCoreRepo) ReportJudgeResult(_ context.Context, res biz.JudgeResult) (bool, error) {
+func (r *inMemCoreRepo) ReportJudgeResult(_ context.Context, res biz.JudgeResult) (string, error) {
 	r.reportCalls++
 	if r.task == nil || r.task.JobID != res.JobID {
-		return false, biz.ErrSubmissionNotFound
+		return "", biz.ErrSubmissionNotFound
 	}
 	if r.task.State != "queued" {
-		return false, nil
+		return "", nil
 	}
 	r.task.State = res.State
 	copied := res
 	r.lastReport = &copied
-	return true, nil
+	return r.task.SubmissionID, nil
 }
 
 func TestProcessorInProcessCoreGRPCRoundTrip(t *testing.T) {
@@ -413,7 +413,7 @@ func TestProcessorInProcessCoreGRPCRoundTrip(t *testing.T) {
 		},
 	}
 	coreSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)))
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = coreSrv.Serve(listener) }()
 	t.Cleanup(coreSrv.Server.Stop)
@@ -492,7 +492,7 @@ func TestProcessorInProcessCoreGRPCRoundTrip(t *testing.T) {
 		cases: repo.cases,
 	}
 	raceSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(raceRepo, nil)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(raceRepo, nil, nil)))
 	raceLis := bufconn.Listen(1 << 20)
 	go func() { _ = raceSrv.Serve(raceLis) }()
 	t.Cleanup(raceSrv.Server.Stop)
@@ -595,7 +595,7 @@ func TestProcessorDeadLetterInProcessCoreGRPC(t *testing.T) {
 		},
 	}
 	coreSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)))
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = coreSrv.Serve(listener) }()
 	t.Cleanup(coreSrv.Server.Stop)

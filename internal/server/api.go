@@ -28,7 +28,7 @@ func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	submissionv1.RegisterSubmissionServiceServer(srv, submissions)
 	return srv
 }
-func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions) *http.Server {
+func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(recovery.Recovery()),
 		http.Filter(limitBody(maxRequestBodyBytes)),
@@ -44,5 +44,8 @@ func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	problemv1.RegisterProblemServiceHTTPServer(srv, problems)
 	problemv1.RegisterRunServiceHTTPServer(srv, runs)
 	submissionv1.RegisterSubmissionServiceHTTPServer(srv, submissions)
+	if events != nil {
+		srv.Route("").GET("/v1/submissions/{id}/events", events.Stream)
+	}
 	return srv
 }

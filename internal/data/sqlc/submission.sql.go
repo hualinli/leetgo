@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const completeSubmissionByJob = `-- name: CompleteSubmissionByJob :one
+const completeSubmissionByJob = `-- name: CompleteSubmissionByJob :many
 WITH updated AS (
     UPDATE submission s
     SET state = $1,
@@ -29,7 +29,7 @@ WITH updated AS (
     WHERE j.id = $9
       AND s.id = j.submission_id
       AND s.state = 'queued'
-    RETURNING s.user_id, s.problem_id, s.state, s.verdict, s.judged_at
+    RETURNING s.id, s.user_id, s.problem_id, s.state, s.verdict, s.judged_at
 ),
 upserted AS (
     INSERT INTO user_problem_status (user_id, problem_id, status, first_ac_at)
@@ -45,7 +45,7 @@ upserted AS (
     WHERE EXCLUDED.status = 'solved'
       AND user_problem_status.status <> 'solved'
 )
-SELECT COUNT(*)::bigint FROM updated
+SELECT id FROM updated
 `
 
 type CompleteSubmissionByJobParams struct {
@@ -60,8 +60,8 @@ type CompleteSubmissionByJobParams struct {
 	JobID         string      `db:"job_id" json:"job_id"`
 }
 
-func (q *Queries) CompleteSubmissionByJob(ctx context.Context, arg CompleteSubmissionByJobParams) (int64, error) {
-	row := q.db.QueryRow(ctx, completeSubmissionByJob,
+func (q *Queries) CompleteSubmissionByJob(ctx context.Context, arg CompleteSubmissionByJobParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, completeSubmissionByJob,
 		arg.State,
 		arg.Verdict,
 		arg.TimeMs,
@@ -72,9 +72,22 @@ func (q *Queries) CompleteSubmissionByJob(ctx context.Context, arg CompleteSubmi
 		arg.FailedCase,
 		arg.JobID,
 	)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getJudgeTask = `-- name: GetJudgeTask :one

@@ -28,7 +28,7 @@ type fakeSubmissionRepo struct {
 	cases            []biz.JudgeTestCase
 	casesCalls       int
 	reported         []biz.JudgeResult
-	applied          bool
+	applied          string
 	owned            *biz.Submission
 	lastVersion      string
 	statuses         []biz.UserProblemStatus
@@ -76,7 +76,7 @@ func (r *fakeSubmissionRepo) ListProblemVersionTestCases(_ context.Context, vers
 	return r.cases, nil
 }
 
-func (r *fakeSubmissionRepo) ReportJudgeResult(_ context.Context, res biz.JudgeResult) (bool, error) {
+func (r *fakeSubmissionRepo) ReportJudgeResult(_ context.Context, res biz.JudgeResult) (string, error) {
 	r.reported = append(r.reported, res)
 	return r.applied, nil
 }
@@ -97,7 +97,7 @@ func TestGetJudgeTask(t *testing.T) {
 			MemoryLimitKB:    65536,
 		},
 	}
-	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
 
 	if _, err := svc.GetJudgeTask(t.Context(), &v1.GetJudgeTaskRequest{JobId: "bad-id"}); !errors.IsBadRequest(err) ||
 		errors.Reason(err) != v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_ID.String() || repo.taskCalls != 0 {
@@ -123,7 +123,7 @@ func TestListProblemVersionTestCases(t *testing.T) {
 			{Kind: "hidden", Ordinal: 1, Input: "2\n", Expected: "2\n"},
 		},
 	}
-	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
 
 	if _, err := svc.ListProblemVersionTestCases(t.Context(), &v1.ListProblemVersionTestCasesRequest{ProblemVersionId: "short"}); !errors.IsBadRequest(err) ||
 		errors.Reason(err) != v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_ID.String() || repo.casesCalls != 0 {
@@ -142,8 +142,8 @@ func TestListProblemVersionTestCases(t *testing.T) {
 }
 
 func TestReportJudgeResultValidationAndMapping(t *testing.T) {
-	repo := &fakeSubmissionRepo{applied: true}
-	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	repo := &fakeSubmissionRepo{applied: "submission"}
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
 
 	validReq := &v1.ReportJudgeResultRequest{
 		JobId:       validRecordID,
@@ -202,12 +202,66 @@ func TestReportJudgeResultValidationAndMapping(t *testing.T) {
 		t.Fatalf("reported DO = %+v, want %+v", repo.reported[0], wantDO)
 	}
 
-	repo.applied = false
+	repo.applied = ""
 	seResp, err := svc.ReportJudgeResult(t.Context(), &v1.ReportJudgeResultRequest{
 		JobId: validRecordID, State: "failed", Verdict: "SE",
 	})
 	if err != nil || seResp.GetApplied() || len(repo.reported) != 2 {
 		t.Fatalf("idempotent SE ReportJudgeResult = %+v, %v", seResp, err)
+	}
+}
+
+type terminalPublisherFunc func(context.Context, string) error
+
+func (f terminalPublisherFunc) PublishTerminal(ctx context.Context, id string) error {
+	return f(ctx, id)
+}
+
+func TestTerminalNotificationIsBestEffortAndOnlyPublishedOnce(t *testing.T) {
+	repo := &fakeSubmissionRepo{applied: validRecordID}
+	type notification struct {
+		id  string
+		err error
+	}
+	notices := make(chan notification, 2)
+	release := make(chan struct{})
+	defer close(release)
+	publisher := terminalPublisherFunc(func(ctx context.Context, id string) error {
+		notices <- notification{id: id, err: ctx.Err()}
+		// 发布未返回，RPC 仍应已经确认 PostgreSQL 中的终态。
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return fmt.Errorf("redis unavailable")
+	})
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, publisher))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := &v1.ReportJudgeResultRequest{JobId: validRecordID, State: "judged", Verdict: "AC"}
+	response, err := svc.ReportJudgeResult(ctx, req)
+	cancel()
+	if err != nil || !response.GetApplied() {
+		t.Fatalf("write with unavailable Redis: %v, %v", response, err)
+	}
+	select {
+	case got := <-notices:
+		if got.id != validRecordID || got.err != nil {
+			t.Fatalf("invalid notification: %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("terminal notification missing")
+	}
+
+	repo.applied = ""
+	response, err = svc.ReportJudgeResult(t.Context(), req)
+	if err != nil || response.GetApplied() {
+		t.Fatalf("duplicate write: %v, %v", response, err)
+	}
+	select {
+	case got := <-notices:
+		t.Fatalf("duplicate notification: %+v", got)
+	case <-time.After(20 * time.Millisecond):
 	}
 }
 
@@ -226,7 +280,7 @@ func TestGetOwnedSubmissionMapsResultFields(t *testing.T) {
 			JudgedAt: &judgedAt,
 		},
 	}
-	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
 
 	got, err := svc.GetOwnedSubmission(t.Context(), &v1.GetOwnedSubmissionRequest{
 		UserId: uuid.NewString(), Id: validRecordID,
@@ -253,7 +307,7 @@ func TestListOwnedProblemStatuses(t *testing.T) {
 			{Slug: "two-sum", No: 2, Title: "两数之和 II", Difficulty: 2, Status: "attempted"},
 		},
 	}
-	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
 	validUserID := uuid.New()
 
 	invalidCases := []struct {
@@ -361,7 +415,7 @@ func TestListOwnedSubmissions(t *testing.T) {
 		summaries = append(summaries, entry)
 	}
 	repo := &fakeSubmissionRepo{summaries: summaries}
-	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil))
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
 	validUserID := uuid.New()
 
 	invalidCases := []struct {

@@ -442,8 +442,8 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 		TimeMS: &zero, MemoryKB: &mem, PassedCases: &passed, TotalCases: &total,
 		FailedCase: failedCase,
 	})
-	if err != nil || !applied {
-		t.Fatalf("ReportJudgeResult first = %t, %v", applied, err)
+	if err != nil || applied != sub1.ID {
+		t.Fatalf("ReportJudgeResult first = %q, %v", applied, err)
 	}
 
 	failedCase.Actual = "0\\x00\n"
@@ -465,14 +465,14 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 		t.Fatalf("GetJudgeTask after report = %+v, %v", taskAfter, err)
 	}
 
-	// 重复回写尝试改判为 AC，应幂等返回 applied=false 且不覆盖已落库裁决。
+	// 重复回写尝试改判为 AC，应幂等返回空提交 ID 且不覆盖已落库裁决。
 	allPassed := int32(4)
 	appliedAgain, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
 		JobID: job1, State: "judged", Verdict: "AC",
 		TimeMS: &zero, MemoryKB: &mem, PassedCases: &allPassed, TotalCases: &total,
 	})
-	if err != nil || appliedAgain {
-		t.Fatalf("duplicate ReportJudgeResult = %t, %v, want false, nil", appliedAgain, err)
+	if err != nil || appliedAgain != "" {
+		t.Fatalf("duplicate ReportJudgeResult = %q, %v, want empty ID, nil", appliedAgain, err)
 	}
 	got1After, err := submissions.GetOwnedSubmission(ctx, user.ID, sub1.ID)
 	if err != nil || got1After.Verdict != "WA" || !reflect.DeepEqual(got1After.FailedCase, failedCase) {
@@ -490,8 +490,8 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 	applied2, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
 		JobID: job2, State: "failed", Verdict: "SE",
 	})
-	if err != nil || !applied2 {
-		t.Fatalf("ReportJudgeResult SE = %t, %v", applied2, err)
+	if err != nil || applied2 != sub2.ID {
+		t.Fatalf("ReportJudgeResult SE = %q, %v", applied2, err)
 	}
 	got2, err := submissions.GetOwnedSubmission(ctx, user.ID, sub2.ID)
 	if err != nil || got2.State != "failed" || got2.Verdict != "SE" || got2.JudgedAt == nil ||
@@ -714,7 +714,7 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ReportJudgeResult(%s, %s/%s): %v", sub.ID, state, verdict, err)
 		}
-		return jobID, applied
+		return jobID, applied != ""
 	}
 	lookupStatus := func(uid uuid.UUID, slug string) (string, *time.Time, bool) {
 		var status string
@@ -737,8 +737,8 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 	if _, _, ok := lookupStatus(user1.ID, "life-a"); ok {
 		t.Fatal("queued submission unexpectedly wrote user_problem_status")
 	}
-	if applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobSE, State: "failed", Verdict: "SE"}); err != nil || !applied {
-		t.Fatalf("ReportJudgeResult SE = %t, %v", applied, err)
+	if applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobSE, State: "failed", Verdict: "SE"}); err != nil || applied == "" {
+		t.Fatalf("ReportJudgeResult SE = %q, %v", applied, err)
 	}
 	if _, _, ok := lookupStatus(user1.ID, "life-a"); ok {
 		t.Fatal("failed/SE submission unexpectedly wrote user_problem_status")
@@ -752,8 +752,8 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 	if status, firstAC, ok := lookupStatus(user1.ID, "life-a"); !ok || status != "attempted" || firstAC != nil {
 		t.Fatalf("after WA1: ok=%t status=%q firstAC=%v", ok, status, firstAC)
 	}
-	if appliedDup, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobWA1, State: "judged", Verdict: "AC"}); err != nil || appliedDup {
-		t.Fatalf("duplicate AC report on WA1 = %t, %v, want false, nil", appliedDup, err)
+	if appliedDup, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobWA1, State: "judged", Verdict: "AC"}); err != nil || appliedDup != "" {
+		t.Fatalf("duplicate AC report on WA1 = %q, %v, want empty ID, nil", appliedDup, err)
 	}
 	if status, firstAC, ok := lookupStatus(user1.ID, "life-a"); !ok || status != "attempted" || firstAC != nil {
 		t.Fatalf("after duplicate AC on WA1: ok=%t status=%q firstAC=%v", ok, status, firstAC)
@@ -774,8 +774,8 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobAC1, State: "judged", Verdict: "AC"}); err != nil || !applied {
-		t.Fatalf("AC1 report = %t, %v", applied, err)
+	if applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobAC1, State: "judged", Verdict: "AC"}); err != nil || applied == "" {
+		t.Fatalf("AC1 report = %q, %v", applied, err)
 	}
 	ownedAC1, err := submissions.GetOwnedSubmission(ctx, user1.ID, subAC1.ID)
 	if err != nil || ownedAC1.JudgedAt == nil {
@@ -974,7 +974,7 @@ func TestSubmissionListPaginationPostgres(t *testing.T) {
 		}
 	}
 
-	uc := biz.NewSubmissionUsecase(NewSubmissionRepo(data), nil)
+	uc := biz.NewSubmissionUsecase(NewSubmissionRepo(data), nil, nil)
 	page1, next1, err := uc.ListOwnedSubmissions(ctx, user1.ID, "page-a", nil)
 	if err != nil {
 		t.Fatal(err)

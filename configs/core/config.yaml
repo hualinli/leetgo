@@ -3,6 +3,8 @@ server:
     addr: 127.0.0.1:9001
     timeout: 5s
 data:
+  redis:
+    addr: ${REDIS_ADDR:127.0.0.1:6379}
   rabbitmq_url: ${RABBITMQ_URL:amqp://leetgo:leetgo@127.0.0.1:5672/}
   database:
     driver: postgres
