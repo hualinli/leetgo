@@ -26,6 +26,27 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 )
 
+func TestDeliveryShutdownGraceStartsOnCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	const grace = 10 * time.Millisecond
+	var progressed atomic.Bool
+	handleDelivery(ctx, ConsumerOptions{ShutdownGrace: grace}, amqp.Delivery{}, &sync.Mutex{}, &progressed, func(error) {},
+		func(inFlight context.Context, _ []byte) Outcome {
+			time.Sleep(2 * grace)
+			if inFlight.Err() != nil {
+				t.Error("shutdown grace expired while the worker was still running")
+			}
+			cancel()
+			select {
+			case <-inFlight.Done():
+			case <-time.After(time.Second):
+				t.Error("shutdown grace did not cancel the in-flight task")
+			}
+			return OutcomeRetry
+		}, func() error { return nil })
+}
+
 func TestDeliveryCount(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -159,7 +159,7 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 		for range opts.Concurrency {
 			mainWg.Go(func() {
 				for d := range deliveries {
-					handleDelivery(ctx, connCtx, opts, d, &ackMu, &progressed, recordErr, proc.ProcessMessage, func() error {
+					handleDelivery(connCtx, opts, d, &ackMu, &progressed, recordErr, proc.ProcessMessage, func() error {
 						delay := retryBackoff(opts.RetryDelay, opts.MaxRetryDelay, deliveryCount(d.Headers), queue.SubmitDeliveryLimit)
 						sleepContext(connCtx, delay)
 						// RabbitMQ 4.3+ 中只有 basic.reject(requeue=true) 计入 quorum 队列投递上限并触发死信。
@@ -176,7 +176,7 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 		defer connCancel()
 		var retryAttempt int64
 		for d := range dlqDeliveries {
-			outcome := handleDelivery(ctx, connCtx, opts, d, &dlqAckMu, &progressed, recordErr, proc.ProcessDeadLetter, func() error {
+			outcome := handleDelivery(connCtx, opts, d, &dlqAckMu, &progressed, recordErr, proc.ProcessDeadLetter, func() error {
 				delay := retryBackoff(opts.RetryDelay, opts.MaxRetryDelay, retryAttempt, 0)
 				retryAttempt++
 				sleepContext(connCtx, delay)
@@ -204,7 +204,6 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 }
 
 func handleDelivery(
-	ctx context.Context,
 	connCtx context.Context,
 	opts ConsumerOptions,
 	d amqp.Delivery,
@@ -224,8 +223,19 @@ func handleDelivery(
 		return OutcomeRetry
 	}
 
-	inFlightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opts.ShutdownGrace)
+	inFlightCtx, cancel := context.WithCancel(context.WithoutCancel(connCtx))
+	// 连接开始关闭时才给在飞任务启动停机倒计时。
+	stopGrace := context.AfterFunc(connCtx, func() {
+		timer := time.NewTimer(opts.ShutdownGrace)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			cancel()
+		case <-inFlightCtx.Done():
+		}
+	})
 	outcome := process(inFlightCtx, d.Body)
+	stopGrace()
 	cancel()
 
 	var ackErr error
