@@ -36,10 +36,10 @@ erDiagram
 | 表名 | 职责 | 必须守住的不变量 |
 |---|---|---|
 | `users` | 账户、bcrypt 密码哈希、`role`、`credential_version` | 改密与重置密码必须递增 `credential_version`，使旧刷新会话失效 |
-| `problem` | 题号 `no`、`slug`、`tags`、`status`、`current_version_id` | 列表仅返回已发布题目；下架只改状态，**禁止物理删除** |
+| `problem` | 题号 `no`、`slug`、`tags`、`status`、`current_version_id` | 公开列表仅返回 `published`；管理列表覆盖 `published / archived`，支持下架期编辑与保留原题号重新上架；**禁止物理删除** |
 | `problem_version` | 题面、模式、时间/内存限制、模板等版本快照 | **严格不可变（I4）**；管理员编辑题目永远新增版本并切换 `current_version_id` |
-| `test_case` | 挂在 `problem_version_id` 下，区分 `sample` 与 `hidden/edge`（M1 补齐） | 列表接口绝不扫描用例大字段；Worker 按 `problem_version_id` 本地 LRU 缓存（版本不可变故无需失效） |
-| `submission` | 提交记录、绑定 `(problem_id, problem_version_id)`、状态与裁决 | 终态写入必须条件原子更新（`WHERE id = $1 AND state = 'queued'`）并通过可写 CTE 同步推进 `user_problem_status`；补齐耗时/内存与首个失败用例字段；建 `(user_id, problem_id, created_at DESC, id DESC)` 索引支撑按题分页 |
+| `test_case` | 挂在 `problem_version_id` 下，区分 `sample` 与 `hidden/edge`（M1 补齐） | 列表接口绝不扫描用例大字段；Worker 按 `problem_version_id` 本地 LRU 缓存（版本不可变故无需失效）；写入版本时校验合并用例不超过 3 MiB（留足 gRPC 默认 4 MiB 余量） |
+| `submission` | 提交记录、绑定 `(problem_id, problem_version_id)`、状态与裁决 | 终态写入必须条件原子更新（`WHERE id = $1 AND state = 'queued'`）并通过可写 CTE 同步推进 `user_problem_status`；写入诊断文本前将 NUL 字节转义为 `\x00` 文本兼容 PostgreSQL `text/jsonb`；补齐耗时/内存与首个失败用例字段；建 `(user_id, problem_id, created_at DESC, id DESC)` 索引支撑按题分页 |
 | `user_problem_status` | 用户做题状态稀疏派生表（主键 `(user_id, problem_id)`，仅存 `status` 与 `first_ac_at`） | 未尝试不存行；仅在 `submission` 写入 `state = 'judged'` 时于同条可写 CTE 内单调推进（`attempted → solved`），`SE` 不写入、已 `solved` 跳过更新且不覆写 `first_ac_at` |
 | `judge_job` | Outbox 投递表（与 `submission` 1:1 同事务写入） | 通过部分索引 `WHERE published_at IS NULL` + `FOR UPDATE SKIP LOCKED` 支持多 `core` 实例无冲突补投 |
 
