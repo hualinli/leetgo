@@ -9,6 +9,11 @@ import (
 	"github.com/hualinli/leetgo/internal/biz"
 )
 
+const (
+	retryScanInterval = 3 * time.Second
+	idleScanInterval  = 15 * time.Second
+)
+
 type Dispatcher struct {
 	jobs     biz.SubmissionJobRepo               // 提交任务的 repo 接口
 	publish  func(context.Context, string) error // 发布提交任务的函数
@@ -51,7 +56,7 @@ func (d *Dispatcher) DispatchSubmissionJob(ctx context.Context, id string) {
 // Wait 等待服务停止接收请求前已开始的投递完成。
 func (d *Dispatcher) Wait() { d.inFlight.Wait() }
 
-// 启动时恢复遗留任务，处理完后等待失败通知。
+// Run 在启动时扫描遗留任务，平时通过失败信号即时重试，并低频兜底扫描多实例遗留任务。
 func (d *Dispatcher) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		published, err := d.tryPublish(ctx, "", d.publish)
@@ -63,20 +68,27 @@ func (d *Dispatcher) Run(ctx context.Context) {
 				return
 			}
 			slog.Warn("retry submission jobs", "err", err)
-			timer := time.NewTimer(3 * time.Second)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
+			if !waitRetryOrIdle(ctx, nil, retryScanInterval) {
 				return
-			case <-timer.C:
-				continue
 			}
+			continue
 		}
-		select {
-		case <-ctx.Done():
+		if !waitRetryOrIdle(ctx, d.retry, idleScanInterval) {
 			return
-		case <-d.retry:
 		}
+	}
+}
+
+func waitRetryOrIdle(ctx context.Context, wake <-chan struct{}, interval time.Duration) bool {
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-wake:
+		return true
+	case <-timer.C:
+		return true
 	}
 }
 

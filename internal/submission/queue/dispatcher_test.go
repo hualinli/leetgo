@@ -3,12 +3,13 @@ package queue
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 )
 
-func TestDispatcherScansOnStartupAndFailure(t *testing.T) {
+func TestDispatcherScansOnStartupFailureAndIdleFallback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		jobs := &submissionJobsProbe{}
 		dispatcher := NewDispatcher(jobs, &Publisher{})
@@ -16,24 +17,48 @@ func TestDispatcherScansOnStartupAndFailure(t *testing.T) {
 		defer cancel()
 		go dispatcher.Run(ctx)
 		synctest.Wait()
-		time.Sleep(time.Minute)
+		if scans, _ := jobs.snapshot(); scans != 1 {
+			t.Fatalf("startup scans = %d, want 1", scans)
+		}
+
+		// 未满兜底间隔前不应额外扫表。
+		time.Sleep(idleScanInterval - time.Second)
 		synctest.Wait()
-		if jobs.scans != 1 {
-			t.Fatalf("idle scans = %d, want one startup scan", jobs.scans)
+		if scans, _ := jobs.snapshot(); scans != 1 {
+			t.Fatalf("scans before idle interval = %d, want 1", scans)
 		}
 
 		dispatcher.DispatchSubmissionJob(ctx, "confirmed")
 		synctest.Wait()
-		if jobs.attempted != "confirmed" || jobs.scans != 1 {
-			t.Fatalf("confirmed job: attempted = %q, scans = %d", jobs.attempted, jobs.scans)
+		if scans, attempted := jobs.snapshot(); attempted != "confirmed" || scans != 1 {
+			t.Fatalf("confirmed job: attempted = %q, scans = %d", attempted, scans)
 		}
 
+		// 本进程投递失败应立即唤醒扫描，无需等到兜底间隔，同时重置空闲计时器。
 		dispatcher.DispatchSubmissionJob(ctx, "failed")
 		synctest.Wait()
-		time.Sleep(time.Minute)
+		if scans, attempted := jobs.snapshot(); attempted != "failed" || scans != 2 {
+			t.Fatalf("failed job: attempted = %q, scans = %d", attempted, scans)
+		}
+		time.Sleep(idleScanInterval - time.Second)
 		synctest.Wait()
-		if jobs.attempted != "failed" || jobs.scans != 2 {
-			t.Fatalf("failed job: attempted = %q, scans = %d", jobs.attempted, jobs.scans)
+		if scans, _ := jobs.snapshot(); scans != 2 {
+			t.Fatalf("scans before reset idle interval = %d, want 2", scans)
+		}
+
+		// 模拟另一 core 实例提交后退出，库里新增 2 条未发布任务且本进程无 retry 信号。
+		jobs.addPending(2)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if scans, pending := jobs.scanAndPending(); pending != 0 || scans != 5 {
+			t.Fatalf("after idle fallback: pending = %d, scans = %d, want 0, 5", pending, scans)
+		}
+
+		// 排空后再过一个完整空闲间隔，应只执行 1 次低频空扫。
+		time.Sleep(idleScanInterval)
+		synctest.Wait()
+		if scans, _ := jobs.snapshot(); scans != 6 {
+			t.Fatalf("scans after idle interval = %d, want 6", scans)
 		}
 	})
 }
@@ -90,13 +115,35 @@ func TestDispatchReturnsAfterConfirmWhileRecordingContinues(t *testing.T) {
 }
 
 type submissionJobsProbe struct {
+	mu        sync.Mutex
 	scans     int
+	pending   int
 	attempted string
 	record    func(context.Context) error
 }
 
+func (p *submissionJobsProbe) snapshot() (int, string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.scans, p.attempted
+}
+
+func (p *submissionJobsProbe) addPending(n int) {
+	p.mu.Lock()
+	p.pending += n
+	p.mu.Unlock()
+}
+
+func (p *submissionJobsProbe) scanAndPending() (int, int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.scans, p.pending
+}
+
 func (p *submissionJobsProbe) PublishSubmissionJob(ctx context.Context, id string, publish func(context.Context, string) error) error {
+	p.mu.Lock()
 	p.attempted = id
+	p.mu.Unlock()
 	if id == "failed" {
 		return errors.New("broker unavailable")
 	}
@@ -110,6 +157,12 @@ func (p *submissionJobsProbe) PublishSubmissionJob(ctx context.Context, id strin
 }
 
 func (p *submissionJobsProbe) PublishNextSubmissionJob(context.Context, func(context.Context, string) error) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.scans++
+	if p.pending > 0 {
+		p.pending--
+		return true, nil
+	}
 	return false, nil
 }
