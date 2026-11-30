@@ -55,11 +55,30 @@ go run ./cmd/mail-worker
 
 * `core` 默认监听 `127.0.0.1:9001`（内部 gRPC，唯一连 PostgreSQL）；
 * `api` 默认监听 HTTP `:8000` / gRPC `:9000`；
-* `judge-worker` 仅读取 `RABBITMQ_URL` 等环境变量（不连 PostgreSQL），消费 `judge.submit.normal` 与死信队列 `judge.dead`，并通过内部 gRPC 向 `core` 拉取任务与回写结果（若从早期无死信参数队列升级，需先停止 `core`/`judge-worker` 并删除旧 `judge.submit.normal` 队列后重启）；
+* `judge-worker` 仅读取 `RABBITMQ_URL` 等环境变量（不连 PostgreSQL），消费 `judge.submit.normal` 与死信队列 `judge.dead`，并通过内部 gRPC 向 `core` 拉取任务与回写结果。早期队列升级见 [判题队列升级](#判题队列升级)；
 * `mail-worker` 本地使用模拟发送器，等待约 10 秒后将验证码 JSON 打印到**自身标准输出**，不会发送真实邮件：
 
 ```json
 {"event":"simulated_email_delivered","email":"user@example.com","purpose":"register","code":"<6 位验证码>"}
+```
+
+#### 判题队列升级
+
+从早期无死信参数的队列升级时，已获 RabbitMQ 确认的任务有 `published_at`，删队后 Outbox 不会自动补投。
+
+1. 暂停新提交，保留旧版 `core` 和 `judge-worker` 排空任务。
+2. 停止旧版 `core` 和 `judge-worker`，在对应 RabbitMQ vhost 确认 `judge.submit.normal` 的 `messages_ready`、`messages_unacknowledged` 均为 `0`，并在业务库执行 `SELECT count(*) FROM submission WHERE state = 'queued';`，确认结果为 `0`。有积压时恢复旧版处理，等两边均排空再切换。
+3. 删除已排空的旧队列，启动新版 `core` 和 `judge-worker` 建立新拓扑，再恢复接收提交。
+
+如果旧队列已误删，在仍暂停提交且 `core`、`judge-worker` 全部停止的维护窗口，对业务库执行以下补投修复。新版 `core` 启动后会重新发布这些仍未完成的任务，终态提交不受影响。
+
+```sql
+UPDATE judge_job AS j
+SET published_at = NULL
+FROM submission AS s
+WHERE s.id = j.submission_id
+  AND s.state = 'queued'
+  AND j.published_at IS NOT NULL;
 ```
 
 ### 1.4 导入示例题库（可选，可重复执行）
