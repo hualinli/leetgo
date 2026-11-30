@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/hualinli/leetgo/internal/biz"
@@ -323,5 +324,50 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 		Scan(&status, &no, &archivedVersionID, &versions)
 	if err != nil || status != "archived" || no != original.No || archivedVersionID == "" || versions != 9 {
 		t.Fatalf("archived row = %q, %d, %q, %d versions, %v", status, no, archivedVersionID, versions, err)
+	}
+}
+
+func TestUpdateRejectsOversizedCombinedProblemCasesPostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	ctx := t.Context()
+	repo := NewProblemRepo(data)
+	problem := biz.Problem{
+		Slug: "large-case-set", Title: "大用例", Mode: "stdin_stdout", Difficulty: 1,
+		StatementMD: "测试", TimeLimitMS: 1500, MemoryLimitKB: 65536,
+		Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+	}
+	if _, err := repo.CreatePublished(ctx, problem, nil); err != nil {
+		t.Fatal(err)
+	}
+	group := make([]biz.ProblemSample, 6)
+	for i := range group {
+		group[i].Input = strings.Repeat("a", 400<<10)
+	}
+	oversized := problem
+	oversized.Slug = "oversized-create"
+	oversized.HiddenCases = group
+	oversized.EdgeCases = group
+	sizeErr := biz.ErrProblemInvalidContent("")
+	if _, err := repo.CreatePublished(ctx, oversized, nil); !errors.Is(err, sizeErr) {
+		t.Fatalf("oversized create error = %v", err)
+	}
+	if _, err := repo.GetPublished(ctx, oversized.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("oversized create left a published problem: %v", err)
+	}
+	if _, err := repo.UpdatePublished(ctx, problem.Slug, biz.ProblemUpdate{HiddenCases: &group}); err != nil {
+		t.Fatal(err)
+	}
+	// 两组分别低于 gRPC 接收上限，合并后的版本超过 4 MiB。
+	if _, err := repo.UpdatePublished(ctx, problem.Slug, biz.ProblemUpdate{EdgeCases: &group}); !errors.Is(err, sizeErr) {
+		t.Fatalf("oversized update error = %v", err)
+	}
+	current, err := repo.GetAdmin(ctx, problem.Slug)
+	if err != nil || current.Version != 2 || len(current.EdgeCases) != 0 {
+		t.Fatalf("current version changed after rejected update: %v", err)
 	}
 }

@@ -61,6 +61,9 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 		if err := insertProblemTestCases(ctx, queries, versionID, "edge", problem.EdgeCases); err != nil {
 			return err
 		}
+		if err := validateProblemCaseSize(ctx, queries, versionID); err != nil {
+			return err
+		}
 		number, err := queries.PublishProblem(ctx, sqlc.PublishProblemParams{
 			ID: problemID, CurrentVersionID: pgtype.Text{String: versionID, Valid: true},
 		})
@@ -120,6 +123,9 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 				return err
 			}
 		}
+		if err := validateProblemCaseSize(ctx, queries, versionID); err != nil {
+			return err
+		}
 		if err := queries.SetCurrentProblemVersion(ctx, sqlc.SetCurrentProblemVersionParams{
 			ID: current.ID, CurrentVersionID: pgtype.Text{String: versionID, Valid: true},
 		}); err != nil {
@@ -153,6 +159,23 @@ func (r *problemRepo) RestoreProblem(ctx context.Context, slug string) error {
 	}
 	if count == 0 {
 		return biz.ErrProblemNotFound
+	}
+	return nil
+}
+
+func validateProblemCaseSize(ctx context.Context, queries *sqlc.Queries, versionID string) error {
+	cases, err := queries.ListProblemVersionTestCases(ctx, versionID)
+	if err != nil {
+		return err
+	}
+	// gRPC 默认接收上限为 4 MiB，为管理详情中的题面、模板等字段留出余量。
+	remaining := 3 << 20
+	for _, testCase := range cases {
+		// 每条用例预留 32 字节，覆盖类型、序号及 protobuf 长度前缀。
+		remaining -= len(testCase.Input.String) + len(testCase.Expected.String) + 32
+		if remaining < 0 {
+			return biz.ErrProblemInvalidContent("combined test cases exceed the 3 MiB limit")
+		}
 	}
 	return nil
 }
