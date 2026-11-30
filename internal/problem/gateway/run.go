@@ -17,6 +17,8 @@ import (
 const (
 	freeRunCPUTime     = time.Second
 	freeRunMemoryBytes = 64 << 20
+	maxRunSourceBytes  = 64 << 10
+	maxRunStdinBytes   = 64 << 10
 	// goRunTimeout bounds compile plus every sample for one request. It stays
 	// below the 25s transport timeout; when it expires mid-run the gateway
 	// returns the samples that already finished instead of a 503.
@@ -40,13 +42,9 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	if err != nil {
 		return nil, err
 	}
-	source := req.GetSource()
-	if len(source) > 64<<10 || strings.TrimSpace(source) == "" {
-		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SOURCE.String(), "code must contain between 1 and 65536 bytes")
-	}
-	language := req.GetLanguage()
-	if language != "" && language != "python" && language != "go" {
-		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
+	source, language, stdin, err := validateRunRequest(req)
+	if err != nil {
+		return nil, err
 	}
 	allowed, err := g.limit.allow(ctx, userID)
 	if err != nil {
@@ -58,9 +56,9 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	}
 	if req.GetSlug() == "" && req.GetSampleNumber() == 0 {
 		if language == "go" {
-			return g.runGoFree(ctx, source)
+			return g.runGoFree(ctx, source, stdin)
 		}
-		result, err := g.runner.Execute(ctx, source, "", freeRunCPUTime, freeRunMemoryBytes)
+		result, err := g.runner.Execute(ctx, source, stdin, freeRunCPUTime, freeRunMemoryBytes)
 		return runResponse(result, "", err)
 	}
 	problem, err := g.client.GetProblem(ctx, &v1.GetProblemRequest{Slug: req.GetSlug()})
@@ -84,11 +82,30 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	return runResponse(result, sample.GetExpectedOutput(), err)
 }
 
-// runGoFree compiles source and executes it once with empty stdin.
-func (g *Runs) runGoFree(ctx context.Context, source string) (*v1.RunSampleResult, error) {
+func validateRunRequest(req *v1.RunSampleRequest) (source, language, stdin string, err error) {
+	source = req.GetSource()
+	if len(source) > maxRunSourceBytes || strings.TrimSpace(source) == "" {
+		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SOURCE.String(), "code must contain between 1 and 65536 bytes")
+	}
+	language = req.GetLanguage()
+	if language != "" && language != "python" && language != "go" {
+		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
+	}
+	stdin = req.GetStdin()
+	if len(stdin) > maxRunStdinBytes || strings.ContainsRune(stdin, 0) {
+		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin must not exceed 65536 bytes or contain NUL")
+	}
+	if stdin != "" && (req.GetSlug() != "" || req.GetSampleNumber() != 0) {
+		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin is only supported for free runs")
+	}
+	return source, language, stdin, nil
+}
+
+// runGoFree compiles source and executes it once with stdin.
+func (g *Runs) runGoFree(ctx context.Context, source, stdin string) (*v1.RunSampleResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, goRunTimeout)
 	defer cancel()
-	build, elapsed, err := g.runner.RunGoOnce(ctx, source, "", freeRunCPUTime, freeRunMemoryBytes)
+	build, elapsed, err := g.runner.RunGoOnce(ctx, source, stdin, freeRunCPUTime, freeRunMemoryBytes)
 	response, err := runResponse(build, "", err)
 	if err != nil {
 		return nil, err

@@ -78,14 +78,16 @@ service RunService {
 }
 
 message RunSampleRequest {
-  // 不传 slug 和 sample_number 时，使用空的标准输入执行。
+  // 不传 slug 和 sample_number 时，以 stdin（默认空）作为标准输入自由运行。
   string slug = 1;
   string source = 2;
   // 已发布样例列表中从 1 开始的序号。
   int32 sample_number = 3;
   // 留空默认为 Python。Go 且传 slug、sample_number=0 时运行全部样例；
-  // Go 且不传 slug 时，使用空的标准输入运行一次。
+  // Go 且不传 slug 时，使用 stdin 运行一次。
   string language = 4;
+  // 自由运行（不传 slug 和 sample_number）时的可选自定义标准输入，最多 64 KiB。
+  string stdin = 5;
 }
 
 message RunSampleResult {

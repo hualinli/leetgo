@@ -127,14 +127,16 @@ func (Difficulty) EnumDescriptor() ([]byte, []int) {
 
 type RunSampleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 不传 slug 和 sample_number 时，使用空的标准输入执行。
+	// 不传 slug 和 sample_number 时，以 stdin（默认空）作为标准输入自由运行。
 	Slug   string `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
 	Source string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
 	// 已发布样例列表中从 1 开始的序号。
 	SampleNumber int32 `protobuf:"varint,3,opt,name=sample_number,json=sampleNumber,proto3" json:"sample_number,omitempty"`
 	// 留空默认为 Python。Go 且传 slug、sample_number=0 时运行全部样例；
-	// Go 且不传 slug 时，使用空的标准输入运行一次。
-	Language      string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
+	// Go 且不传 slug 时，使用 stdin 运行一次。
+	Language string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
+	// 自由运行（不传 slug 和 sample_number）时的可选自定义标准输入，最多 64 KiB。
+	Stdin         string `protobuf:"bytes,5,opt,name=stdin,proto3" json:"stdin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -193,6 +195,13 @@ func (x *RunSampleRequest) GetSampleNumber() int32 {
 func (x *RunSampleRequest) GetLanguage() string {
 	if x != nil {
 		return x.Language
+	}
+	return ""
+}
+
+func (x *RunSampleRequest) GetStdin() string {
+	if x != nil {
+		return x.Stdin
 	}
 	return ""
 }
@@ -1452,12 +1461,13 @@ var File_problem_v1_problem_proto protoreflect.FileDescriptor
 const file_problem_v1_problem_proto_rawDesc = "" +
 	"\n" +
 	"\x18problem/v1/problem.proto\x12\n" +
-	"problem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\"\x7f\n" +
+	"problem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\"\x95\x01\n" +
 	"\x10RunSampleRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12#\n" +
 	"\rsample_number\x18\x03 \x01(\x05R\fsampleNumber\x12\x1a\n" +
-	"\blanguage\x18\x04 \x01(\tR\blanguage\"\xd4\x01\n" +
+	"\blanguage\x18\x04 \x01(\tR\blanguage\x12\x14\n" +
+	"\x05stdin\x18\x05 \x01(\tR\x05stdin\"\xd4\x01\n" +
 	"\x0fRunSampleResult\x12\x18\n" +
 	"\averdict\x18\x01 \x01(\tR\averdict\x12\x16\n" +
 	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +

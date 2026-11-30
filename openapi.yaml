@@ -769,7 +769,7 @@ components:
             properties:
                 slug:
                     type: string
-                    description: 不传 slug 和 sample_number 时，使用空的标准输入执行。
+                    description: 不传 slug 和 sample_number 时，以 stdin（默认空）作为标准输入自由运行。
                 source:
                     type: string
                 sampleNumber:
@@ -780,7 +780,10 @@ components:
                     type: string
                     description: |-
                         留空默认为 Python。Go 且传 slug、sample_number=0 时运行全部样例；
-                         Go 且不传 slug 时，使用空的标准输入运行一次。
+                         Go 且不传 slug 时，使用 stdin 运行一次。
+                stdin:
+                    type: string
+                    description: 自由运行（不传 slug 和 sample_number）时的可选自定义标准输入，最多 64 KiB。
         problem.v1.RunSampleResult:
             type: object
             properties:
