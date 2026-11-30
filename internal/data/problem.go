@@ -81,7 +81,7 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 	var updated *biz.Problem
 	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
 		queries := r.data.queries.WithTx(tx)
-		current, err := queries.LockPublishedProblem(ctx, slug)
+		current, err := queries.LockEditableProblem(ctx, slug)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return biz.ErrProblemNotFound
 		}
@@ -126,7 +126,7 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 			return err
 		}
 
-		updated, err = getPublishedProblem(ctx, queries, slug)
+		updated, err = getEditableProblem(ctx, queries, slug)
 		return err
 	})
 	if err != nil {
@@ -137,6 +137,17 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 
 func (r *problemRepo) ArchiveProblem(ctx context.Context, slug string) error {
 	count, err := r.data.queries.ArchiveProblem(ctx, slug)
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return biz.ErrProblemNotFound
+	}
+	return nil
+}
+
+func (r *problemRepo) RestoreProblem(ctx context.Context, slug string) error {
+	count, err := r.data.queries.RestoreProblem(ctx, slug)
 	if err != nil {
 		return err
 	}
@@ -187,8 +198,8 @@ func (r *problemRepo) GetPublished(ctx context.Context, slug string) (*biz.Probl
 	return getPublishedProblem(ctx, r.data.queries, slug)
 }
 
-func (r *problemRepo) GetPublishedAdmin(ctx context.Context, slug string) (*biz.Problem, error) {
-	row, err := r.data.queries.GetPublishedAdminProblem(ctx, slug)
+func (r *problemRepo) GetAdmin(ctx context.Context, slug string) (*biz.Problem, error) {
+	row, err := r.data.queries.GetAdminProblem(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrProblemNotFound
 	}
@@ -206,7 +217,26 @@ func getPublishedProblem(ctx context.Context, queries *sqlc.Queries, slug string
 	if err != nil {
 		return nil, err
 	}
-	return problemToBiz(row)
+	return buildProblemSummaryVersion(
+		row.Slug, row.Title, row.Difficulty, row.No,
+		row.StatementMd, row.Mode, row.TimeLimitMs, row.MemoryLimitKb,
+		row.Samples, row.Templates,
+	)
+}
+
+func getEditableProblem(ctx context.Context, queries *sqlc.Queries, slug string) (*biz.Problem, error) {
+	row, err := queries.GetEditableProblem(ctx, slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return buildProblemSummaryVersion(
+		row.Slug, row.Title, row.Difficulty, row.No,
+		row.StatementMd, row.Mode, row.TimeLimitMs, row.MemoryLimitKb,
+		row.Samples, row.Templates,
+	)
 }
 
 func decodeProblemCases(raw []byte, kind string) ([]biz.ProblemSample, error) {
@@ -223,25 +253,36 @@ func decodeProblemCases(raw []byte, kind string) ([]biz.ProblemSample, error) {
 	return converted, nil
 }
 
-func problemToBiz(row sqlc.GetPublishedProblemRow) (*biz.Problem, error) {
-	samples, err := decodeProblemCases(row.Samples, "samples")
+func buildProblemSummaryVersion(
+	slug, title string,
+	difficulty int16,
+	no pgtype.Int4,
+	statementMD, mode string,
+	timeLimitMS, memoryLimitKB int32,
+	samplesRaw, templatesRaw []byte,
+) (*biz.Problem, error) {
+	samples, err := decodeProblemCases(samplesRaw, "samples")
 	if err != nil {
 		return nil, err
 	}
 	var templates map[string]string
-	if err := json.Unmarshal(row.Templates, &templates); err != nil {
+	if err := json.Unmarshal(templatesRaw, &templates); err != nil {
 		return nil, fmt.Errorf("decode problem templates: %w", err)
 	}
 
 	return &biz.Problem{
-		Slug: row.Slug, Title: row.Title, Difficulty: row.Difficulty,
-		StatementMD: row.StatementMd, Mode: row.Mode, TimeLimitMS: row.TimeLimitMs, MemoryLimitKB: row.MemoryLimitKb,
-		Samples: samples, Templates: templates, No: row.No.Int32,
+		Slug: slug, Title: title, Difficulty: difficulty,
+		StatementMD: statementMD, Mode: mode, TimeLimitMS: timeLimitMS, MemoryLimitKB: memoryLimitKB,
+		Samples: samples, Templates: templates, No: no.Int32,
 	}, nil
 }
 
-func adminProblemToBiz(row sqlc.GetPublishedAdminProblemRow) (*biz.Problem, error) {
-	samples, err := decodeProblemCases(row.Samples, "samples")
+func adminProblemToBiz(row sqlc.GetAdminProblemRow) (*biz.Problem, error) {
+	problem, err := buildProblemSummaryVersion(
+		row.Slug, row.Title, row.Difficulty, row.No,
+		row.StatementMd, row.Mode, row.TimeLimitMs, row.MemoryLimitKb,
+		row.Samples, row.Templates,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -253,17 +294,11 @@ func adminProblemToBiz(row sqlc.GetPublishedAdminProblemRow) (*biz.Problem, erro
 	if err != nil {
 		return nil, err
 	}
-	var templates map[string]string
-	if err := json.Unmarshal(row.Templates, &templates); err != nil {
-		return nil, fmt.Errorf("decode problem templates: %w", err)
-	}
-
-	return &biz.Problem{
-		Slug: row.Slug, Title: row.Title, Difficulty: row.Difficulty,
-		StatementMD: row.StatementMd, Mode: row.Mode, TimeLimitMS: row.TimeLimitMs, MemoryLimitKB: row.MemoryLimitKb,
-		Samples: samples, Templates: templates, No: row.No.Int32,
-		HiddenCases: hiddenCases, EdgeCases: edgeCases, Version: row.Ver,
-	}, nil
+	problem.HiddenCases = hiddenCases
+	problem.EdgeCases = edgeCases
+	problem.Version = row.Ver
+	problem.Status = row.Status
+	return problem, nil
 }
 
 func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag string, limit int32) ([]biz.ProblemSummary, error) {
@@ -275,14 +310,40 @@ func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag stri
 	}
 	problems := make([]biz.ProblemSummary, 0, len(rows))
 	for _, row := range rows {
-		var tags []string
-		if err := json.Unmarshal(row.Tags, &tags); err != nil {
-			return nil, fmt.Errorf("decode tags for problem %s: %w", row.Slug, err)
+		summary, err := buildProblemSummary(row.Slug, row.Title, row.Difficulty, row.Tags, row.No, "")
+		if err != nil {
+			return nil, err
 		}
-		problems = append(problems, biz.ProblemSummary{
-			// Published rows always carry a display number (see problem_published_no).
-			Slug: row.Slug, Title: row.Title, Difficulty: row.Difficulty, Tags: tags, No: row.No.Int32,
-		})
+		problems = append(problems, summary)
 	}
 	return problems, nil
+}
+
+func (r *problemRepo) ListAdmin(ctx context.Context, afterNo int32, status string, limit int32) ([]biz.ProblemSummary, error) {
+	rows, err := r.data.queries.ListAdminProblems(ctx, sqlc.ListAdminProblemsParams{
+		AfterNo: afterNo, Status: status, PageLimit: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	problems := make([]biz.ProblemSummary, 0, len(rows))
+	for _, row := range rows {
+		summary, err := buildProblemSummary(row.Slug, row.Title, row.Difficulty, row.Tags, row.No, row.Status)
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, summary)
+	}
+	return problems, nil
+}
+
+func buildProblemSummary(slug, title string, difficulty int16, tagsRaw []byte, no pgtype.Int4, status string) (biz.ProblemSummary, error) {
+	var tags []string
+	if err := json.Unmarshal(tagsRaw, &tags); err != nil {
+		return biz.ProblemSummary{}, fmt.Errorf("decode tags for problem %s: %w", slug, err)
+	}
+	return biz.ProblemSummary{
+		// Published and archived rows always carry a display number (see problem_published_no).
+		Slug: slug, Title: title, Difficulty: difficulty, Tags: tags, No: no.Int32, Status: status,
+	}, nil
 }

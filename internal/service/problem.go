@@ -46,7 +46,7 @@ func (s *ProblemService) GetAdminProblem(ctx context.Context, req *v1.GetAdminPr
 	if !validProblemSlug(slug) {
 		return nil, biz.ErrProblemInvalidSlug
 	}
-	problem, err := s.usecase.GetPublishedAdmin(ctx, slug)
+	problem, err := s.usecase.GetAdmin(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,31 @@ func (s *ProblemService) GetAdminProblem(ctx context.Context, req *v1.GetAdminPr
 		HiddenCases: problemSamplesToProto(problem.HiddenCases),
 		EdgeCases:   problemSamplesToProto(problem.EdgeCases),
 		Version:     problem.Version,
+		Status:      problemStatusToProto(problem.Status),
 	}, nil
+}
+
+func (s *ProblemService) ListAdminProblems(ctx context.Context, req *v1.ListAdminProblemsRequest) (*v1.ListAdminProblemsResponse, error) {
+	afterNo := req.GetAfterNo()
+	if afterNo < 0 {
+		return nil, biz.ErrProblemInvalidCursor
+	}
+	statusFilter, err := adminProblemStatusFilter(req.GetStatus())
+	if err != nil {
+		return nil, err
+	}
+	problems, next, err := s.usecase.ListAdmin(ctx, afterNo, statusFilter)
+	if err != nil {
+		return nil, err
+	}
+	response := &v1.ListAdminProblemsResponse{NextAfterNo: next}
+	for _, problem := range problems {
+		response.Problems = append(response.Problems, &v1.AdminProblemSummary{
+			Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
+			Tags: problem.Tags, No: problem.No, Status: problemStatusToProto(problem.Status),
+		})
+	}
+	return response, nil
 }
 
 func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsRequest) (*v1.ListProblemsResponse, error) {
@@ -124,6 +148,41 @@ func (s *ProblemService) DeleteProblem(ctx context.Context, req *v1.DeleteProble
 		return nil, err
 	}
 	return &emptypb.Empty{}, nil
+}
+
+func (s *ProblemService) RestoreProblem(ctx context.Context, req *v1.RestoreProblemRequest) (*emptypb.Empty, error) {
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	if err := s.usecase.RestoreProblem(ctx, slug); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func adminProblemStatusFilter(status v1.ProblemStatus) (string, error) {
+	switch status {
+	case v1.ProblemStatus_PROBLEM_STATUS_UNSPECIFIED:
+		return "", nil
+	case v1.ProblemStatus_PROBLEM_STATUS_PUBLISHED:
+		return "published", nil
+	case v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED:
+		return "archived", nil
+	default:
+		return "", biz.ErrProblemInvalidContent("invalid problem status")
+	}
+}
+
+func problemStatusToProto(status string) v1.ProblemStatus {
+	switch status {
+	case "published":
+		return v1.ProblemStatus_PROBLEM_STATUS_PUBLISHED
+	case "archived":
+		return v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED
+	default:
+		return v1.ProblemStatus_PROBLEM_STATUS_UNSPECIFIED
+	}
 }
 
 func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error) {

@@ -32,6 +32,7 @@ type Problem struct {
 	HiddenCases   []ProblemSample
 	EdgeCases     []ProblemSample
 	Version       int32
+	Status        string
 }
 
 type ProblemSample struct {
@@ -52,15 +53,18 @@ type ProblemSummary struct {
 	Difficulty int16
 	Tags       []string
 	No         int32
+	Status     string
 }
 
 type ProblemRepo interface {
 	ListPublished(context.Context, int32, string, int32) ([]ProblemSummary, error)
+	ListAdmin(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
-	GetPublishedAdmin(context.Context, string) (*Problem, error)
+	GetAdmin(context.Context, string) (*Problem, error)
 	CreatePublished(context.Context, Problem, []string) (int32, error)
 	UpdatePublished(context.Context, string, ProblemUpdate) (*Problem, error)
 	ArchiveProblem(context.Context, string) error
+	RestoreProblem(context.Context, string) error
 }
 
 type ProblemUsecase struct {
@@ -75,8 +79,8 @@ func (uc *ProblemUsecase) GetPublished(ctx context.Context, slug string) (*Probl
 	return uc.repo.GetPublished(ctx, slug)
 }
 
-func (uc *ProblemUsecase) GetPublishedAdmin(ctx context.Context, slug string) (*Problem, error) {
-	return uc.repo.GetPublishedAdmin(ctx, slug)
+func (uc *ProblemUsecase) GetAdmin(ctx context.Context, slug string) (*Problem, error) {
+	return uc.repo.GetAdmin(ctx, slug)
 }
 
 func (uc *ProblemUsecase) CreatePublished(ctx context.Context, problem Problem, tags []string) (int32, error) {
@@ -91,6 +95,10 @@ func (uc *ProblemUsecase) ArchiveProblem(ctx context.Context, slug string) error
 	return uc.repo.ArchiveProblem(ctx, slug)
 }
 
+func (uc *ProblemUsecase) RestoreProblem(ctx context.Context, slug string) error {
+	return uc.repo.RestoreProblem(ctx, slug)
+}
+
 const problemPageSize = 30
 
 func (uc *ProblemUsecase) ListPublished(ctx context.Context, afterNo int32, tag string) ([]ProblemSummary, int32, error) {
@@ -98,10 +106,24 @@ func (uc *ProblemUsecase) ListPublished(ctx context.Context, afterNo int32, tag 
 	if err != nil {
 		return nil, 0, err
 	}
+	page, next := paginateProblemSummaries(problems)
+	return page, next, nil
+}
+
+func (uc *ProblemUsecase) ListAdmin(ctx context.Context, afterNo int32, status string) ([]ProblemSummary, int32, error) {
+	problems, err := uc.repo.ListAdmin(ctx, afterNo, status, problemPageSize+1)
+	if err != nil {
+		return nil, 0, err
+	}
+	page, next := paginateProblemSummaries(problems)
+	return page, next, nil
+}
+
+func paginateProblemSummaries(problems []ProblemSummary) ([]ProblemSummary, int32) {
 	var next int32
 	if len(problems) > problemPageSize {
 		problems = problems[:problemPageSize]
 		next = problems[len(problems)-1].No
 	}
-	return problems, next, nil
+	return problems, next
 }

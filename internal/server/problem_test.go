@@ -128,18 +128,32 @@ func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 			}
 
 			const problemPath = "/v1/admin/problems/new-problem"
+			listAdmin := httptest.NewRequest(http.MethodGet, "/v1/admin/problems?status=PROBLEM_STATUS_ARCHIVED", nil)
 			getAdmin := httptest.NewRequest(http.MethodGet, problemPath, nil)
 			patch := httptest.NewRequest(http.MethodPatch, problemPath, strings.NewReader(`{"statementMd":"updated","updateMask":"statementMd"}`))
 			patch.Header.Set("Content-Type", "application/json")
 			patchCases := httptest.NewRequest(http.MethodPatch, problemPath, strings.NewReader(`{"hiddenCases":[{"input":"10","expectedOutput":"20"}],"edgeCases":[],"updateMask":"hiddenCases,edgeCases"}`))
 			patchCases.Header.Set("Content-Type", "application/json")
 			remove := httptest.NewRequest(http.MethodDelete, problemPath, nil)
-			for _, request := range []*http.Request{getAdmin, patch, patchCases, remove} {
+			restore := httptest.NewRequest(http.MethodPost, problemPath+"/restore", nil)
+			for _, request := range []*http.Request{listAdmin, getAdmin, patch, patchCases, remove, restore} {
 				request.Header.Set("Authorization", req.Header.Get("Authorization"))
 				rec := httptest.NewRecorder()
 				httpServer.ServeHTTP(rec, request)
 				if rec.Code != tc.httpCode {
 					t.Errorf("%s %s HTTP status = %d, want %d: %s", request.Method, request.URL.Path, rec.Code, tc.httpCode, rec.Body.String())
+				}
+				if request == listAdmin && tc.httpCode == http.StatusOK {
+					if rec.Header().Get("Cache-Control") != "no-store" {
+						t.Errorf("admin list Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
+					}
+					var listResp v1.ListAdminProblemsResponse
+					if err := protojson.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+						t.Fatal(err)
+					}
+					if len(listResp.GetProblems()) != 1 || listResp.GetProblems()[0].GetStatus() != v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED {
+						t.Errorf("unexpected HTTP admin list: %v", &listResp)
+					}
 				}
 				if request == getAdmin && tc.httpCode == http.StatusOK {
 					if rec.Header().Get("Cache-Control") != "no-store" {
@@ -150,11 +164,19 @@ func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 						t.Fatal(err)
 					}
 					if adminProblem.GetSlug() != "new-problem" || adminProblem.GetVersion() != 2 ||
+						adminProblem.GetStatus() != v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED ||
 						len(adminProblem.GetHiddenCases()) != 1 || adminProblem.GetHiddenCases()[0].GetExpectedOutput() != "20" ||
 						len(adminProblem.GetEdgeCases()) != 1 {
 						t.Errorf("unexpected HTTP admin problem: %v", &adminProblem)
 					}
 				}
+			}
+			listGot, err := client.ListAdminProblems(ctx, &v1.ListAdminProblemsRequest{Status: v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED})
+			if status.Code(err) != tc.grpcCode {
+				t.Errorf("list admin problems gRPC status = %v, want %v", err, tc.grpcCode)
+			}
+			if tc.grpcCode == codes.OK && (len(listGot.GetProblems()) != 1 || listGot.GetProblems()[0].GetStatus() != v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED) {
+				t.Errorf("unexpected gRPC admin list: %v", listGot)
 			}
 			adminGot, err := client.GetAdminProblem(ctx, &v1.GetAdminProblemRequest{Slug: "new-problem"})
 			if status.Code(err) != tc.grpcCode {
@@ -172,6 +194,10 @@ func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 			_, err = client.DeleteProblem(ctx, &v1.DeleteProblemRequest{Slug: "new-problem"})
 			if status.Code(err) != tc.grpcCode {
 				t.Errorf("delete gRPC status = %v, want %v", err, tc.grpcCode)
+			}
+			_, err = client.RestoreProblem(ctx, &v1.RestoreProblemRequest{Slug: "new-problem"})
+			if status.Code(err) != tc.grpcCode {
+				t.Errorf("restore gRPC status = %v, want %v", err, tc.grpcCode)
 			}
 		})
 	}
@@ -192,6 +218,17 @@ func (u publishUsers) ByID(_ context.Context, id string) (*authbiz.User, error) 
 
 type publishClient struct{ v1.ProblemServiceClient }
 
+func (publishClient) ListAdminProblems(_ context.Context, req *v1.ListAdminProblemsRequest, _ ...grpc.CallOption) (*v1.ListAdminProblemsResponse, error) {
+	if req.GetStatus() != v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED {
+		return nil, status.Errorf(codes.InvalidArgument, "unexpected list admin request: %v", req)
+	}
+	return &v1.ListAdminProblemsResponse{
+		Problems: []*v1.AdminProblemSummary{
+			{Slug: "new-problem", Title: "新题", No: 42, Status: v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED},
+		},
+	}, nil
+}
+
 func (publishClient) GetAdminProblem(_ context.Context, req *v1.GetAdminProblemRequest, _ ...grpc.CallOption) (*v1.AdminProblem, error) {
 	if req.GetSlug() != "new-problem" {
 		return nil, status.Errorf(codes.InvalidArgument, "unexpected get admin request: %v", req)
@@ -200,6 +237,7 @@ func (publishClient) GetAdminProblem(_ context.Context, req *v1.GetAdminProblemR
 		Slug:        req.GetSlug(),
 		No:          42,
 		Version:     2,
+		Status:      v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED,
 		Samples:     []*v1.Sample{{Input: "1", ExpectedOutput: "2"}},
 		HiddenCases: []*v1.Sample{{Input: "10", ExpectedOutput: "20"}},
 		EdgeCases:   []*v1.Sample{{Input: "0", ExpectedOutput: "0"}},
@@ -230,6 +268,13 @@ func (publishClient) UpdateProblem(_ context.Context, req *v1.UpdateProblemReque
 func (publishClient) DeleteProblem(_ context.Context, req *v1.DeleteProblemRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
 	if req.GetSlug() != "new-problem" {
 		return nil, status.Errorf(codes.InvalidArgument, "unexpected delete request: %v", req)
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func (publishClient) RestoreProblem(_ context.Context, req *v1.RestoreProblemRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	if req.GetSlug() != "new-problem" {
+		return nil, status.Errorf(codes.InvalidArgument, "unexpected restore request: %v", req)
 	}
 	return &emptypb.Empty{}, nil
 }

@@ -118,7 +118,7 @@ func TestUpdateProblemSelectsOnlyMaskedContent(t *testing.T) {
 func TestGetAdminProblem(t *testing.T) {
 	repo := &adminProblemRepo{problem: &biz.Problem{
 		Slug: "sum", Title: "两数相加", Difficulty: 1, StatementMD: "求两数之和",
-		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536, No: 7, Version: 3,
+		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536, No: 7, Version: 3, Status: "archived",
 		Templates:   map[string]string{"python": "pass\n"},
 		Samples:     []biz.ProblemSample{{Input: "1 2\n", ExpectedOutput: "3\n"}},
 		HiddenCases: []biz.ProblemSample{{Input: "10 20\n", ExpectedOutput: "30\n"}},
@@ -136,24 +136,80 @@ func TestGetAdminProblem(t *testing.T) {
 		t.Fatalf("GetAdminProblem error = %v", err)
 	}
 	if repo.calls != 1 || got.GetSlug() != "sum" || got.GetVersion() != 3 ||
+		got.GetStatus() != v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED ||
 		len(got.GetSamples()) != 1 || len(got.GetHiddenCases()) != 1 || len(got.GetEdgeCases()) != 1 ||
 		got.GetHiddenCases()[0].GetExpectedOutput() != "30\n" || got.GetEdgeCases()[0].GetInput() != "0 0\n" {
 		t.Fatalf("unexpected admin problem = %+v", got)
 	}
 }
 
-type adminProblemRepo struct {
-	biz.ProblemRepo
-	calls   int
-	problem *biz.Problem
+func TestListAdminProblems(t *testing.T) {
+	repo := &adminProblemRepo{summaries: []biz.ProblemSummary{
+		{Slug: "a-plus-b", Title: "A+B", Difficulty: 1, No: 1, Status: "published"},
+		{Slug: "archived-q", Title: "已下架", Difficulty: 2, No: 2, Status: "archived"},
+	}}
+	svc := NewProblemService(biz.NewProblemUsecase(repo))
+
+	if _, err := svc.ListAdminProblems(t.Context(), &v1.ListAdminProblemsRequest{AfterNo: -1}); !errors.IsBadRequest(err) ||
+		errors.Reason(err) != v1.ErrorReason_PROBLEM_INVALID_CURSOR.String() || repo.listCalls != 0 {
+		t.Fatalf("negative cursor = %v, calls = %d", err, repo.listCalls)
+	}
+	if _, err := svc.ListAdminProblems(t.Context(), &v1.ListAdminProblemsRequest{Status: v1.ProblemStatus(99)}); !errors.IsBadRequest(err) ||
+		errors.Reason(err) != v1.ErrorReason_PROBLEM_INVALID_CONTENT.String() || repo.listCalls != 0 {
+		t.Fatalf("invalid status = %v, calls = %d", err, repo.listCalls)
+	}
+
+	resp, err := svc.ListAdminProblems(t.Context(), &v1.ListAdminProblemsRequest{Status: v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED})
+	if err != nil {
+		t.Fatalf("ListAdminProblems error = %v", err)
+	}
+	if repo.lastStatus != "archived" || len(resp.GetProblems()) != 2 ||
+		resp.GetProblems()[0].GetStatus() != v1.ProblemStatus_PROBLEM_STATUS_PUBLISHED ||
+		resp.GetProblems()[1].GetStatus() != v1.ProblemStatus_PROBLEM_STATUS_ARCHIVED {
+		t.Fatalf("unexpected admin list response = %+v, status filter = %q", resp, repo.lastStatus)
+	}
 }
 
-func (r *adminProblemRepo) GetPublishedAdmin(_ context.Context, slug string) (*biz.Problem, error) {
+func TestRestoreProblem(t *testing.T) {
+	repo := &adminProblemRepo{}
+	svc := NewProblemService(biz.NewProblemUsecase(repo))
+
+	if _, err := svc.RestoreProblem(t.Context(), &v1.RestoreProblemRequest{Slug: "Bad_Slug"}); !errors.IsBadRequest(err) ||
+		errors.Reason(err) != v1.ErrorReason_PROBLEM_INVALID_SLUG.String() || repo.restoreSlug != "" {
+		t.Fatalf("invalid slug = %v, restored = %q", err, repo.restoreSlug)
+	}
+	if _, err := svc.RestoreProblem(t.Context(), &v1.RestoreProblemRequest{Slug: "archived-q"}); err != nil || repo.restoreSlug != "archived-q" {
+		t.Fatalf("restore = %v, slug = %q", err, repo.restoreSlug)
+	}
+}
+
+type adminProblemRepo struct {
+	biz.ProblemRepo
+	calls       int
+	listCalls   int
+	lastStatus  string
+	restoreSlug string
+	problem     *biz.Problem
+	summaries   []biz.ProblemSummary
+}
+
+func (r *adminProblemRepo) GetAdmin(_ context.Context, slug string) (*biz.Problem, error) {
 	r.calls++
 	if r.problem == nil || r.problem.Slug != slug {
 		return nil, biz.ErrProblemNotFound
 	}
 	return r.problem, nil
+}
+
+func (r *adminProblemRepo) ListAdmin(_ context.Context, _ int32, status string, _ int32) ([]biz.ProblemSummary, error) {
+	r.listCalls++
+	r.lastStatus = status
+	return r.summaries, nil
+}
+
+func (r *adminProblemRepo) RestoreProblem(_ context.Context, slug string) error {
+	r.restoreSlug = slug
+	return nil
 }
 
 type updateProblemRepo struct {

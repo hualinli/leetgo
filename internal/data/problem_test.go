@@ -49,9 +49,14 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 	}
 	wantAdmin := problem
 	wantAdmin.Version = 1
-	gotAdmin, err := repo.GetPublishedAdmin(ctx, problem.Slug)
+	wantAdmin.Status = "published"
+	gotAdmin, err := repo.GetAdmin(ctx, problem.Slug)
 	if err != nil || !reflect.DeepEqual(gotAdmin, &wantAdmin) {
 		t.Fatalf("admin problem = %+v, %v, want %+v", gotAdmin, err, wantAdmin)
+	}
+	adminList, err := repo.ListAdmin(ctx, 0, "", 30)
+	if err != nil || len(adminList) != 1 || adminList[0].Slug != problem.Slug || adminList[0].Status != "published" {
+		t.Fatalf("admin list = %+v, %v", adminList, err)
 	}
 	list, err := repo.ListPublished(ctx, 0, tags[0], 30)
 	if err != nil || len(list) != 1 || list[0].Slug != problem.Slug || list[0].No != no || !reflect.DeepEqual(list[0].Tags, tags) {
@@ -193,7 +198,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{HiddenCases: &newHidden}); err != nil {
 		t.Fatal(err)
 	}
-	gotAdmin, err := repo.GetPublishedAdmin(ctx, original.Slug)
+	gotAdmin, err := repo.GetAdmin(ctx, original.Slug)
 	if err != nil || gotAdmin.Version != 5 || !reflect.DeepEqual(gotAdmin.Samples, want.Samples) ||
 		!reflect.DeepEqual(gotAdmin.HiddenCases, newHidden) ||
 		!reflect.DeepEqual(gotAdmin.EdgeCases, []biz.ProblemSample{{Input: "-5 5\n", ExpectedOutput: "0\n"}}) {
@@ -205,7 +210,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{EdgeCases: &emptyEdge}); err != nil {
 		t.Fatal(err)
 	}
-	gotAdmin, err = repo.GetPublishedAdmin(ctx, original.Slug)
+	gotAdmin, err = repo.GetAdmin(ctx, original.Slug)
 	if err != nil || gotAdmin.Version != 6 || len(gotAdmin.EdgeCases) != 0 ||
 		!reflect.DeepEqual(gotAdmin.HiddenCases, newHidden) || !reflect.DeepEqual(gotAdmin.Samples, want.Samples) {
 		t.Fatalf("admin after clearing edge cases = %+v, %v", gotAdmin, err)
@@ -234,7 +239,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	gotAdmin, err = repo.GetPublishedAdmin(ctx, original.Slug)
+	gotAdmin, err = repo.GetAdmin(ctx, original.Slug)
 	if err != nil || gotAdmin.Version != 8 || !reflect.DeepEqual(gotAdmin.HiddenCases, concurrentHidden) ||
 		!reflect.DeepEqual(gotAdmin.EdgeCases, concurrentEdge) {
 		t.Fatalf("admin after concurrent case updates = %+v, %v", gotAdmin, err)
@@ -251,21 +256,72 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	if _, err := repo.GetPublished(ctx, original.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
 		t.Fatalf("read archived problem = %v", err)
 	}
-	if _, err := repo.GetPublishedAdmin(ctx, original.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
-		t.Fatalf("admin read archived problem = %v", err)
-	}
-	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{StatementMD: &want.StatementMD}); !errors.Is(err, biz.ErrProblemNotFound) {
-		t.Fatalf("update archived problem = %v", err)
-	}
 	if list, err := repo.ListPublished(ctx, 0, "", 30); err != nil || len(list) != 0 {
 		t.Fatalf("list after archival = %+v, %v", list, err)
+	}
+
+	// 下架后管理端仍可按状态检索、读取并编辑生成新版本，但状态保持 archived。
+	archivedList, err := repo.ListAdmin(ctx, 0, "archived", 30)
+	if err != nil || len(archivedList) != 1 || archivedList[0].Slug != original.Slug || archivedList[0].Status != "archived" || archivedList[0].No != original.No {
+		t.Fatalf("admin list archived = %+v, %v", archivedList, err)
+	}
+	if publishedAdminList, err := repo.ListAdmin(ctx, 0, "published", 30); err != nil || len(publishedAdminList) != 0 {
+		t.Fatalf("admin list published = %+v, %v", publishedAdminList, err)
+	}
+	gotAdmin, err = repo.GetAdmin(ctx, original.Slug)
+	if err != nil || gotAdmin.Status != "archived" || gotAdmin.Version != 8 {
+		t.Fatalf("admin read archived = %+v, %v", gotAdmin, err)
+	}
+	want.StatementMD = "下架期间修复题面。"
+	if _, err := repo.UpdatePublished(ctx, original.Slug, biz.ProblemUpdate{StatementMD: &want.StatementMD}); err != nil {
+		t.Fatalf("update archived problem = %v", err)
+	}
+	gotAdmin, err = repo.GetAdmin(ctx, original.Slug)
+	if err != nil || gotAdmin.Status != "archived" || gotAdmin.Version != 9 || gotAdmin.StatementMD != want.StatementMD {
+		t.Fatalf("admin after archived update = %+v, %v", gotAdmin, err)
+	}
+
+	// 重新上架可幂等调用，保留原题号与下架期间编辑的新版本。
+	for range 2 {
+		if err := repo.RestoreProblem(ctx, original.Slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.RestoreProblem(ctx, "missing-problem"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("restore missing problem = %v", err)
+	}
+	got, err = repo.GetPublished(ctx, original.Slug)
+	if err != nil || got.No != original.No || got.StatementMD != want.StatementMD {
+		t.Fatalf("published after restore = %+v, %v", got, err)
+	}
+	if list, err := repo.ListPublished(ctx, 0, "", 30); err != nil || len(list) != 1 || list[0].No != original.No {
+		t.Fatalf("public list after restore = %+v, %v", list, err)
+	}
+
+	// draft/staging 题目不可通过管理员恢复、读取或编辑接口暴露。
+	if _, err := data.pool.Exec(ctx, `INSERT INTO problem (id, slug, title, difficulty, tags, status) VALUES ($1, 'draft-only', '草稿', 1, '[]', 'draft')`, newRecordID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RestoreProblem(ctx, "draft-only"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("restore draft problem = %v", err)
+	}
+	if _, err := repo.GetAdmin(ctx, "draft-only"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("get draft admin problem = %v", err)
+	}
+	if _, err := repo.UpdatePublished(ctx, "draft-only", biz.ProblemUpdate{StatementMD: &want.StatementMD}); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("update draft problem = %v", err)
+	}
+
+	// 再次下架验证下架表记录完整性。
+	if err := repo.ArchiveProblem(ctx, original.Slug); err != nil {
+		t.Fatal(err)
 	}
 	var status, archivedVersionID string
 	var no int32
 	err = data.pool.QueryRow(ctx, `SELECT status, no, current_version_id,
 		(SELECT count(*) FROM problem_version WHERE problem_id = p.id) FROM problem p WHERE p.id = $1`, problemID).
 		Scan(&status, &no, &archivedVersionID, &versions)
-	if err != nil || status != "archived" || no != original.No || archivedVersionID == "" || versions != 8 {
+	if err != nil || status != "archived" || no != original.No || archivedVersionID == "" || versions != 9 {
 		t.Fatalf("archived row = %q, %d, %q, %d versions, %v", status, no, archivedVersionID, versions, err)
 	}
 }

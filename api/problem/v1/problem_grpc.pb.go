@@ -20,12 +20,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ProblemService_ListProblems_FullMethodName    = "/problem.v1.ProblemService/ListProblems"
-	ProblemService_GetProblem_FullMethodName      = "/problem.v1.ProblemService/GetProblem"
-	ProblemService_GetAdminProblem_FullMethodName = "/problem.v1.ProblemService/GetAdminProblem"
-	ProblemService_CreateProblem_FullMethodName   = "/problem.v1.ProblemService/CreateProblem"
-	ProblemService_UpdateProblem_FullMethodName   = "/problem.v1.ProblemService/UpdateProblem"
-	ProblemService_DeleteProblem_FullMethodName   = "/problem.v1.ProblemService/DeleteProblem"
+	ProblemService_ListProblems_FullMethodName      = "/problem.v1.ProblemService/ListProblems"
+	ProblemService_GetProblem_FullMethodName        = "/problem.v1.ProblemService/GetProblem"
+	ProblemService_ListAdminProblems_FullMethodName = "/problem.v1.ProblemService/ListAdminProblems"
+	ProblemService_GetAdminProblem_FullMethodName   = "/problem.v1.ProblemService/GetAdminProblem"
+	ProblemService_CreateProblem_FullMethodName     = "/problem.v1.ProblemService/CreateProblem"
+	ProblemService_UpdateProblem_FullMethodName     = "/problem.v1.ProblemService/UpdateProblem"
+	ProblemService_DeleteProblem_FullMethodName     = "/problem.v1.ProblemService/DeleteProblem"
+	ProblemService_RestoreProblem_FullMethodName    = "/problem.v1.ProblemService/RestoreProblem"
 )
 
 // ProblemServiceClient is the client API for ProblemService service.
@@ -37,14 +39,16 @@ type ProblemServiceClient interface {
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, in *GetProblemRequest, opts ...grpc.CallOption) (*Problem, error)
-	// 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// 管理员分页列出已发布与已下架题目。
+	ListAdminProblems(ctx context.Context, in *ListAdminProblemsRequest, opts ...grpc.CallOption) (*ListAdminProblemsResponse, error)
+	// 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	GetAdminProblem(ctx context.Context, in *GetAdminProblemRequest, opts ...grpc.CallOption) (*AdminProblem, error)
 	// 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	CreateProblem(ctx context.Context, in *CreateProblemRequest, opts ...grpc.CallOption) (*Problem, error)
-	// 管理员更新已发布题目的题面或公开样例，并发布新版本。
+	// 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UpdateProblem(ctx context.Context, in *UpdateProblemRequest, opts ...grpc.CallOption) (*Problem, error)
@@ -52,6 +56,10 @@ type ProblemServiceClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(ctx context.Context, in *DeleteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	RestoreProblem(ctx context.Context, in *RestoreProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type problemServiceClient struct {
@@ -76,6 +84,16 @@ func (c *problemServiceClient) GetProblem(ctx context.Context, in *GetProblemReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Problem)
 	err := c.cc.Invoke(ctx, ProblemService_GetProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *problemServiceClient) ListAdminProblems(ctx context.Context, in *ListAdminProblemsRequest, opts ...grpc.CallOption) (*ListAdminProblemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAdminProblemsResponse)
+	err := c.cc.Invoke(ctx, ProblemService_ListAdminProblems_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +140,16 @@ func (c *problemServiceClient) DeleteProblem(ctx context.Context, in *DeleteProb
 	return out, nil
 }
 
+func (c *problemServiceClient) RestoreProblem(ctx context.Context, in *RestoreProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ProblemService_RestoreProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ProblemServiceServer is the server API for ProblemService service.
 // All implementations must embed UnimplementedProblemServiceServer
 // for forward compatibility.
@@ -131,14 +159,16 @@ type ProblemServiceServer interface {
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
-	// 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// 管理员分页列出已发布与已下架题目。
+	ListAdminProblems(context.Context, *ListAdminProblemsRequest) (*ListAdminProblemsResponse, error)
+	// 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	GetAdminProblem(context.Context, *GetAdminProblemRequest) (*AdminProblem, error)
 	// 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	CreateProblem(context.Context, *CreateProblemRequest) (*Problem, error)
-	// 管理员更新已发布题目的题面或公开样例，并发布新版本。
+	// 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UpdateProblem(context.Context, *UpdateProblemRequest) (*Problem, error)
@@ -146,6 +176,10 @@ type ProblemServiceServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(context.Context, *DeleteProblemRequest) (*emptypb.Empty, error)
+	// 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	RestoreProblem(context.Context, *RestoreProblemRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedProblemServiceServer()
 }
 
@@ -162,6 +196,9 @@ func (UnimplementedProblemServiceServer) ListProblems(context.Context, *ListProb
 func (UnimplementedProblemServiceServer) GetProblem(context.Context, *GetProblemRequest) (*Problem, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetProblem not implemented")
 }
+func (UnimplementedProblemServiceServer) ListAdminProblems(context.Context, *ListAdminProblemsRequest) (*ListAdminProblemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAdminProblems not implemented")
+}
 func (UnimplementedProblemServiceServer) GetAdminProblem(context.Context, *GetAdminProblemRequest) (*AdminProblem, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetAdminProblem not implemented")
 }
@@ -173,6 +210,9 @@ func (UnimplementedProblemServiceServer) UpdateProblem(context.Context, *UpdateP
 }
 func (UnimplementedProblemServiceServer) DeleteProblem(context.Context, *DeleteProblemRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteProblem not implemented")
+}
+func (UnimplementedProblemServiceServer) RestoreProblem(context.Context, *RestoreProblemRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreProblem not implemented")
 }
 func (UnimplementedProblemServiceServer) mustEmbedUnimplementedProblemServiceServer() {}
 func (UnimplementedProblemServiceServer) testEmbeddedByValue()                        {}
@@ -227,6 +267,24 @@ func _ProblemService_GetProblem_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ProblemServiceServer).GetProblem(ctx, req.(*GetProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ProblemService_ListAdminProblems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAdminProblemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).ListAdminProblems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_ListAdminProblems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).ListAdminProblems(ctx, req.(*ListAdminProblemsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -303,6 +361,24 @@ func _ProblemService_DeleteProblem_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ProblemService_RestoreProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).RestoreProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_RestoreProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).RestoreProblem(ctx, req.(*RestoreProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ProblemService_ServiceDesc is the grpc.ServiceDesc for ProblemService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -319,6 +395,10 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ProblemService_GetProblem_Handler,
 		},
 		{
+			MethodName: "ListAdminProblems",
+			Handler:    _ProblemService_ListAdminProblems_Handler,
+		},
+		{
 			MethodName: "GetAdminProblem",
 			Handler:    _ProblemService_GetAdminProblem_Handler,
 		},
@@ -333,6 +413,10 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteProblem",
 			Handler:    _ProblemService_DeleteProblem_Handler,
+		},
+		{
+			MethodName: "RestoreProblem",
+			Handler:    _ProblemService_RestoreProblem_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

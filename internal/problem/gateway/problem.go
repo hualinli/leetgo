@@ -37,6 +37,13 @@ func (g *Problems) ListProblems(ctx context.Context, req *v1.ListProblemsRequest
 	return g.client.ListProblems(ctx, req)
 }
 
+func (g *Problems) ListAdminProblems(ctx context.Context, req *v1.ListAdminProblemsRequest) (*v1.ListAdminProblemsResponse, error) {
+	if err := g.requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return g.client.ListAdminProblems(ctx, req)
+}
+
 func (g *Problems) CreateProblem(ctx context.Context, req *v1.CreateProblemRequest) (*v1.Problem, error) {
 	if err := g.requireAdmin(ctx); err != nil {
 		return nil, err
@@ -56,6 +63,13 @@ func (g *Problems) DeleteProblem(ctx context.Context, req *v1.DeleteProblemReque
 		return nil, err
 	}
 	return g.client.DeleteProblem(ctx, req)
+}
+
+func (g *Problems) RestoreProblem(ctx context.Context, req *v1.RestoreProblemRequest) (*emptypb.Empty, error) {
+	if err := g.requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return g.client.RestoreProblem(ctx, req)
 }
 
 func (g *Problems) requireAdmin(ctx context.Context) error {

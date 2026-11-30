@@ -20,7 +20,12 @@ service ProblemService {
     option (google.api.http) = {get: "/v1/problems/{slug}"};
   }
 
-  // 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+  // 管理员分页列出已发布与已下架题目。
+  rpc ListAdminProblems(ListAdminProblemsRequest) returns (ListAdminProblemsResponse) {
+    option (google.api.http) = {get: "/v1/admin/problems"};
+  }
+
+  // 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc GetAdminProblem(GetAdminProblemRequest) returns (AdminProblem) {
     option (google.api.http) = {get: "/v1/admin/problems/{slug}"};
@@ -36,7 +41,7 @@ service ProblemService {
     };
   }
 
-  // 管理员更新已发布题目的题面或公开样例，并发布新版本。
+  // 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc UpdateProblem(UpdateProblemRequest) returns (Problem) {
@@ -51,6 +56,13 @@ service ProblemService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteProblem(DeleteProblemRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/v1/admin/problems/{slug}"};
+  }
+
+  // 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RestoreProblem(RestoreProblemRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {post: "/v1/admin/problems/{slug}/restore"};
   }
 }
 
@@ -122,6 +134,28 @@ message ProblemSummary {
   int32 no = 5;
 }
 
+message ListAdminProblemsRequest {
+  // 按状态筛选；不传（UNSPECIFIED）时列出所有已发布与已下架题目。
+  ProblemStatus status = 1;
+  // 上一页最后一题的展示编号。请求第一页时不传。
+  int32 after_no = 2;
+}
+
+message ListAdminProblemsResponse {
+  repeated AdminProblemSummary problems = 1;
+  // 本页最后一题的展示编号。没有下一页时为 0。
+  int32 next_after_no = 2;
+}
+
+message AdminProblemSummary {
+  string slug = 1;
+  string title = 2;
+  Difficulty difficulty = 3;
+  repeated string tags = 4;
+  int32 no = 5;
+  ProblemStatus status = 6;
+}
+
 message GetProblemRequest {
   string slug = 1;
 }
@@ -166,6 +200,10 @@ message DeleteProblemRequest {
   string slug = 1;
 }
 
+message RestoreProblemRequest {
+  string slug = 1;
+}
+
 message Problem {
   string slug = 1;
   string title = 2;
@@ -198,6 +236,13 @@ message AdminProblem {
   repeated Sample edge_cases = 12;
   // 当前生效版本号（从 1 开始递增）。
   int32 version = 13;
+  ProblemStatus status = 14;
+}
+
+enum ProblemStatus {
+  PROBLEM_STATUS_UNSPECIFIED = 0;
+  PROBLEM_STATUS_PUBLISHED = 1;
+  PROBLEM_STATUS_ARCHIVED = 2;
 }
 
 enum Difficulty {

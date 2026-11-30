@@ -46,8 +46,8 @@ func (q *Queries) CopyProblemVersionCases(ctx context.Context, arg CopyProblemVe
 	return err
 }
 
-const getPublishedAdminProblem = `-- name: GetPublishedAdminProblem :one
-SELECT p.slug, p.title, p.difficulty, p.no, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
+const getAdminProblem = `-- name: GetAdminProblem :one
+SELECT p.slug, p.title, p.difficulty, p.no, p.status, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
@@ -71,14 +71,15 @@ SELECT p.slug, p.title, p.difficulty, p.no, v.ver, v.statement_md, v.time_limit_
        ), '[]'::jsonb)::jsonb AS edge_cases
 FROM problem p
 JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
-WHERE p.slug = $1 AND p.status = 'published'
+WHERE p.slug = $1 AND p.status IN ('published', 'archived')
 `
 
-type GetPublishedAdminProblemRow struct {
+type GetAdminProblemRow struct {
 	Slug          string      `db:"slug" json:"slug"`
 	Title         string      `db:"title" json:"title"`
 	Difficulty    int16       `db:"difficulty" json:"difficulty"`
 	No            pgtype.Int4 `db:"no" json:"no"`
+	Status        string      `db:"status" json:"status"`
 	Ver           int32       `db:"ver" json:"ver"`
 	StatementMd   string      `db:"statement_md" json:"statement_md"`
 	TimeLimitMs   int32       `db:"time_limit_ms" json:"time_limit_ms"`
@@ -90,14 +91,15 @@ type GetPublishedAdminProblemRow struct {
 	EdgeCases     []byte      `db:"edge_cases" json:"edge_cases"`
 }
 
-func (q *Queries) GetPublishedAdminProblem(ctx context.Context, slug string) (GetPublishedAdminProblemRow, error) {
-	row := q.db.QueryRow(ctx, getPublishedAdminProblem, slug)
-	var i GetPublishedAdminProblemRow
+func (q *Queries) GetAdminProblem(ctx context.Context, slug string) (GetAdminProblemRow, error) {
+	row := q.db.QueryRow(ctx, getAdminProblem, slug)
+	var i GetAdminProblemRow
 	err := row.Scan(
 		&i.Slug,
 		&i.Title,
 		&i.Difficulty,
 		&i.No,
+		&i.Status,
 		&i.Ver,
 		&i.StatementMd,
 		&i.TimeLimitMs,
@@ -107,6 +109,51 @@ func (q *Queries) GetPublishedAdminProblem(ctx context.Context, slug string) (Ge
 		&i.Samples,
 		&i.HiddenCases,
 		&i.EdgeCases,
+	)
+	return i, err
+}
+
+const getEditableProblem = `-- name: GetEditableProblem :one
+SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
+       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
+                            ORDER BY c.ordinal)
+           FROM test_case c
+           WHERE c.problem_version_id = v.id AND c.kind = 'sample'
+       ), '[]'::jsonb)::jsonb AS samples
+FROM problem p
+JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status IN ('published', 'archived')
+`
+
+type GetEditableProblemRow struct {
+	Slug          string      `db:"slug" json:"slug"`
+	Title         string      `db:"title" json:"title"`
+	Difficulty    int16       `db:"difficulty" json:"difficulty"`
+	No            pgtype.Int4 `db:"no" json:"no"`
+	StatementMd   string      `db:"statement_md" json:"statement_md"`
+	TimeLimitMs   int32       `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb int32       `db:"memory_limit_kb" json:"memory_limit_kb"`
+	Templates     []byte      `db:"templates" json:"templates"`
+	Mode          string      `db:"mode" json:"mode"`
+	Samples       []byte      `db:"samples" json:"samples"`
+}
+
+func (q *Queries) GetEditableProblem(ctx context.Context, slug string) (GetEditableProblemRow, error) {
+	row := q.db.QueryRow(ctx, getEditableProblem, slug)
+	var i GetEditableProblemRow
+	err := row.Scan(
+		&i.Slug,
+		&i.Title,
+		&i.Difficulty,
+		&i.No,
+		&i.StatementMd,
+		&i.TimeLimitMs,
+		&i.MemoryLimitKb,
+		&i.Templates,
+		&i.Mode,
+		&i.Samples,
 	)
 	return i, err
 }
@@ -257,6 +304,58 @@ func (q *Queries) InsertProblemTestCase(ctx context.Context, arg InsertProblemTe
 	return err
 }
 
+const listAdminProblems = `-- name: ListAdminProblems :many
+SELECT slug, title, difficulty, tags, no, status
+FROM problem
+WHERE status IN ('published', 'archived')
+  AND no > $1::integer
+  AND ($2::text = '' OR status = $2::text)
+ORDER BY no
+LIMIT $3::integer
+`
+
+type ListAdminProblemsParams struct {
+	AfterNo   int32  `db:"after_no" json:"after_no"`
+	Status    string `db:"status" json:"status"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListAdminProblemsRow struct {
+	Slug       string      `db:"slug" json:"slug"`
+	Title      string      `db:"title" json:"title"`
+	Difficulty int16       `db:"difficulty" json:"difficulty"`
+	Tags       []byte      `db:"tags" json:"tags"`
+	No         pgtype.Int4 `db:"no" json:"no"`
+	Status     string      `db:"status" json:"status"`
+}
+
+func (q *Queries) ListAdminProblems(ctx context.Context, arg ListAdminProblemsParams) ([]ListAdminProblemsRow, error) {
+	rows, err := q.db.Query(ctx, listAdminProblems, arg.AfterNo, arg.Status, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminProblemsRow
+	for rows.Next() {
+		var i ListAdminProblemsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Title,
+			&i.Difficulty,
+			&i.Tags,
+			&i.No,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProblemVersionCaseIDs = `-- name: ListProblemVersionCaseIDs :many
 SELECT id FROM test_case
 WHERE problem_version_id = $1
@@ -348,20 +447,20 @@ func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedPr
 	return items, nil
 }
 
-const lockPublishedProblem = `-- name: LockPublishedProblem :one
+const lockEditableProblem = `-- name: LockEditableProblem :one
 SELECT id, current_version_id FROM problem
-WHERE slug = $1 AND status = 'published'
+WHERE slug = $1 AND status IN ('published', 'archived')
 FOR UPDATE
 `
 
-type LockPublishedProblemRow struct {
+type LockEditableProblemRow struct {
 	ID               string      `db:"id" json:"id"`
 	CurrentVersionID pgtype.Text `db:"current_version_id" json:"current_version_id"`
 }
 
-func (q *Queries) LockPublishedProblem(ctx context.Context, slug string) (LockPublishedProblemRow, error) {
-	row := q.db.QueryRow(ctx, lockPublishedProblem, slug)
-	var i LockPublishedProblemRow
+func (q *Queries) LockEditableProblem(ctx context.Context, slug string) (LockEditableProblemRow, error) {
+	row := q.db.QueryRow(ctx, lockEditableProblem, slug)
+	var i LockEditableProblemRow
 	err := row.Scan(&i.ID, &i.CurrentVersionID)
 	return i, err
 }
@@ -382,6 +481,19 @@ func (q *Queries) PublishProblem(ctx context.Context, arg PublishProblemParams) 
 	var no pgtype.Int4
 	err := row.Scan(&no)
 	return no, err
+}
+
+const restoreProblem = `-- name: RestoreProblem :execrows
+UPDATE problem SET status = 'published'
+WHERE slug = $1 AND status IN ('published', 'archived') AND current_version_id IS NOT NULL
+`
+
+func (q *Queries) RestoreProblem(ctx context.Context, slug string) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreProblem, slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setCurrentProblemVersion = `-- name: SetCurrentProblemVersion :exec

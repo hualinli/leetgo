@@ -20,6 +20,31 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/auth.v1.CheckAdminAccessResponse'
     /v1/admin/problems:
+        get:
+            tags:
+                - ProblemService
+            description: 管理员分页列出已发布与已下架题目。
+            operationId: ProblemService_ListAdminProblems
+            parameters:
+                - name: status
+                  in: query
+                  description: 按状态筛选；不传（UNSPECIFIED）时列出所有已发布与已下架题目。
+                  schema:
+                    type: integer
+                    format: enum
+                - name: afterNo
+                  in: query
+                  description: 上一页最后一题的展示编号。请求第一页时不传。
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.ListAdminProblemsResponse'
         post:
             tags:
                 - ProblemService
@@ -46,7 +71,7 @@ paths:
             tags:
                 - ProblemService
             description: |-
-                管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+                管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
                  buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
             operationId: ProblemService_GetAdminProblem
             parameters:
@@ -84,7 +109,7 @@ paths:
             tags:
                 - ProblemService
             description: |-
-                管理员更新已发布题目的题面或公开样例，并发布新版本。
+                管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
                  buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
                  buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
             operationId: ProblemService_UpdateProblem
@@ -107,6 +132,25 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/problem.v1.Problem'
+    /v1/admin/problems/{slug}/restore:
+        post:
+            tags:
+                - ProblemService
+            description: |-
+                管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: ProblemService_RestoreProblem
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /v1/auth/change-password:
         post:
             tags:
@@ -567,6 +611,29 @@ components:
                     type: integer
                     description: 当前生效版本号（从 1 开始递增）。
                     format: int32
+                status:
+                    type: integer
+                    format: enum
+        problem.v1.AdminProblemSummary:
+            type: object
+            properties:
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                no:
+                    type: integer
+                    format: int32
+                status:
+                    type: integer
+                    format: enum
         problem.v1.CreateProblemRequest:
             type: object
             properties:
@@ -610,6 +677,17 @@ components:
                     items:
                         $ref: '#/components/schemas/problem.v1.Sample'
                     description: 可选的边界测试用例，按请求顺序保存。
+        problem.v1.ListAdminProblemsResponse:
+            type: object
+            properties:
+                problems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.AdminProblemSummary'
+                nextAfterNo:
+                    type: integer
+                    description: 本页最后一题的展示编号。没有下一页时为 0。
+                    format: int32
         problem.v1.ListProblemsResponse:
             type: object
             properties:

@@ -22,7 +22,9 @@ const OperationProblemServiceCreateProblem = "/problem.v1.ProblemService/CreateP
 const OperationProblemServiceDeleteProblem = "/problem.v1.ProblemService/DeleteProblem"
 const OperationProblemServiceGetAdminProblem = "/problem.v1.ProblemService/GetAdminProblem"
 const OperationProblemServiceGetProblem = "/problem.v1.ProblemService/GetProblem"
+const OperationProblemServiceListAdminProblems = "/problem.v1.ProblemService/ListAdminProblems"
 const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProblems"
+const OperationProblemServiceRestoreProblem = "/problem.v1.ProblemService/RestoreProblem"
 const OperationProblemServiceUpdateProblem = "/problem.v1.ProblemService/UpdateProblem"
 
 type ProblemServiceHTTPServer interface {
@@ -34,15 +36,21 @@ type ProblemServiceHTTPServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(context.Context, *DeleteProblemRequest) (*emptypb.Empty, error)
-	// GetAdminProblem 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// GetAdminProblem 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	GetAdminProblem(context.Context, *GetAdminProblemRequest) (*AdminProblem, error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
+	// ListAdminProblems 管理员分页列出已发布与已下架题目。
+	ListAdminProblems(context.Context, *ListAdminProblemsRequest) (*ListAdminProblemsResponse, error)
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
-	// UpdateProblem 管理员更新已发布题目的题面或公开样例，并发布新版本。
+	// RestoreProblem 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	RestoreProblem(context.Context, *RestoreProblemRequest) (*emptypb.Empty, error)
+	// UpdateProblem 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UpdateProblem(context.Context, *UpdateProblemRequest) (*Problem, error)
@@ -52,10 +60,12 @@ func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServ
 	r := s.Route("/")
 	r.Handle("GET", "/v1/problems", _ProblemService_ListProblems0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/problems/{slug}", _ProblemService_GetProblem0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/admin/problems", _ProblemService_ListAdminProblems0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/admin/problems/{slug}", _ProblemService_GetAdminProblem0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/admin/problems", _ProblemService_CreateProblem0_HTTP_Handler(srv))
 	r.Handle("PATCH", "/v1/admin/problems/{slug}", _ProblemService_UpdateProblem0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/v1/admin/problems/{slug}", _ProblemService_DeleteProblem0_HTTP_Handler(srv))
+	r.Handle("POST", "/v1/admin/problems/{slug}/restore", _ProblemService_RestoreProblem0_HTTP_Handler(srv))
 }
 
 func _ProblemService_ListProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
@@ -95,6 +105,25 @@ func _ProblemService_GetProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func
 			return err
 		}
 		reply := out.(*Problem)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_ListAdminProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListAdminProblemsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceListAdminProblems)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListAdminProblems(ctx, req.(*ListAdminProblemsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListAdminProblemsResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -184,6 +213,28 @@ func _ProblemService_DeleteProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) f
 	}
 }
 
+func _ProblemService_RestoreProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in RestoreProblemRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceRestoreProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.RestoreProblem(ctx, req.(*RestoreProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProblemServiceHTTPClient interface {
 	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -193,15 +244,21 @@ type ProblemServiceHTTPClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(ctx context.Context, req *DeleteProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
-	// GetAdminProblem 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+	// GetAdminProblem 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	GetAdminProblem(ctx context.Context, req *GetAdminProblemRequest, opts ...http.CallOption) (rsp *AdminProblem, err error)
 	// GetProblem buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, req *GetProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
+	// ListAdminProblems 管理员分页列出已发布与已下架题目。
+	ListAdminProblems(ctx context.Context, req *ListAdminProblemsRequest, opts ...http.CallOption) (rsp *ListAdminProblemsResponse, err error)
 	ListProblems(ctx context.Context, req *ListProblemsRequest, opts ...http.CallOption) (rsp *ListProblemsResponse, err error)
-	// UpdateProblem 管理员更新已发布题目的题面或公开样例，并发布新版本。
+	// RestoreProblem 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	RestoreProblem(ctx context.Context, req *RestoreProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// UpdateProblem 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UpdateProblem(ctx context.Context, req *UpdateProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
@@ -254,7 +311,7 @@ func (c *ProblemServiceHTTPClientImpl) DeleteProblem(ctx context.Context, in *De
 	return &out, nil
 }
 
-// GetAdminProblem 管理员获取已发布题目的完整内容（含隐藏与边界测试用例）。
+// GetAdminProblem 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
 // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 func (c *ProblemServiceHTTPClientImpl) GetAdminProblem(ctx context.Context, in *GetAdminProblemRequest, opts ...http.CallOption) (*AdminProblem, error) {
 	var out AdminProblem
@@ -291,6 +348,23 @@ func (c *ProblemServiceHTTPClientImpl) GetProblem(ctx context.Context, in *GetPr
 	return &out, nil
 }
 
+// ListAdminProblems 管理员分页列出已发布与已下架题目。
+func (c *ProblemServiceHTTPClientImpl) ListAdminProblems(ctx context.Context, in *ListAdminProblemsRequest, opts ...http.CallOption) (*ListAdminProblemsResponse, error) {
+	var out ListAdminProblemsResponse
+	pattern := "/v1/admin/problems"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceListAdminProblems),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *ProblemServiceHTTPClientImpl) ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...http.CallOption) (*ListProblemsResponse, error) {
 	var out ListProblemsResponse
 	pattern := "/v1/problems"
@@ -307,7 +381,26 @@ func (c *ProblemServiceHTTPClientImpl) ListProblems(ctx context.Context, in *Lis
 	return &out, nil
 }
 
-// UpdateProblem 管理员更新已发布题目的题面或公开样例，并发布新版本。
+// RestoreProblem 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
+// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+func (c *ProblemServiceHTTPClientImpl) RestoreProblem(ctx context.Context, in *RestoreProblemRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/admin/problems/{slug}/restore"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceRestoreProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateProblem 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
 // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 func (c *ProblemServiceHTTPClientImpl) UpdateProblem(ctx context.Context, in *UpdateProblemRequest, opts ...http.CallOption) (*Problem, error) {
