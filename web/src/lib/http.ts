@@ -44,8 +44,28 @@ export type RequestOptions = {
  */
 export async function apiRequest<T>(
   path: string,
-  { method = 'GET', body, accessToken, signal, headers }: RequestOptions = {},
+  options: RequestOptions = {},
 ): Promise<T> {
+  const response = await apiFetch(path, options)
+  if (response.status === 204) return undefined as T
+
+  const text = await response.text()
+  if (!text) return undefined as T
+
+  try {
+    return JSON.parse(text) as T
+  } catch (error) {
+    throw new ApiError(response.status, {
+      message: '服务返回了无法解析的响应',
+      ...(import.meta.env.DEV ? { metadata: { cause: String(error) } } : {}),
+    })
+  }
+}
+
+export async function apiFetch(
+  path: string,
+  { method = 'GET', body, accessToken, signal, headers }: RequestOptions = {},
+): Promise<Response> {
   const requestHeaders = new Headers({ Accept: 'application/json' })
   if (body !== undefined) requestHeaders.set('Content-Type', 'application/json')
   if (accessToken) requestHeaders.set('Authorization', `Bearer ${accessToken}`)
@@ -68,19 +88,7 @@ export async function apiRequest<T>(
     throw new ApiError(response.status, await readErrorPayload(response))
   }
 
-  if (response.status === 204) return undefined as T
-
-  const text = await response.text()
-  if (!text) return undefined as T
-
-  try {
-    return JSON.parse(text) as T
-  } catch (error) {
-    throw new ApiError(response.status, {
-      message: '服务返回了无法解析的响应',
-      ...(import.meta.env.DEV ? { metadata: { cause: String(error) } } : {}),
-    })
-  }
+  return response
 }
 
 async function readErrorPayload(response: Response): Promise<ApiErrorPayload> {

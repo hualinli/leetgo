@@ -76,13 +76,13 @@ export function SubmissionDiagnostics({ receipt }: { receipt: SubmissionReceipt 
 export function SubmissionStatusCard({
   receipt,
   alreadySubmitted,
-  pollError,
-  onRetryPoll,
+  statusError,
+  onRetryStatus,
 }: {
   receipt: SubmissionReceipt
   alreadySubmitted: boolean
-  pollError?: string
-  onRetryPoll?: () => void
+  statusError?: string
+  onRetryStatus?: () => void
 }) {
   const pending = isSubmissionPending(receipt.state)
   const prefix = alreadySubmitted ? '已提交' : '上次提交'
@@ -122,11 +122,11 @@ export function SubmissionStatusCard({
 
       <SubmissionDiagnostics receipt={receipt} />
 
-      {pending && pollError && (
+      {pending && statusError && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-          <p role="alert" className="text-sm text-danger">{pollError}</p>
-          {onRetryPoll && (
-            <Button type="button" variant="secondary" size="sm" onClick={onRetryPoll}>
+          <p role="alert" className="text-sm text-danger">{statusError}</p>
+          {onRetryStatus && (
+            <Button type="button" variant="secondary" size="sm" onClick={onRetryStatus}>
               重新查询
             </Button>
           )}

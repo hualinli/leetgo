@@ -5,6 +5,7 @@ import { ApiError, NetworkError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
 import { SourceEditor, type Language } from './source-editor'
 import { isSubmissionPending, type SubmissionReceipt } from './submission'
+import { readSubmissionTerminal } from './submission-events'
 import { OutputBlock, SubmissionStatusCard } from './submission-status'
 
 type RunResult = {
@@ -26,9 +27,8 @@ type SampleItem = {
   expectedOutput?: string
 }
 
-const pollDelaysMs = [600, 1000, 1000, 1500, 2000]
-const maxPollAttempts = 40
-const maxConsecutivePollErrors = 5
+const reconnectDelaysMs = [1000, 2000, 4000, 8000]
+const maxConsecutiveStatusErrors = 5
 
 const verdictLabels: Record<string, string> = {
   OK: '运行成功',
@@ -68,8 +68,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   const [submitting, setSubmitting] = useState(false)
   const [latestSubmissions, setLatestSubmissions] = useState<Partial<Record<Language, SubmissionReceipt & { source: string }>>>({})
   const [submissionError, setSubmissionError] = useState('')
-  const [pollErrorState, setPollErrorState] = useState<{ id: string; message: string }>()
-  const [pollGeneration, setPollGeneration] = useState(0)
+  const [statusErrorState, setStatusErrorState] = useState<{ id: string; message: string }>()
+  const [streamGeneration, setStreamGeneration] = useState(0)
   const activeSubmission = useRef(false)
   const onLoginRequiredRef = useRef(onLoginRequired)
   useEffect(() => {
@@ -86,7 +86,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   const receipt = latestSubmissions[language]
   const alreadySubmitted = receipt?.source === source
   const pendingSubmissionId = receipt && isSubmissionPending(receipt.state) ? receipt.id : undefined
-  const activePollError = receipt && pollErrorState?.id === receipt.id ? pollErrorState.message : ''
+  const activeStatusError = statusErrorState && statusErrorState.id === receipt?.id ? statusErrorState.message : ''
   const canSend = Boolean(source.trim())
   const canSubmit = canSend && !alreadySubmitted
   const runSample = hasSamples && sampleNumber > 0
@@ -108,88 +108,87 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   }, [])
 
   useEffect(() => {
-    if (!pendingSubmissionId) return
-    let cancelled = false
+    if (!pendingSubmissionId || !signedIn) return
+    const id = pendingSubmissionId
+    const controller = new AbortController()
+    const { signal } = controller
     let timer: ReturnType<typeof setTimeout> | undefined
-    let activeController: AbortController | null = null
-    let attempts = 0
+    let reconnects = 0
     let consecutiveErrors = 0
 
-    const abortPoll = () => activeController?.abort()
-    window.addEventListener('pagehide', abortPoll)
-
-    function scheduleNext() {
-      if (cancelled) return
-      const delay = pollDelaysMs[Math.min(attempts, pollDelaysMs.length - 1)]
-      timer = setTimeout(() => {
-        void pollOnce()
-      }, delay)
+    function stop() {
+      controller.abort()
+      clearTimeout(timer)
     }
 
-    async function pollOnce() {
-      if (cancelled || !pendingSubmissionId) return
-      attempts += 1
-      const controller = new AbortController()
-      activeController = controller
+    function publishResult(next: SubmissionReceipt) {
+      if (signal.aborted) return
+      setStatusErrorState((previous) => (previous?.id === id ? undefined : previous))
+      setLatestSubmissions((previous) => {
+        const updated = { ...previous }
+        for (const key of Object.keys(updated) as Language[]) {
+          const entry = updated[key]
+          if (entry?.id === id) updated[key] = { ...next, source: entry.source }
+        }
+        return updated
+      })
+      if (next.state === 'judged') onSubmissionJudgedRef.current?.(next)
+    }
+
+    function handleAccessError(cause: unknown) {
+      if (!(cause instanceof ApiError)) return false
+      if (cause.status === 401) {
+        onLoginRequiredRef.current()
+        return true
+      }
+      if (cause.status === 404 || cause.status === 403) {
+        setStatusErrorState({ id, message: '未找到该提交记录。' })
+        return true
+      }
+      return false
+    }
+
+    async function connect() {
+      if (signal.aborted) return
       try {
-        const next = await authorizedRequest<SubmissionReceipt>(
-          `/v1/submissions/${encodeURIComponent(pendingSubmissionId)}`,
-          { signal: controller.signal },
-        )
-        if (cancelled || controller.signal.aborted) return
-        consecutiveErrors = 0
-        setPollErrorState((previous) => (previous?.id === pendingSubmissionId ? undefined : previous))
-        setLatestSubmissions((previous) => {
-          const updated = { ...previous }
-          for (const key of Object.keys(updated) as Language[]) {
-            const entry = updated[key]
-            if (entry?.id === pendingSubmissionId) {
-              updated[key] = { ...next, source: entry.source }
-            }
-          }
-          return updated
-        })
-        if (!isSubmissionPending(next.state)) {
-          if (next.state === 'judged') onSubmissionJudgedRef.current?.(next)
+        const terminal = await readSubmissionTerminal(id, signal)
+        if (terminal) {
+          publishResult(terminal)
           return
         }
-        if (attempts >= maxPollAttempts) {
-          setPollErrorState({ id: pendingSubmissionId, message: '判题等待超时，请点击重新查询。' })
-          return
-        }
-        scheduleNext()
       } catch (cause) {
-        if (cancelled || controller.signal.aborted) return
-        if (cause instanceof ApiError && cause.status === 401) {
-          onLoginRequiredRef.current()
-          return
-        }
-        if (cause instanceof ApiError && cause.status === 404) {
-          setPollErrorState({ id: pendingSubmissionId, message: '未找到该提交记录。' })
-          return
-        }
+        if (signal.aborted || handleAccessError(cause)) return
+      }
+      if (signal.aborted) return
+
+      // 断线或推送丢失时，以详情接口返回的状态为准。
+      try {
+        const snapshot = await authorizedRequest<SubmissionReceipt>(`/v1/submissions/${encodeURIComponent(id)}`, { signal })
+        if (signal.aborted) return
+        if (snapshot?.id !== id) throw new Error('提交详情不匹配')
+        publishResult(snapshot)
+        if (!isSubmissionPending(snapshot.state)) return
+        consecutiveErrors = 0
+      } catch (cause) {
+        if (signal.aborted || handleAccessError(cause)) return
         consecutiveErrors += 1
-        if (consecutiveErrors >= maxConsecutivePollErrors || attempts >= maxPollAttempts) {
-          setPollErrorState({ id: pendingSubmissionId, message: '暂无法刷新判题状态，请稍后重试。' })
+        if (consecutiveErrors >= maxConsecutiveStatusErrors) {
+          setStatusErrorState({ id, message: '暂无法刷新判题状态，请稍后重试。' })
           return
-        }
-        scheduleNext()
-      } finally {
-        if (activeController === controller) {
-          activeController = null
         }
       }
+      const delay = reconnectDelaysMs[Math.min(reconnects, reconnectDelaysMs.length - 1)]
+      reconnects += 1
+      timer = setTimeout(() => { void connect() }, delay)
     }
 
-    scheduleNext()
-
+    window.addEventListener('pagehide', stop)
+    void connect()
     return () => {
-      cancelled = true
-      if (timer !== undefined) clearTimeout(timer)
-      window.removeEventListener('pagehide', abortPoll)
-      activeController?.abort()
+      window.removeEventListener('pagehide', stop)
+      stop()
     }
-  }, [pendingSubmissionId, pollGeneration])
+  }, [pendingSubmissionId, signedIn, streamGeneration])
 
   function requireSignIn() {
     if (signedIn) return true
@@ -262,7 +261,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
         ...previous,
         [language]: { ...response, source },
       }))
-      setPollErrorState(undefined)
+      setStatusErrorState(undefined)
       onSubmissionCreatedRef.current?.(response)
       if (!isSubmissionPending(response.state) && response.state === 'judged') {
         onSubmissionJudgedRef.current?.(response)
@@ -398,10 +397,10 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
                 <SubmissionStatusCard
                   receipt={receipt}
                   alreadySubmitted={alreadySubmitted}
-                  pollError={activePollError}
-                  onRetryPoll={() => {
-                    setPollErrorState(undefined)
-                    setPollGeneration((n) => n + 1)
+                  statusError={activeStatusError}
+                  onRetryStatus={() => {
+                    setStatusErrorState(undefined)
+                    setStreamGeneration((n) => n + 1)
                   }}
                 />
               )}

@@ -1,14 +1,30 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from 'codemirror'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError, NetworkError } from '../../lib/http'
-import { authorizedRequest } from '../auth/session'
+import { authorizedEventStream, authorizedRequest } from '../auth/session'
 import { CodeEditor } from './code-editor'
 
 vi.mock('../auth/session', () => ({
   authorizedRequest: vi.fn(),
+  authorizedEventStream: vi.fn(),
 }))
+
+const stream = vi.mocked(authorizedEventStream)
+
+function mockDisconnectedStream() {
+  stream.mockImplementation(async () => new Response(null, {
+    headers: { 'Content-Type': 'text/event-stream' },
+  }))
+}
+
+beforeEach(() => {
+  vi.mocked(authorizedRequest).mockReset()
+  stream.mockReset().mockImplementation((_path, signal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  }))
+})
 
 const signedIn = { signedIn: true, onLoginRequired: vi.fn() }
 
@@ -280,46 +296,43 @@ it('offers Python completions and submits the completed source', async () => {
   })
 })
 
-it('polls queued submission until AC with 0ms metrics and stops polling', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  try {
-    const request = vi.mocked(authorizedRequest).mockClear()
-    request
-      .mockResolvedValueOnce({ id: 'sub-ac', state: 'queued' })
-      .mockResolvedValueOnce({ id: 'sub-ac', state: 'queued' })
-      .mockResolvedValueOnce({
-        id: 'sub-ac', state: 'judged', verdict: 'AC',
-        timeMs: 0, memoryKb: 2048, passedCases: 5, totalCases: 5,
-      })
+it.each([
+  ['text/event-stream', '\n'],
+  ['Text/Event-Stream ; charset=utf-8', '\n'],
+  ['text/event-stream', '\r\n'],
+])('reads split SSE with content type %s and line break %j', async (contentType, newline) => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request.mockResolvedValueOnce({ id: 'sub-ac', state: 'queued' })
+  let events!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start(controller) { events = controller } })
+  stream.mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': contentType } }))
 
-    render(<CodeEditor {...signedIn} slug="range-sum-queries" />)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+  render(<CodeEditor {...signedIn} slug="range-sum-queries" />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+  expect(screen.getByText('已提交，等待判题')).toBeInTheDocument()
+  expect(stream).toHaveBeenCalledWith('/v1/submissions/sub-ac/events', expect.any(AbortSignal))
 
-    expect(screen.getByText('已提交，等待判题')).toBeInTheDocument()
+  const encode = new TextEncoder()
+  const result = JSON.stringify({ id: 'sub-ac', state: 'judged', verdict: 'AC', timeMs: 0, memoryKb: 2048, passedCases: 5, totalCases: 5 })
+  await act(async () => {
+    events.enqueue(encode.encode(`: heartbeat${newline}${newline}event: terminal${newline.slice(0, -1)}`))
+    events.enqueue(encode.encode(`\ndata: ${result}${newline}${newline.slice(0, -1)}`))
+    events.enqueue(encode.encode('\n'))
+    events.close()
+  })
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    expect(request).toHaveBeenNthCalledWith(2, '/v1/submissions/sub-ac', { signal: expect.any(AbortSignal) })
-    expect(screen.getByText('已提交，等待判题')).toBeInTheDocument()
-
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    expect(request).toHaveBeenNthCalledWith(3, '/v1/submissions/sub-ac', { signal: expect.any(AbortSignal) })
-
-    const status = screen.getByRole('status', { name: '提交状态' })
-    expect(within(status).getByText('已提交 · 通过')).toBeInTheDocument()
-    expect(within(status).getByText('AC')).toBeInTheDocument()
-    expect(within(status).getByText('5 / 5')).toBeInTheDocument()
-    expect(within(status).getByText('0 ms')).toBeInTheDocument()
-    expect(within(status).getByText('2048 KB')).toBeInTheDocument()
-
-    // 进入终态后不再继续轮询。
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
-    expect(request).toHaveBeenCalledTimes(3)
-  } finally {
-    vi.useRealTimers()
-  }
+  const status = screen.getByRole('status', { name: '提交状态' })
+  expect(within(status).getByText('已提交 · 通过')).toBeInTheDocument()
+  expect(within(status).getByText('AC')).toBeInTheDocument()
+  expect(within(status).getByText('5 / 5')).toBeInTheDocument()
+  expect(within(status).getByText('0 ms')).toBeInTheDocument()
+  expect(within(status).getByText('2048 KB')).toBeInTheDocument()
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(stream).toHaveBeenCalledTimes(1)
 })
 
 it('renders WA verdict with first failed hidden case and truncation notice', async () => {
+  mockDisconnectedStream()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     const request = vi.mocked(authorizedRequest).mockClear()
@@ -358,6 +371,7 @@ it('renders WA verdict with first failed hidden case and truncation notice', asy
 })
 
 it('renders CE compile diagnostics without run metrics and handles failed/SE', async () => {
+  mockDisconnectedStream()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     const request = vi.mocked(authorizedRequest).mockClear()
@@ -391,7 +405,8 @@ it('renders CE compile diagnostics without run metrics and handles failed/SE', a
   }
 })
 
-it('recovers from transient poll errors, supports manual retry, and stops on 401', async () => {
+it('recovers from transient disconnects, supports manual retry, and stops on 401', async () => {
+  mockDisconnectedStream()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     const onLoginRequired = vi.fn()
@@ -412,11 +427,11 @@ it('recovers from transient poll errors, supports manual retry, and stops on 401
     render(<CodeEditor signedIn onLoginRequired={onLoginRequired} slug="range-sum-queries" />)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(request).toHaveBeenNthCalledWith(2, '/v1/submissions/sub-retry', { signal: expect.any(AbortSignal) })
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    expect(screen.getByText('已提交，判题中…')).toBeInTheDocument()
+    expect(stream).toHaveBeenCalledTimes(2)
 
-    for (const delay of [1000, 1500, 2000, 2000, 2000]) {
+    for (const delay of [2000, 4000, 8000, 8000, 8000]) {
       await act(async () => { await vi.advanceTimersByTimeAsync(delay) })
     }
     expect(screen.getByRole('alert')).toHaveTextContent('暂无法刷新判题状态，请稍后重试。')
@@ -424,16 +439,14 @@ it('recovers from transient poll errors, supports manual retry, and stops on 401
 
     await act(async () => { fireEvent.click(retryButton) })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
     expect(screen.getByText('已提交 · 通过')).toBeInTheDocument()
 
-    // 验证 401 时停止轮询并回调登录。
+    // 验证 401 时停止重连并回调登录。
     request
       .mockResolvedValueOnce({ id: 'sub-401', state: 'queued' })
       .mockRejectedValueOnce(new ApiError(401))
     replaceSource(pythonEditor(), 'print(2)')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
     expect(onLoginRequired).toHaveBeenCalledTimes(1)
     const callsAt401 = request.mock.calls.length
     await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
@@ -443,38 +456,24 @@ it('recovers from transient poll errors, supports manual retry, and stops on 401
   }
 })
 
-it('cancels pending poll timer and request on language switch or unmount', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  try {
-    const request = vi.mocked(authorizedRequest).mockClear()
-    request
-      .mockResolvedValueOnce({ id: 'sub-py', state: 'queued' })
-      .mockImplementationOnce((_path, options) => new Promise((_resolve, reject) => {
-        options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true })
-      }))
+it('aborts the SSE request on language switch and unmount', async () => {
+  vi.mocked(authorizedRequest).mockResolvedValueOnce({ id: 'sub-py', state: 'queued' })
+  stream.mockImplementation((_path, signal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  }))
 
-    const { unmount } = render(<CodeEditor {...signedIn} slug="range-sum-queries" goSource="package main" />)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+  const { unmount } = render(<CodeEditor {...signedIn} slug="range-sum-queries" goSource="package main" />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+  const firstSignal = stream.mock.lastCall?.[1]
+  expect(firstSignal?.aborted).toBe(false)
+  fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'go' } })
+  expect(firstSignal?.aborted).toBe(true)
 
-    // 切换到 Go 后，不再轮询已切走的 Python 提交。
-    await act(async () => {
-      fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'go' } })
-    })
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
-    expect(request).toHaveBeenCalledTimes(1)
-
-    // 切回 Python 并触发在途轮询请求，卸载组件应中止该请求。
-    await act(async () => {
-      fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'python' } })
-    })
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    const signal = request.mock.lastCall?.[1]?.signal
-    expect(signal?.aborted).toBe(false)
-    unmount()
-    expect(signal?.aborted).toBe(true)
-  } finally {
-    vi.useRealTimers()
-  }
+  fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'python' } })
+  const secondSignal = stream.mock.lastCall?.[1]
+  expect(secondSignal?.aborted).toBe(false)
+  unmount()
+  expect(secondSignal?.aborted).toBe(true)
 })
 
 it('shows friendly messages when submission returns 429 duplicate or rate-limit errors', async () => {
