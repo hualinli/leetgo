@@ -67,9 +67,10 @@ sequenceDiagram
 * **终态幂等写入与做题状态维护**：
   * `core` 执行单条可写 CTE：仅当 `submission.state = 'queued'` 时原子回写终态；若本次回写成功且 `state = 'judged'`，在同一条语句中将 `user_problem_status` 单调推进为 `attempted` 或 `solved`（`failed / SE` 不污染状态表，已 `solved` 的记录直接跳过更新并保留最早 `first_ac_at`）。
   * 影响行数为 0 说明已被先前的投递写过终态，`core` 不覆盖也不会触发状态表写入，且仍返回成功确认供 Worker 安全 ACK。
-* **结果通知演进**：
-  * **M1（最小闭环）**：状态为 `queued → judged / failed`，前端提交后短轮询 `GET /v1/submissions/{id}`。
-  * **M2（实时推送）**：`core` 更新状态/终态时向 Redis Pub/Sub 发轻量事件；`api` 提供 SSE 端点 `GET /v1/submissions/{id}/events`，建立流时采用**「先订阅 Redis → 再查一次 `core` 当前状态」**防止漏事件，已是终态则直接返回并结束流。
+* **终态推送**：
+  * PostgreSQL 成功写入 `judged` 或 `failed` 后，`core` 异步向 Redis Pub/Sub 按提交 ID 广播通知。重复回写不广播，Redis 发布失败不影响裁决。
+  * `GET /v1/submissions/{id}/events` 使用 Bearer Token，沿用详情接口的归属校验。已终态直接发送 `terminal` 事件并结束，排队时等待 Redis 确认订阅后再读一次 `core`。事件的 `data` 是详情接口同格式的 JSON。
+  * 等待期间每 10 秒发送注释心跳，默认等待 20 秒后再查一次状态并结束连接。Redis 订阅失败时立即结束流，订阅中断时先查一次状态再结束。浏览器断线后先查详情，仍未完成时退避重连。反向代理需关闭该端点的响应缓冲。
 
 ---
 

@@ -31,6 +31,8 @@ export RABBITMQ_URL='amqp://leetgo:leetgo@127.0.0.1:5672/'
 export JWT_SECRET="$(openssl rand -hex 32)"
 ```
 
+`api` 和 `core` 的 `REDIS_ADDR` 必须指向同一 Redis 实例，供判题终态发布与订阅。
+
 `go-judge` 可选环境变量（用于 `api` 与 `judge-worker` 进程）：
 
 * `GO_JUDGE_ADDR`：执行器 gRPC 地址，默认 `127.0.0.1:5051`；
