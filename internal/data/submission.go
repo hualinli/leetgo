@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -184,16 +185,19 @@ func (r *submissionRepo) ListProblemVersionTestCases(ctx context.Context, versio
 	return cases, nil
 }
 
+// PostgreSQL 的 text 和 jsonb 均不接受 NUL，写入诊断时用可见转义保留该信息。
+var judgeDiagnosticText = strings.NewReplacer("\x00", `\x00`)
+
 func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.JudgeResult) (bool, error) {
 	var failedJSON []byte
 	if result.FailedCase != nil {
 		encoded, err := json.Marshal(storedFailedCase{
 			Kind:      result.FailedCase.Kind,
 			Ordinal:   result.FailedCase.Ordinal,
-			Input:     result.FailedCase.Input,
-			Expected:  result.FailedCase.Expected,
-			Actual:    result.FailedCase.Actual,
-			Stderr:    result.FailedCase.Stderr,
+			Input:     judgeDiagnosticText.Replace(result.FailedCase.Input),
+			Expected:  judgeDiagnosticText.Replace(result.FailedCase.Expected),
+			Actual:    judgeDiagnosticText.Replace(result.FailedCase.Actual),
+			Stderr:    judgeDiagnosticText.Replace(result.FailedCase.Stderr),
 			Truncated: result.FailedCase.Truncated,
 		})
 		if err != nil {
@@ -203,7 +207,7 @@ func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.Judge
 	}
 	var compileOutput pgtype.Text
 	if result.CompileOutput != "" {
-		compileOutput = pgtype.Text{String: result.CompileOutput, Valid: true}
+		compileOutput = pgtype.Text{String: judgeDiagnosticText.Replace(result.CompileOutput), Valid: true}
 	}
 
 	rows, err := r.data.queries.CompleteSubmissionByJob(ctx, sqlc.CompleteSubmissionByJobParams{

@@ -435,7 +435,7 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 	passed := int32(1)
 	total := int32(4)
 	failedCase := &biz.SubmissionFailedCase{
-		Kind: "hidden", Ordinal: 1, Input: "10 20\n", Expected: "30\n", Actual: "0\n", Stderr: "debug", Truncated: true,
+		Kind: "hidden", Ordinal: 1, Input: "10 20\n", Expected: "30\n", Actual: "0\x00\n", Stderr: "debug\x00", Truncated: true,
 	}
 	applied, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
 		JobID: job1, State: "judged", Verdict: "WA",
@@ -446,6 +446,8 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 		t.Fatalf("ReportJudgeResult first = %t, %v", applied, err)
 	}
 
+	failedCase.Actual = "0\\x00\n"
+	failedCase.Stderr = "debug\\x00"
 	got1, err := submissions.GetOwnedSubmission(ctx, user.ID, sub1.ID)
 	if err != nil {
 		t.Fatal(err)
