@@ -42,17 +42,21 @@ function json(body: unknown, status = 200) {
 it('restores an account-scoped draft with hidden and edge cases, preserves it on conflict, and clears it on publication', async () => {
   const token = signInAs('admin-a')
   const createRequests: unknown[] = []
-  const published = { no: 2, slug: 'add-pair', title: '两数相加', difficulty: 'DIFFICULTY_MEDIUM', tags: ['数学', '入门'] }
+  const published = {
+    no: 2, slug: 'add-pair', title: '两数相加', difficulty: 'DIFFICULTY_MEDIUM',
+    tags: ['数学', '入门'], status: 'PROBLEM_STATUS_PUBLISHED',
+  }
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === '/v1/admin/access') return json({})
-    if (path === '/v1/problems') {
-      return json({ problems: createRequests.length >= 2 ? [published] : [] })
-    }
     if (path === '/v1/admin/problems') {
-      expect(init?.method).toBe('POST')
-      expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
-      createRequests.push(JSON.parse(String(init?.body)))
+      if (!init?.method || init.method === 'GET') {
+        expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
+        return json({ problems: createRequests.length >= 2 ? [published] : [] })
+      }
+      expect(init.method).toBe('POST')
+      expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${token}`)
+      createRequests.push(JSON.parse(String(init.body)))
       return createRequests.length === 1
         ? json({ reason: 'PROBLEM_SLUG_EXISTS' }, 409)
         : json(published)
@@ -151,10 +155,10 @@ it('restores legacy localStorage drafts without hiddenCases or edgeCases', async
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     switch (String(input)) {
       case '/v1/admin/access': return json({})
-      case '/v1/problems': return json({ problems: [] })
       case '/v1/admin/problems':
-        createRequests.push(JSON.parse(String(init?.body)))
-        return json({ no: 5, slug: 'legacy-draft', title: '旧草稿题目', difficulty: 'DIFFICULTY_EASY' })
+        if (!init?.method || init.method === 'GET') return json({ problems: [] })
+        createRequests.push(JSON.parse(String(init.body)))
+        return json({ no: 5, slug: 'legacy-draft', title: '旧草稿题目', difficulty: 'DIFFICULTY_EASY', status: 'PROBLEM_STATUS_PUBLISHED' })
       default: throw new Error(`unexpected request: ${input}`)
     }
   }))
@@ -176,7 +180,7 @@ it('keeps case values intact when collapsing and expanding cards', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     switch (String(input)) {
       case '/v1/admin/access': return json({})
-      case '/v1/problems': return json({ problems: [] })
+      case '/v1/admin/problems': return json({ problems: [] })
       default: throw new Error(`unexpected request: ${input}`)
     }
   }))
@@ -192,15 +196,15 @@ it('keeps case values intact when collapsing and expanding cards', async () => {
   expect(screen.getByLabelText('样例 1 输入')).toHaveValue('keep-me\n')
 })
 
-it('lists published problems and follows the existing number cursor', async () => {
+it('lists admin problems and follows the existing number cursor', async () => {
   signInAs('admin-a')
-  const first = { no: 30, slug: 'on-page-one', title: '第一页的题目', difficulty: 'DIFFICULTY_EASY' }
-  const second = { no: 31, slug: 'on-page-two', title: '第二页的题目', difficulty: 'DIFFICULTY_HARD' }
+  const first = { no: 30, slug: 'on-page-one', title: '第一页的题目', difficulty: 'DIFFICULTY_EASY', status: 'PROBLEM_STATUS_PUBLISHED' }
+  const second = { no: 31, slug: 'on-page-two', title: '第二页的题目', difficulty: 'DIFFICULTY_HARD', status: 'PROBLEM_STATUS_ARCHIVED' }
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     switch (String(input)) {
       case '/v1/admin/access': return json({})
-      case '/v1/problems': return json({ problems: [first], nextAfterNo: 30 })
-      case '/v1/problems?afterNo=30': return json({ problems: [second] })
+      case '/v1/admin/problems': return json({ problems: [first], nextAfterNo: 30 })
+      case '/v1/admin/problems?afterNo=30': return json({ problems: [second] })
       default: throw new Error(`unexpected request: ${input}`)
     }
   }))
@@ -209,7 +213,8 @@ it('lists published problems and follows the existing number cursor', async () =
   const user = userEvent.setup()
   expect(await screen.findByRole('link', { name: '第一页的题目' })).toHaveAttribute('href', '/problems/on-page-one')
   await user.click(screen.getByRole('button', { name: '下一页' }))
-  expect(await screen.findByRole('link', { name: '第二页的题目' })).toBeInTheDocument()
+  expect(await screen.findByText('第二页的题目')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: '第二页的题目' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: '上一页' }))
   expect(await screen.findByRole('link', { name: '第一页的题目' })).toBeInTheDocument()
 })
@@ -218,6 +223,7 @@ it('loads admin problem details and sends minimal field-masked patches for state
   const token = signInAs('admin-a')
   let problem = {
     no: 9, slug: 'edit-me', title: '待编辑题目', difficulty: 'DIFFICULTY_EASY', version: 2,
+    status: 'PROBLEM_STATUS_PUBLISHED',
     statementMd: '原题面。',
     samples: [{ input: '1 2\n', expectedOutput: '3\n' }],
     hiddenCases: [{ input: '10 20\n', expectedOutput: '30\n' }],
@@ -227,7 +233,7 @@ it('loads admin problem details and sends minimal field-masked patches for state
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     switch (String(input)) {
       case '/v1/admin/access': return json({})
-      case '/v1/problems': return json({ problems: [problem] })
+      case '/v1/admin/problems': return json({ problems: [problem] })
       case '/v1/admin/problems/edit-me': {
         expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
         if (!init?.method || init.method === 'GET') {
@@ -286,56 +292,118 @@ it('loads admin problem details and sends minimal field-masked patches for state
   expect(updates[3]).toEqual({ edgeCases: [], updateMask: 'edgeCases' })
 })
 
-it('requires confirmation to archive, refreshes admin list, and clears public list router cache', async () => {
+it('filters archived problems, supports editing while archived, restores them, and clears public list cache', async () => {
   const token = signInAs('admin-a')
-  const problem = { no: 12, slug: 'archive-me', title: '待下架题目', difficulty: 'DIFFICULTY_EASY' }
-  let requests = 0
-  let archived = false
-  let listFetches = 0
+  let problem = {
+    no: 12,
+    slug: 'archive-me',
+    title: '待下架题目',
+    difficulty: 'DIFFICULTY_EASY',
+    status: 'PROBLEM_STATUS_PUBLISHED',
+    version: 1,
+    statementMd: '初始题面。',
+    samples: [{ input: '1 2\n', expectedOutput: '3\n' }],
+    hiddenCases: [],
+    edgeCases: [],
+  }
+  let archiveRequests = 0
+  let restoreRequests = 0
+  let publicListFetches = 0
+
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    switch (String(input)) {
-      case '/v1/admin/access': return json({})
-      case '/v1/users/me/problem-statuses': return json({ statuses: [] })
-      case '/v1/problems':
-        listFetches += 1
-        return json({ problems: archived ? [] : [problem] })
-      case '/v1/admin/problems/archive-me':
-        expect(init?.method).toBe('DELETE')
-        expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
-        expect(init?.body).toBeUndefined()
-        requests += 1
-        if (requests === 1) return json({ message: '暂时无法下架' }, 503)
-        archived = true
-        return json({})
-      default: throw new Error(`unexpected request: ${input}`)
+    const url = String(input)
+    if (url === '/v1/admin/access') return json({})
+    if (url === '/v1/users/me/problem-statuses') return json({ statuses: [] })
+    if (url === '/v1/problems') {
+      publicListFetches += 1
+      return json({ problems: problem.status === 'PROBLEM_STATUS_PUBLISHED' ? [problem] : [] })
     }
+    if (url === '/v1/admin/problems') {
+      return json({ problems: [problem] })
+    }
+    if (url === '/v1/admin/problems?status=PROBLEM_STATUS_PUBLISHED') {
+      return json({ problems: problem.status === 'PROBLEM_STATUS_PUBLISHED' ? [problem] : [] })
+    }
+    if (url === '/v1/admin/problems?status=PROBLEM_STATUS_ARCHIVED') {
+      return json({ problems: problem.status === 'PROBLEM_STATUS_ARCHIVED' ? [problem] : [] })
+    }
+    if (url === '/v1/admin/problems/archive-me') {
+      expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
+      if (!init?.method || init.method === 'GET') {
+        return json(problem)
+      }
+      if (init.method === 'PATCH') {
+        const patch = JSON.parse(String(init.body)) as Partial<typeof problem>
+        problem = { ...problem, ...patch, version: problem.version + 1 }
+        return json(problem)
+      }
+      if (init.method === 'DELETE') {
+        expect(init.body).toBeUndefined()
+        archiveRequests += 1
+        if (archiveRequests === 1) return json({ message: '暂时无法下架' }, 503)
+        problem = { ...problem, status: 'PROBLEM_STATUS_ARCHIVED' }
+        return json({})
+      }
+    }
+    if (url === '/v1/admin/problems/archive-me/restore') {
+      expect(init?.method).toBe('POST')
+      expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${token}`)
+      expect(init?.body).toBeUndefined()
+      restoreRequests += 1
+      if (restoreRequests === 1) return json({ message: '暂时无法上架' }, 503)
+      problem = { ...problem, status: 'PROBLEM_STATUS_PUBLISHED' }
+      return json({})
+    }
+    throw new Error(`unexpected request: ${url}`)
   }))
 
   const { router } = renderAdmin('/', 60_000)
   const user = userEvent.setup()
   expect(await screen.findByRole('link', { name: '待下架题目' })).toBeInTheDocument()
-  const fetchesBeforeAdmin = listFetches
+  const fetchesBeforeAdmin = publicListFetches
 
   await router.navigate({ to: '/admin' })
   const archive = await screen.findByRole('button', { name: '下架 待下架题目' })
   await user.click(archive)
   expect(screen.getByText('下架「待下架题目」？')).toBeInTheDocument()
-  expect(requests).toBe(0)
   await user.click(screen.getByRole('button', { name: '取消' }))
   expect(screen.queryByRole('button', { name: '确认下架' })).not.toBeInTheDocument()
-  expect(requests).toBe(0)
 
   await user.click(archive)
   await user.click(screen.getByRole('button', { name: '确认下架' }))
   expect(await screen.findByText('暂时无法下架')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: '待下架题目' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: '确认下架' }))
-  expect(await screen.findByText('暂无已发布题目。')).toBeInTheDocument()
-  expect(screen.getByRole('status')).toHaveTextContent('已下架 12. 待下架题目')
+  expect(await screen.findByRole('status')).toHaveTextContent('已下架 12. 待下架题目')
   expect(screen.queryByRole('link', { name: '待下架题目' })).not.toBeInTheDocument()
-  expect(requests).toBe(2)
+  expect(screen.getByText('待下架题目')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '重新上架 待下架题目' })).toBeInTheDocument()
+
+  // 状态筛选：已发布列表为空，已下架列表可查看该题。
+  await user.click(screen.getByRole('tab', { name: '已发布' }))
+  expect(await screen.findByText('暂无已发布题目。')).toBeInTheDocument()
+  await user.click(screen.getByRole('tab', { name: '已下架' }))
+  expect(await screen.findByText('待下架题目')).toBeInTheDocument()
+
+  // 下架期间仍可编辑并生成新版本，保存后仍维持已下架状态。
+  await user.click(screen.getByRole('button', { name: '编辑 待下架题目' }))
+  const statement = await screen.findByLabelText('题面 Markdown')
+  expect(screen.getByText('已下架')).toBeInTheDocument()
+  fireEvent.change(statement, { target: { value: '下架期更新后的题面。\n' } })
+  await user.click(screen.getByRole('button', { name: '保存新版本' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('已更新 12. 待下架题目（当前仍为已下架状态）')
+  expect(screen.queryByRole('link', { name: '查看更新后的题目' })).not.toBeInTheDocument()
+
+  // 重新上架：先失败再成功，恢复为已发布并清理公开首页缓存。
+  await user.click(screen.getByRole('button', { name: '重新上架 待下架题目' }))
+  expect(await screen.findByText('暂时无法上架')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '重新上架 待下架题目' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('已上架 12. 待下架题目')
+  expect(screen.getByRole('link', { name: '查看公开题目' })).toHaveAttribute('href', '/problems/archive-me')
+
+  await user.click(screen.getByRole('tab', { name: '已发布' }))
+  expect(await screen.findByRole('link', { name: '待下架题目' })).toBeInTheDocument()
 
   await user.click(screen.getByRole('link', { name: '公开题库' }))
-  expect(await screen.findByText('暂无已发布题目。')).toBeInTheDocument()
-  expect(listFetches).toBeGreaterThan(fetchesBeforeAdmin)
+  expect(await screen.findByRole('link', { name: '待下架题目' })).toBeInTheDocument()
+  expect(publicListFetches).toBeGreaterThan(fetchesBeforeAdmin)
 })

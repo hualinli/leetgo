@@ -12,6 +12,7 @@ import {
   adminProblemPath,
   describeProblemMutationError,
   requireCurrentProblemSession,
+  type AdminProblemStatus,
   type PublishedProblem,
 } from './problem-mutations'
 
@@ -24,6 +25,7 @@ type AdminProblem = Problem & {
   hiddenCases?: AdminProblemCase[]
   edgeCases?: AdminProblemCase[]
   version?: number
+  status?: AdminProblemStatus
 }
 
 type ProblemEditCallbacks = {
@@ -116,7 +118,7 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
         body: { ...validated.data, updateMask: paths.join(',') },
       })
       if (updated?.slug !== problem.slug || !updated.no) throw new Error('服务器未返回更新后的题目。')
-      onUpdated(updated)
+      onUpdated({ ...updated, status: problem.status })
     } catch (failure) {
       setFormError(describeProblemMutationError(failure, '保存'))
     }
@@ -132,6 +134,11 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
             {problem.version !== undefined && (
               <span className="rounded-full bg-elevated px-2 py-0.5 font-mono text-xs text-ink">
                 v{problem.version}
+              </span>
+            )}
+            {problem.status === 'PROBLEM_STATUS_ARCHIVED' && (
+              <span className="rounded-full bg-elevated px-2 py-0.5 text-xs font-medium text-muted">
+                已下架
               </span>
             )}
           </p>

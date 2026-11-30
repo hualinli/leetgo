@@ -2,10 +2,19 @@ import { ApiError } from '../../lib/http'
 import { currentSessionSubject } from '../auth/session'
 import type { Problem } from '../problem/problem-page'
 
-export type PublishedProblem = Pick<Problem, 'slug' | 'title' | 'no'>
+export type AdminProblemStatus = 'PROBLEM_STATUS_PUBLISHED' | 'PROBLEM_STATUS_ARCHIVED'
+export type AdminProblemStatusFilter = 'all' | AdminProblemStatus
+
+export type PublishedProblem = Pick<Problem, 'slug' | 'title' | 'no'> & {
+  status?: AdminProblemStatus
+}
 
 export function adminProblemPath(slug: string) {
   return `/v1/admin/problems/${encodeURIComponent(slug)}`
+}
+
+export function adminProblemRestorePath(slug: string) {
+  return `${adminProblemPath(slug)}/restore`
 }
 
 export function requireCurrentProblemSession(userId: string | undefined) {
@@ -14,7 +23,7 @@ export function requireCurrentProblemSession(userId: string | undefined) {
   }
 }
 
-export function describeProblemMutationError(error: unknown, action: '发布' | '保存' | '下架'): string {
+export function describeProblemMutationError(error: unknown, action: '发布' | '保存' | '下架' | '上架'): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return `登录已失效，请重新登录后再${action}。`
     if (error.status === 403) return `当前账号无权${action}题目。`
