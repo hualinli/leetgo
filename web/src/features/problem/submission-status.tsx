@@ -3,6 +3,7 @@ import {
   isSubmissionPending,
   submissionCaseKindLabels,
   submissionVerdictLabels,
+  type SubmissionFailedCase,
   type SubmissionReceipt,
 } from './submission'
 
@@ -15,10 +16,14 @@ export function OutputBlock({ label, value }: { label: string; value?: string })
   )
 }
 
-export function SubmissionDiagnostics({ receipt }: { receipt: SubmissionReceipt }) {
+export function SubmissionDiagnostics({ receipt, onRerunFailedCase }: {
+  receipt: SubmissionReceipt
+  onRerunFailedCase?: (failedCase: SubmissionFailedCase) => void
+}) {
   const pending = isSubmissionPending(receipt.state)
   const hasPassed = receipt.passedCases !== undefined && receipt.totalCases !== undefined
   const hasMetrics = !pending && (hasPassed || receipt.timeMs !== undefined || receipt.memoryKb !== undefined)
+  const failedCase = receipt.failedCase
 
   return (
     <>
@@ -51,21 +56,28 @@ export function SubmissionDiagnostics({ receipt }: { receipt: SubmissionReceipt 
         </section>
       )}
 
-      {receipt.failedCase && (
+      {failedCase && (
         <section className="space-y-2 border-t border-line pt-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-sm font-medium text-ink">
-              首个失败用例 · {submissionCaseKindLabels[receipt.failedCase.kind] ?? receipt.failedCase.kind} {receipt.failedCase.ordinal}
-            </h3>
-            {receipt.failedCase.truncated && (
-              <span className="text-xs text-muted">部分字段超过 4 KiB 已截断</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h3 className="text-sm font-medium text-ink">
+                首个失败用例 · {submissionCaseKindLabels[failedCase.kind] ?? failedCase.kind} {failedCase.ordinal}
+              </h3>
+              {failedCase.truncated && (
+                <span className="text-xs text-muted">部分字段超过 4 KiB 已截断</span>
+              )}
+            </div>
+            {onRerunFailedCase && (
+              <Button type="button" variant="secondary" size="sm" onClick={() => onRerunFailedCase(failedCase)}>
+                用此输入重跑
+              </Button>
             )}
           </div>
-          <OutputBlock label="输入" value={receipt.failedCase.input} />
-          <OutputBlock label="期望输出" value={receipt.failedCase.expected} />
-          <OutputBlock label="实际输出" value={receipt.failedCase.actual} />
-          {receipt.failedCase.stderr && (
-            <OutputBlock label="标准错误" value={receipt.failedCase.stderr} />
+          <OutputBlock label="输入" value={failedCase.input} />
+          <OutputBlock label="期望输出" value={failedCase.expected} />
+          <OutputBlock label="实际输出" value={failedCase.actual} />
+          {failedCase.stderr && (
+            <OutputBlock label="标准错误" value={failedCase.stderr} />
           )}
         </section>
       )}
@@ -78,11 +90,13 @@ export function SubmissionStatusCard({
   alreadySubmitted,
   statusError,
   onRetryStatus,
+  onRerunFailedCase,
 }: {
   receipt: SubmissionReceipt
   alreadySubmitted: boolean
   statusError?: string
   onRetryStatus?: () => void
+  onRerunFailedCase?: (failedCase: SubmissionFailedCase) => void
 }) {
   const pending = isSubmissionPending(receipt.state)
   const prefix = alreadySubmitted ? '已提交' : '上次提交'
@@ -120,7 +134,7 @@ export function SubmissionStatusCard({
         </p>
       </div>
 
-      <SubmissionDiagnostics receipt={receipt} />
+      <SubmissionDiagnostics receipt={receipt} onRerunFailedCase={onRerunFailedCase} />
 
       {pending && statusError && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">

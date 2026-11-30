@@ -489,3 +489,114 @@ it('shows friendly messages when submission returns 429 duplicate or rate-limit 
   await user.click(screen.getByRole('button', { name: '提交' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('提交过于频繁，请稍后再试。')
 })
+
+it('sends custom stdin for Python and Go free runs', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: 'hi, alice\n' })
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '99\n', compileMs: 120 })
+  render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource="package main" />)
+  const user = userEvent.setup()
+
+  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), '0')
+  fireEvent.change(screen.getByLabelText('自定义输入'), { target: { value: 'alice\n' } })
+  await user.click(screen.getByRole('button', { name: '试跑' }))
+
+  expect(request).toHaveBeenNthCalledWith(1, '/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: { source: 'print(123)', stdin: 'alice\n' },
+  })
+  const result = await screen.findByRole('status', { name: '试跑结果' })
+  expect(within(result).getByText('输入').nextElementSibling).toHaveTextContent('alice')
+  expect(within(result).getByText('实际输出').nextElementSibling).toHaveTextContent('hi, alice')
+
+  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
+  fireEvent.change(screen.getByLabelText('自定义输入'), { target: { value: '99' } })
+  await user.click(screen.getByRole('button', { name: '试跑' }))
+
+  expect(request).toHaveBeenNthCalledWith(2, '/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: { source: 'package main', language: 'go', stdin: '99' },
+  })
+})
+
+it('reruns a failed submission case in free-run mode after editing source', async () => {
+  mockDisconnectedStream()
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockResolvedValueOnce({
+      id: 'sub-wa',
+      state: 'judged',
+      verdict: 'WA',
+      passedCases: 1,
+      totalCases: 2,
+      failedCase: {
+        kind: 'hidden',
+        ordinal: 2,
+        input: '10 20\n',
+        expected: '30\n',
+        actual: '29\n',
+        truncated: false,
+      },
+    })
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '30\n' })
+
+  render(<CodeEditor {...signedIn} slug="range-sum-queries" sampleCount={1} />)
+  const user = userEvent.setup()
+
+  await user.click(screen.getByRole('button', { name: '提交' }))
+  expect(await screen.findByRole('button', { name: '用此输入重跑' })).toBeInTheDocument()
+
+  replaceSource(pythonEditor(), 'print(30)')
+  await user.click(screen.getByRole('button', { name: '用此输入重跑' }))
+
+  expect(screen.getByRole('combobox', { name: '试跑方式' })).toHaveValue('0')
+  expect(screen.getByLabelText('自定义输入')).toHaveValue('10 20\n')
+  expect(request).toHaveBeenNthCalledWith(2, '/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: { source: 'print(30)', stdin: '10 20\n' },
+  })
+  const result = await screen.findByRole('status', { name: '试跑结果' })
+  expect(within(result).getByText('输入').nextElementSibling).toHaveTextContent('10 20')
+  expect(within(result).getByText('参考期望输出').nextElementSibling).toHaveTextContent('30')
+  expect(within(result).getByText('实际输出').nextElementSibling).toHaveTextContent('30')
+})
+
+it('warns when rerunning a truncated failed case and clears hint on manual edit', async () => {
+  mockDisconnectedStream()
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockResolvedValueOnce({
+      id: 'sub-trunc',
+      state: 'judged',
+      verdict: 'WA',
+      passedCases: 0,
+      totalCases: 1,
+      failedCase: {
+        kind: 'edge',
+        ordinal: 1,
+        input: 'big-input...',
+        expected: 'big-expected...',
+        actual: '0',
+        truncated: true,
+      },
+    })
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '1\n' })
+
+  render(<CodeEditor {...signedIn} slug="range-sum-queries" sampleCount={1} />)
+  const user = userEvent.setup()
+
+  await user.click(screen.getByRole('button', { name: '提交' }))
+  await user.click(await screen.findByRole('button', { name: '用此输入重跑' }))
+
+  expect(screen.getByText('该失败输入超过 4 KiB 已截断，重跑结果仅供参考。')).toBeInTheDocument()
+  const result = await screen.findByRole('status', { name: '试跑结果' })
+  expect(within(result).queryByText('参考期望输出')).not.toBeInTheDocument()
+
+  fireEvent.change(screen.getByLabelText('自定义输入'), { target: { value: '1 2\n' } })
+  expect(screen.queryByText('该失败输入超过 4 KiB 已截断，重跑结果仅供参考。')).not.toBeInTheDocument()
+})

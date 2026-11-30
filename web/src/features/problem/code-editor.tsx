@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { ApiError, NetworkError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
 import { SourceEditor, type Language } from './source-editor'
-import { isSubmissionPending, type SubmissionReceipt } from './submission'
+import { isSubmissionPending, type SubmissionFailedCase, type SubmissionReceipt } from './submission'
 import { readSubmissionTerminal } from './submission-events'
 import { OutputBlock, SubmissionStatusCard } from './submission-status'
 
@@ -20,6 +20,8 @@ type RunResult = {
 type RunDisplay = RunResult & {
   ranSampleNumber?: number
   sampleInput?: string
+  customInput?: string
+  customExpected?: string
 }
 
 type SampleItem = {
@@ -61,6 +63,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   const [go, setGo] = useState(goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n')
   const source = language === 'go' ? go : python
   const [activePanel, setActivePanel] = useState<'run' | 'submit'>('run')
+  const [customInput, setCustomInput] = useState('')
+  const [customInputMeta, setCustomInputMeta] = useState<{ expected?: string; truncated?: boolean }>()
   const [pending, setPending] = useState(false)
   const [result, setResult] = useState<RunDisplay>()
   const [error, setError] = useState('')
@@ -91,6 +95,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   const canSubmit = canSend && !alreadySubmitted
   const runSample = hasSamples && sampleNumber > 0
   const runAllSamples = hasSamples && goMode === 'all'
+  const isFreeRun = !hasSamples || (language === 'go' ? goMode === 'free' : sampleNumber === 0)
   const runLabel = language === 'go'
     ? runAllSamples ? '试跑全部样例' : '试跑'
     : runSample ? '试跑样例' : '试跑'
@@ -196,20 +201,29 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
     return false
   }
 
-  async function run(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function executeRun(overrides?: { free?: boolean; stdin?: string; expected?: string }) {
     if (activeRun.current || !canSend || !requireSignIn()) return
     const controller = new AbortController()
     activeRun.current = controller
-    const targetSample = language === 'python' && runSample ? sampleNumber : undefined
+    const free = overrides?.free ?? false
+    const stdin = overrides?.stdin ?? customInput
+    const isPythonSample = !free && language === 'python' && runSample
+    const isGoSamples = !free && language === 'go' && runAllSamples
+    const freeRun = free || (language === 'go' ? !isGoSamples : !isPythonSample)
+    const targetSample = isPythonSample ? sampleNumber : undefined
     const targetInput = targetSample ? samples?.[targetSample - 1]?.input : undefined
+    const customExpected = overrides ? overrides.expected : customInputMeta?.expected
     const body = language === 'go'
-      ? runAllSamples
+      ? isGoSamples
         ? { source, language, slug }
-        : { source, language }
-      : runSample
+        : stdin !== ''
+          ? { source, language, stdin }
+          : { source, language }
+      : isPythonSample
         ? { source, slug, sampleNumber }
-        : { source }
+        : stdin !== ''
+          ? { source, stdin }
+          : { source }
     setActivePanel('run')
     setPending(true)
     setResult(undefined)
@@ -221,7 +235,13 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
         signal: controller.signal,
       })
       if (!controller.signal.aborted) {
-        setResult({ ...response, ranSampleNumber: targetSample, sampleInput: targetInput })
+        setResult({
+          ...response,
+          ranSampleNumber: targetSample,
+          sampleInput: targetInput,
+          ...(freeRun && (stdin !== '' || customExpected !== undefined) ? { customInput: stdin } : {}),
+          ...(freeRun && customExpected !== undefined ? { customExpected } : {}),
+        })
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -234,6 +254,22 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
         setPending(false)
       }
     }
+  }
+
+  function run(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void executeRun()
+  }
+
+  function rerunFailedCase(failedCase: SubmissionFailedCase) {
+    if (activeRun.current || activeSubmission.current || !canSend || !requireSignIn()) return
+    if (language === 'go') setGoMode('free')
+    else setSampleNumber(0)
+    const input = failedCase.input ?? ''
+    const expected = failedCase.truncated ? undefined : (failedCase.expected ?? '')
+    setCustomInput(input)
+    setCustomInputMeta({ expected, truncated: failedCase.truncated })
+    void executeRun({ free: true, stdin: input, expected })
   }
 
   async function submit() {
@@ -316,7 +352,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
             setSubmissionError('')
           }}
         />
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-b-2xl bg-canvas px-4 py-2.5 sm:px-5">
+        <div className={`flex flex-wrap items-center gap-x-5 gap-y-2 bg-canvas px-4 py-2.5 sm:px-5 ${isFreeRun ? '' : 'rounded-b-2xl'}`}>
           <label className="flex items-center gap-2 text-sm text-muted">
             语言
             <select
@@ -375,6 +411,29 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
             </label>
           )}
         </div>
+        {isFreeRun && (
+          <div className="rounded-b-2xl border-t border-line bg-canvas px-4 py-2.5 sm:px-5">
+            <label htmlFor="custom-stdin" className="block text-sm text-muted">
+              自定义输入
+            </label>
+            <textarea
+              id="custom-stdin"
+              rows={3}
+              value={customInput}
+              disabled={pending || submitting}
+              onChange={(event) => {
+                setCustomInput(event.target.value)
+                setCustomInputMeta(undefined)
+              }}
+              placeholder="留空则传入空标准输入"
+              spellCheck={false}
+              className="mt-1.5 w-full rounded-lg border border-line-strong bg-panel px-3 py-2 font-mono text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-50"
+            />
+            {customInputMeta?.truncated && (
+              <p className="mt-1 text-xs text-muted">该失败输入超过 4 KiB 已截断，重跑结果仅供参考。</p>
+            )}
+          </div>
+        )}
       </form>
       <section
         aria-labelledby="code-output-title"
@@ -402,6 +461,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
                     setStatusErrorState(undefined)
                     setStreamGeneration((n) => n + 1)
                   }}
+                  onRerunFailedCase={rerunFailedCase}
                 />
               )}
             </>
@@ -434,11 +494,22 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
                     )
                   }) : (
                     <>
-                      {result.ranSampleNumber !== undefined && samples?.[result.ranSampleNumber - 1] && (
-                        <OutputBlock label="输入" value={result.sampleInput} />
-                      )}
-                      {result.ranSampleNumber !== undefined && (
-                        <OutputBlock label="期望输出" value={result.expectedOutput} />
+                      {result.ranSampleNumber !== undefined ? (
+                        <>
+                          {samples?.[result.ranSampleNumber - 1] && (
+                            <OutputBlock label="输入" value={result.sampleInput} />
+                          )}
+                          <OutputBlock label="期望输出" value={result.expectedOutput} />
+                        </>
+                      ) : (
+                        <>
+                          {result.customInput !== undefined && (
+                            <OutputBlock label="输入" value={result.customInput} />
+                          )}
+                          {result.customExpected !== undefined && (
+                            <OutputBlock label="参考期望输出" value={result.customExpected} />
+                          )}
+                        </>
                       )}
                       {result.verdict !== 'CE' && <OutputBlock label="实际输出" value={result.stdout} />}
                       {result.stderr && <OutputBlock label={result.verdict === 'CE' ? '编译诊断' : '标准错误'} value={result.stderr} />}
