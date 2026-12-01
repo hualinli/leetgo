@@ -12,7 +12,7 @@
 | 维度 | 试跑（Run，已落地） | 正式提交（Submit，已落地） |
 |---|---|---|
 | 链路 | 浏览器 → `api` → `go-judge`（同步返回） | 浏览器 → `api` → `core`（Outbox）→ RabbitMQ → `judge-worker` → `go-judge` → `core` |
-| 用例范围 | 公开样例或空 stdin 自由运行（**永不接触隐藏用例**） | 全量用例（公开样例 + 隐藏/边界/攻击性用例） |
+| 用例范围 | 公开样例或自定义 stdin（默认空）。失败重跑使用页面传入的输入，试跑接口无需读取隐藏用例库 | 全量用例（公开样例 + 隐藏/边界/攻击性用例） |
 | 持久化 | 不写 `submission` 表 | 写入 `submission` 与 `judge_job`，锁定不可变 `problem_version_id` |
 | 过载保护 | Redis 按用户限流（10 次/60s）+ `api` 进程内并发槽（满则 429） | 提交限流与 10s 同代码防重（已落地）+ RabbitMQ 队列削峰 + Worker 水平扩容 |
 | 沙箱池隔离 | 生产环境使用独立试跑 `go-judge` 池 | 生产环境使用独立正式判题 `go-judge` 池，避免被高频试跑挤占 |
@@ -99,7 +99,7 @@ sequenceDiagram
 
 | 故障场景 | 兜底机制 |
 |---|---|
-| 提交时 RabbitMQ 不可用 | `submission` 与 `judge_job` 已同事务落库，接口正常返回 `queued`；`core` 后台 `Dispatcher` 启动扫描 + 收到失败信号后通过 `FOR UPDATE SKIP LOCKED` 按 3s 退避补投 |
+| 提交时 RabbitMQ 不可用 | `submission` 与 `judge_job` 已同事务落库，接口正常返回 `queued`；`core` 后台 `Dispatcher` 启动即扫描，收到失败信号立即唤醒补投（扫描出错按 3s 退避），空闲时每 15s 通过 `FOR UPDATE SKIP LOCKED` 兜底扫描接手多实例遗留任务 |
 | MQ Confirm 成功，但写 `published_at` 前 `core` 宕机 | 重启后补投一次（至少一次投递），由下游 `GetJudgeTask` 跳过或 `core` 条件更新幂等吸收 |
 | Worker 执行中途宕机或 `go-judge` 报 `Internal Error` | 未发送 `basic.ack` 或指数退避 `basic.reject(requeue=true)`，达 `x-delivery-limit=3` 后进入 `judge.dead`，由同进程死信通道原子收口为 `failed / SE` |
 | `core` 回写成功，但 Worker 发 `basic.ack` 前断网 | MQ 重投后被 `core` 幂等逻辑吸收，不覆盖已有终态 |
@@ -154,4 +154,4 @@ sequenceDiagram
 ## 5. 判题器自测与 LLM Hack 边界
 
 * **判题器自测集（M2 必建）**：维护固定回归用例集，覆盖 `AC / WA / TLE / MLE / RE / CE / OLE / fork bomb / 无限睡眠`；每次升级执行镜像或修改 `internal/judge` 必跑，作为判题正确性的底线保障。
-* **与 LLM Hack 复核的边界**：判题主链路永远只输出确定性沙箱裁决；如果用户在全量用例 `AC` 后触发了异步 **LLM Hack 复核**，该流程由 `agent` 消费 `q agent.hack` 执行，同样必须将 LLM 提案的 Hack 输入送进 `go-judge` 与题目标程对拍——只有真实对拍出差异才生效（详见 [`ai.md`](ai.md)）。
+* **与 LLM Hack 复核的边界**：判题主链路永远只输出确定性沙箱裁决；如果用户在全量用例 `AC` 后触发了异步 **LLM Hack 复核**，该流程由 `agent` 消费 `q agent.hack` 执行，同样必须将 LLM 提案的 Hack 输入送进 `go-judge` 与题目标程对拍——复现差异后由管理员审核，采纳的用例随新版本发布（详见 [`ai.md`](ai.md)）。

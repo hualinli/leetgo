@@ -6,13 +6,16 @@
 
 ## 当前焦点：M2 判题加固、实时体验与后台完善
 
-M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环均已落地，当前聚焦 M2 剩余实时推送与判题器回归自测集（详见 [`roadmap.md`](roadmap.md#m2判题加固实时体验与可观测下一阶段)）：
+M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环均已落地，判题终态推送已完成，当前聚焦判题器回归自测与耗时打点（详见 [`roadmap.md`](roadmap.md#m2判题加固实时体验与可观测进行中)）：
 
 * [x] **队列容错与死信兜底**：`judge.submit.normal` 配 `x-delivery-limit=3`、`at-least-once` 死信与 `reject-publish`，`judge-worker` 按 `x-delivery-count` 指数退避 `basic.reject(true)` 并消费 `judge.dead` 原子收口 `failed / SE`（停机宽限计时已修复为连接关闭后触发）
 * [x] **做题状态与提交历史闭环**：`user_problem_status` 稀疏表 + 终态可写 CTE 单调更新；公开状态与提交摘要游标分页接口；前端首页方案 A 状态列与按 AC 时间倒序「已通过」Tab、题面文字勋章及左侧「提交记录」分页与代码详情查看
 * [x] **提交接口防刷与防重**：`POST /v1/submissions` 在 `api` 网关用单条 Redis Lua 原子执行 10 次/分钟用户限流与 10 秒同代码防重（不扣配额、429 + `Retry-After`、失败按 token 释放、Redis 异常 503）
 * [x] **后台管理体验完善**：`GET /v1/admin/problems`（状态筛选）、`GET /v1/admin/problems/{slug}`（含隐藏/边界用例与版本）、`POST /v1/admin/problems/{slug}/restore`（幂等上架），支持下架期改版与 3 MiB 用例总大小校验；前端三类用例分组 Tab/折叠编辑与首页缓存失效修复
-* [ ] **判题器自测集**：补齐判题器安全回归自测集（`AC/WA/TLE/MLE/RE/CE/OLE/fork bomb/sleep`）
+* [x] **判题终态 SSE 推送**：`core` 终态落库后经 Redis Pub/Sub 广播提交 ID，`api` 提供 `GET /v1/submissions/{id}/events`（归属校验、订阅后重查、心跳与断线查详情退避重连）
+* [x] **自定义输入与失败用例重跑**：自由试跑支持自定义 stdin（64 KiB 上限、禁 NUL），前端支持失败用例一键带入重跑当前代码
+* [x] **Outbox 15 秒空闲兜底扫描**：`Dispatcher` 启动即扫描、失败即刻唤醒、报错 3 秒退避、空闲每 15 秒扫未发布任务，覆盖多实例宕机恢复窗口
+* [ ] **判题器回归自测集与耗时打点**：补齐判题器安全回归自测集（`AC/WA/TLE/MLE/RE/CE/OLE/fork bomb/sleep`），记录编译、排队、执行与回写耗时日志
 
 ---
 
@@ -46,15 +49,15 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 
 ### 3. 试跑与正式提交
 
-* [x] **代码编辑与同步试跑（Run）**：访客可用 CodeMirror 6 编辑 Python / Go；登录后经 `go-judge` 沙箱执行公开样例或空 stdin（Go 预热 `GOCACHE` 并一次编译复用跑全部样例），受 Redis 限流与并发槽保护
-* [x] **正式提交与 Outbox 发布**：`core` 同事务保存 `submission`（固定 `problem_version_id`）与 `judge_job`，优先同步发布 `{"job_id":"..."}` 到 `judge.submit.normal` 并异步记录 `published_at`，失败按 `FOR UPDATE SKIP LOCKED` 补投
+* [x] **代码编辑与同步试跑（Run）**：访客可用 CodeMirror 6 编辑 Python / Go；登录后经 `go-judge` 沙箱执行公开样例或自定义 stdin（默认空），支持将失败输入带回编辑器重跑当前代码（Go 预热 `GOCACHE` 并一次编译复用跑全部样例），受 Redis 限流与并发槽保护
+* [x] **正式提交与 Outbox 发布**：`core` 同事务保存 `submission`（固定 `problem_version_id`）与 `judge_job`，优先同步发布 `{"job_id":"..."}` 到 `judge.submit.normal` 并异步记录 `published_at`，失败时唤醒分发器补投，空闲时每 15 秒通过 `FOR UPDATE SKIP LOCKED` 扫描遗留任务
 * [x] **正式判题闭环**（M1）：`test_case` 支持内联 `hidden / edge`（已补全 3 道种子题共 9 条隐藏/边界用例）；`submission` 扩展 `time_ms / memory_kb / passed_cases / total_cases / compile_output / failed_case / judged_at` 与 `'OLE'`；`core` 提供 `GetJudgeTask` / `ListProblemVersionTestCases` / 幂等 `ReportJudgeResult`（含诊断文本 NUL 转义）；`cmd/judge-worker` 消费 `judge.submit.normal`、维护 64MB 按版本 LRU 缓存、调 `Runner.Judge` 首个失败即停并支持停机宽限优雅停机；前端在互斥的「试跑 / 提交」面板展示裁决与 4KB 截断的首个失败用例
 * [x] **队列容错与死信兜底**（M2）：`judge.submit.normal` 配 `x-delivery-limit=3`、`at-least-once` 死信策略与 `x-overflow=reject-publish`；`judge-worker` 瞬断按 `x-delivery-count` 指数退避并通过 `basic.reject(true)` 重投，同一连接独立通道消费 `judge.dead`（`x-delivery-limit=-1`）将遗留提交原子标记为 `failed / SE`
 * [x] **做题状态与提交历史**（M2）：`user_problem_status` 稀疏派生表（随终态单条 CTE 单调更新，排除 `SE`）；`GET /v1/users/me/problem-statuses`（含题号/标题/难度并按 AC 时间倒序）与 `GET /v1/submissions`（`(created_at DESC, id DESC)` 游标分页）；前端首页方案 A 状态列与「已通过」Tab、题面文字勋章及左侧「提交记录」分页与只读源码查看
 * [x] **提交限流与防重**（M2）：`api` 网关对 `POST /v1/submissions` 前置校验入参后以单条 Redis Lua 原子执行 10 秒同代码防重（不扣配额）与 10 次/分钟用户限流，拒绝返回 429 + `Retry-After`，下游失败按 token 撤销防重占位，Redis 故障返回 503，前端区分提示防重与限流
 * [x] **判题终态 SSE 推送**（M2）：Redis Pub/Sub 通知、归属校验与订阅后重查，浏览器断线查详情并退避重连
-* [ ] **判题器自测**（M2）：详见 [`roadmap.md`](roadmap.md)
+* [ ] **判题器自测与耗时打点**（M2）：详见 [`roadmap.md`](roadmap.md)
 
 ### 4. AI 特色能力（M3，未开始）
 
-* [ ] 渐进式提示 FSM、辅助 Debug、自动化出题与边界样例、LLM Hack 复核（详见 [`design/ai.md`](design/ai.md)）
+* [ ] 首个里程碑为基于 Eino 的 WA 诊断与反例重跑，后续扩展渐进式提示、自动出题和 AC 后的反例审核（详见 [`design/ai.md`](design/ai.md)）

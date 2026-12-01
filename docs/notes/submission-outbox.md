@@ -12,7 +12,7 @@ LeetGo 用 **Transactional Outbox（本地消息表）+ 优先同步投递 + 至
 
 * **同事务落库**：`core` 在同一个 PostgreSQL 本地事务里，原子锁定题目当前版本写入 `submission`，同时插入 `judge_job`（`published_at IS NULL`）作为发件箱。
 * **低延迟同步优先**：事务提交后立刻尝试同步发 RabbitMQ（`persistent` + `mandatory` + Publisher Confirm），Broker 一确认就放行 HTTP 响应，后台事务异步写入 `published_at`。
-* **无冲突后台补投**：MQ 抖动或进程重启时，后台 `Dispatcher` 通过部分索引 + `FOR UPDATE SKIP LOCKED` 按 3 秒退避扫描补投，多 `core` 副本并发不会互抢同一条任务。
+* **无冲突后台补投**：后台 `Dispatcher` 启动即扫描，投递失败信号可唤醒空闲扫描，扫描出错后等待 3 秒再试。空闲时每 15 秒通过部分索引和 `FOR UPDATE SKIP LOCKED` 检查一次，接手其他副本遗留的任务。
 * **幂等闭环（M1）**：Outbox 语义是「至少一次投递」，由下游 `judge-worker` 判前校验 + `core` 条件原子更新 `WHERE id = $1 AND state = 'queued'` 兜底幂等，确认落库后再 `basic.ack`。
 
 ---
@@ -38,7 +38,7 @@ sequenceDiagram
     MQ-->>D: Publisher Confirm（且无 basic.return）
     D-->>UC: 立刻唤醒请求返回 HTTP 200 (state=queued)
     D->>PG: 后台事务继续 MarkJudgeJobPublished + COMMIT
-    Note over D,MQ: 若发布失败：HTTP 仍返回 200，唤醒 Dispatcher.Run 3s 退避补投
+    Note over D,MQ: 若发布失败：HTTP 仍返回 200，立即唤醒 Dispatcher.Run 补投（扫描出错按 3s 退避，空闲每 15s 兜底）
 ```
 
 ### 2.2 代码里落地的 5 个工程细节
@@ -61,8 +61,9 @@ sequenceDiagram
 
 | 故障点 | 现象 | 兜底结果 |
 |---|---|---|
-| 提交时 RabbitMQ 挂了 | 同步发布报错 | `submission` 和 `judge_job` 已落库，HTTP 仍返回 `queued`；`Dispatcher.Run` 收到 `d.retry` 信号后每 3 秒退避补投，MQ 恢复即自动续上 |
+| 提交时 RabbitMQ 挂了 | 同步发布报错 | `submission` 和 `judge_job` 已落库，HTTP 仍返回 `queued`；`Dispatcher.Run` 收到 `d.retry` 信号后立即补投，扫描报错时按 3 秒退避重试，MQ 恢复即自动续上 |
 | MQ Confirm 成功，写 `published_at` 前 `core` 宕机 | 重启后该条记录仍为 `published_at IS NULL` | 启动扫描重发一次（**至少一次投递**）→ 下游按 `job_id` 幂等吸收，不覆盖终态 |
+| 多副本下实例 A 提交 DB 事务后、发 MQ 前崩溃 | `judge_job` 仍为 `published_at IS NULL`，实例 B 未收到 `d.retry` | 实例 B 空闲每 15 秒通过部分索引与 `FOR UPDATE SKIP LOCKED` 兜底扫描接手补投，不依赖实例 A 重启 |
 | Worker 判题一半宕机或 `go-judge` 报 `Internal Error` | 未发送 `basic.ack` 或指数退避 `basic.reject(true)` | RabbitMQ 重投给其他 Worker；已配置 quorum queue `x-delivery-limit=3` + 死信队列 `judge.dead` 原子收口 `failed / SE` |
 | Worker 调 `core` 回写终态成功，ACK 前断网 | MQ 重投同一 `job_id` | `core` 查任务发现已终态（或条件更新 `WHERE state='queued'` 影响 0 行），直接返回成功确认，Worker 安全 ACK |
 
@@ -94,7 +95,7 @@ sequenceDiagram
 
 ### Q6：既然已经建了 `judge_job` 表，为什么不直接去掉 RabbitMQ、纯靠 PostgreSQL 表做队列？
 * 如果去掉 RabbitMQ 只保留 `judge_job`，它就从「事务 Outbox」变成一个 **PG-backed 队列**。两边都能做到至少一次投递，取舍主要在**隔离性与运维复用**：
-  * **性能与主库隔离**：纯 PG 队列在领任务、心跳续约、失败重调度、完成归档时全打在主库上，突发高峰下容易给主库连接池和 `VACUUM` 带来写放大；当前 Outbox + MQ 正常只需插入 `judge_job` 和标记 `published_at`，消费/心跳/重投全由 RabbitMQ 承接，平时空闲期 `Dispatcher` 为 0 DB 轮询。
+  * **性能与主库隔离**：纯 PG 队列在领任务、心跳续约、失败重调度、完成归档时全打在主库上，突发高峰下容易给主库连接池和 `VACUUM` 带来写放大；当前 Outbox + MQ 正常只需插入 `judge_job` 和标记 `published_at`，消费/心跳/重投全由 RabbitMQ 承接，每个空闲 `Dispatcher` 每 15 秒查询一次未发布任务。
   * **崩溃恢复与机制成本**：RabbitMQ 断线后依赖 AMQP 10s 心跳自动重投 `Unacked` 消息，并原生提供 `prefetch` 背压、`x-delivery-limit` 与死信队列；纯 PG 队列必须自己实现租约（`locked_until`）、长任务续约协程、过期回收扫描器与退避调度。
   * **项目边界决策**：系统原本就为异步邮件引入了 RabbitMQ，复用成本接近零；同时 `AGENTS.md` 规定仅 `core` 连 PostgreSQL，`judge-worker` 不直接连库，因此把调度交给 RabbitMQ 最契合架构分工。（若未来做“中小体量且无现成 MQ”的新项目，PG 队列减少一个中间件反而是务实选项。）
 
@@ -113,6 +114,6 @@ sequenceDiagram
 * Outbox 部分索引与 `FOR UPDATE SKIP LOCKED` SQL：[`db/migrations/000011_judge_jobs.up.sql`](../../db/migrations/000011_judge_jobs.up.sql)、[`db/queries/judge_job.sql`](../../db/queries/judge_job.sql)
 * 同事务落库 `submission` + `judge_job`：[`internal/data/submission.go`](../../internal/data/submission.go)
 * 持锁发布并记账 `published_at`：[`internal/data/judge_job.go`](../../internal/data/judge_job.go)
-* 优先同步投递、提前唤醒与后台 3 秒退避补投：[`internal/submission/queue/dispatcher.go`](../../internal/submission/queue/dispatcher.go)
+* 优先同步投递、失败即刻唤醒、3 秒错误退避与 15 秒空闲兜底扫描：[`internal/submission/queue/dispatcher.go`](../../internal/submission/queue/dispatcher.go)
 * RabbitMQ quorum queue 声明、Confirm + `mandatory` + `context.AfterFunc` 超时断连：[`internal/submission/queue/publisher.go`](../../internal/submission/queue/publisher.go)
 * `core` 启动挂载后台补投协程与优雅停机等待：[`cmd/core/main.go`](../../cmd/core/main.go)

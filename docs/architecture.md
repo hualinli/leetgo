@@ -31,13 +31,13 @@
 
 1. **账户与安全会话**：邮箱验证码注册/登录/重置密码、Access + Refresh 双 Token 轮换与防重放、防爆破限流、个人资料管理、管理员角色。
 2. **题库与版本化管理**：公开题库分页与标签筛选、管理员发布/编辑/下架题目；编辑生成不可变新版本，下架保留历史提交可追溯性。
-3. **同步代码试跑（Run）**：支持 Python / Go 公开样例与空输入自由运行，走 `go-judge` 沙箱秒级同步返回，不污染提交历史。
-4. **异步正式判题（Submit）**：提交与判题任务同事务落库（Outbox），经 RabbitMQ 由独立 Worker 在沙箱全量判题；首个失败即停并返回完整失败用例，幂等写回终态，后续升级 SSE 实时进度推送。
-5. **AI 特色能力（M3，均复用 `go-judge` 做可执行验证）**：
+3. **同步代码试跑（Run）**：支持 Python / Go 公开样例与自定义 stdin 自由运行，走 `go-judge` 沙箱秒级同步返回，不污染提交历史。
+4. **异步正式判题（Submit）**：提交与判题任务同事务落库（Outbox），经 RabbitMQ 由独立 Worker 在沙箱全量判题；首个失败即停并返回失败诊断，幂等写回终态，通过 SSE 通知页面。
+5. **AI 特色能力（M3，首个里程碑为 Eino 编排的 WA 诊断）**：
    * **自动化出题与边界攻击性样例生成**（管理员后台异步触发，用户侧无感）：免爬虫，基于 LLM 记忆还原题目并生成边界/极端攻击性样例；通过「结构化契约（可选多模型交叉比对）→ 暴力解与最优解沙箱对拍 → 常见错解卡点检验 → 盲解往返验证 → 失败回环修复」抵御幻觉，验证通过后落草稿供管理员发布。
    * **渐进式提示**：从 tag / 思路方向 → 核心不变量 → 行级微提示 → 伪代码 → 完整题解的多级确定性 FSM 提示。
-   * **沙箱硬裁决 + LLM Hack 复核**：`go-judge` 负责确定性底线裁决；用例全过后可由 LLM 提出 Hack 反例并送沙箱与标程对拍验证（坐实则推翻假 AC 并沉淀进题库，否则静默丢弃，0 误报），外加可选非阻断 AI 代码点评。
-   * **辅助 Debug**：用户出错后，LLM 生成针对性攻击样例（经沙箱验证通过才展示）并定位可疑代码行。
+   * **沙箱硬裁决 + LLM Hack 复核**：`go-judge` 负责确定性底线裁决；用例全过后可由 LLM 提出 Hack 反例并送沙箱与标程对拍验证（验证后交管理员审核，通过后随新题目版本发布，历史 AC 保留），外加可选非阻断 AI 代码点评。
+   * **辅助 Debug**：用户选择 WA 提交后，Agent 按提交快照构造并验证反例，提示对应源码中的可疑行。
 6. **统计与课程（远期演进）**：在核心主线稳定后逐步补充刷题统计、专题课程与复习推荐，早期只预留基础记录，不背重模型负担。
 
 ### 0.3 核心不变量（防跑偏红线）
@@ -45,7 +45,7 @@
 | # | 不变量 | 理由 |
 |---|---|---|
 | I1 | 用户代码**只在** `go-judge` 沙箱内执行；业务代码禁止出现 `os/exec` | 唯一执行不可信代码的安全边界 |
-| I2 | 判题裁决**只来自**确定性执行与比对；LLM 可提 Hack 反例或出题假设，但必须经沙箱真实执行与标程对拍验证才生效 | 可复现、可定位、0 误报、抵御幻觉 |
+| I2 | 判题裁决**只来自**确定性执行与比对；LLM 可提 Hack 反例或出题假设，但必须经沙箱真实执行与标程对拍验证才生效 | 反例可重放，根因提示供用户结合源码核查 |
 | I3 | `core` 是**唯一**连接 PostgreSQL 的进程；其他进程均通过内部 gRPC 读写核心数据 | 收口 DB 权限与连接池，防多副本连接风暴 |
 | I4 | `problem_version` **不可变**；历史提交永远绑定提交当刻的版本 | 判题结果可追溯、可复判 |
 | I5 | Schema **只有一个真源**（`db/migrations/` 版本化 SQL）；`sqlc` 编译期校验，不用 ORM；生产禁止 `auto_migrate` | 防止 schema 漂移与隐式查询 |
@@ -53,7 +53,7 @@
 | I7 | 公开 API 只用 **unary + server-streaming**（HTTP 对应 SSE），不用 bidi / client-streaming | 保证 HTTP 与 gRPC 语义等价 |
 | I8 | RabbitMQ 只做**可靠工作队列**（持久化 / Confirm / ACK / 重试 / DLQ），Redis Pub/Sub 只做**实时事件扇出** | 角色混用分别导致丢任务或连接爆炸 |
 | I9 | 所有 MQ 消费者与结果回写接口**必须幂等**（先落库确认，再 ACK） | RabbitMQ 默认至少一次投递 |
-| I10 | 正式判题 `WA` 必须返回首个失败用例的完整输入/期望/实际输出；AI 服务不可用时**绝不影响**刷题与判题 | 核心教学反馈与故障域隔离 |
+| I10 | 正式判题 `WA` 必须返回首个失败用例的输入/期望/实际输出，超长诊断字段截断并标记；AI 服务不可用时**绝不影响**刷题与判题 | 核心教学反馈与故障域隔离 |
 | I11 | `agent` 会话状态只存 Redis，进程内无状态；LLM 调用落库记账 | 支持多副本与成本/延迟归因 |
 
 ---
@@ -98,13 +98,13 @@ flowchart LR
 
     Core --> PG
     Core -->|"Outbox 发布判题任务"| MQ
-    Core -.->|"判题状态扇出"| Redis
+    Core -->|"判题状态扇出"| Redis
 
     MQ -->|"消费邮件"| MailW
-    MQ -.->|"消费判题任务"| JudgeW
+    MQ -->|"消费判题任务"| JudgeW
     MQ -.->|"消费出题 / Hack 异步任务"| Agent
-    JudgeW -.->|"编译 / 执行 gRPC"| GoJudge
-    JudgeW -.->|"拉任务与用例 / 幂等回写终态"| Core
+    JudgeW -->|"编译 / 执行 gRPC"| GoJudge
+    JudgeW -->|"拉任务与用例 / 幂等回写终态"| Core
 
     Agent -.->|"读写草稿 / 读题与标程"| Core
     Agent -.->|"沙箱对拍验证"| GoJudge
@@ -130,7 +130,7 @@ flowchart LR
   * `go-judge`：需要特权运行不可信用户代码，绝对不能与业务共享进程内存与凭据。
   * `judge-worker`：秒级~十几秒异步计算，按队列积压水平扩容，不持有 DB 连接池；异常重试与积压不影响在线接口。
   * `agent`（M3）与 `mail-worker`：强依赖外部慢公网 API（LLM / SMTP），必须独立出网权限与故障域，外部服务不可用时不影响刷题和判题。
-  * `api` 与 `core` 分离：① 公网入口零 DB 凭据；② 公网登录爆破、JWT 验签与未来 SSE 长连接独立扩容，不拖垮 PostgreSQL 连接池；③ `bcrypt` 密码校验卸载在可横向扩容的 `api` 层，减轻 `core` 的 CPU 压力（代价是内网 `user.v1` 会向 `api` 返回密码哈希，因此 `core` 必须严格部署在可信内网）。
+  * `api` 与 `core` 分离：① 公网入口零 DB 凭据；② 公网登录爆破、JWT 验签与 SSE 长连接独立扩容，不拖垮 PostgreSQL 连接池；③ `bcrypt` 密码校验卸载在可横向扩容的 `api` 层，减轻 `core` 的 CPU 压力（代价是内网 `user.v1` 会向 `api` 返回密码哈希，因此 `core` 必须严格部署在可信内网）。
   * **试跑沙箱边界**：Run 长期保持 `api` 同步直调 `go-judge`（换取秒级体验），通过 `-auth-token` + Redis 用户限流 + 进程内并发槽控压，且绝不接触隐藏用例；生产环境将**试跑 `go-judge` 池与正式判题 `go-judge` 池物理分离**，避免高频试跑挤占正式判题算力。
 * **刻意不拆的部分**：
   * **`user` / `problem` / `submission` 合在 `core`**：同库、读多写少、存在强本地事务与外键依赖（如提交时同事务锁定 `problem_version_id` 并写入 `judge_job` Outbox），拆成多服务只会引入分布式事务和样板 RPC。
@@ -153,11 +153,11 @@ flowchart LR
 | 层 | 选型 | 解决的问题 |
 |---|---|---|
 | 语言 | Go 1.27；判题支持 Go & Python 3 | 并发、静态类型与单二进制部署 |
-| 服务框架 | Kratos v3（proto-first，HTTP + gRPC） | 单一契约驱动双协议，防接口漂移 |
+| 服务框架 | Kratos v3（proto-first，HTTP + gRPC + HTTP SSE） | 单一契约驱动双协议，防接口漂移；SSE 推送判题终态 |
 | 依赖注入 | Wire（编译期生成） | 零反射装配，边界清晰 |
 | 数据库 | PostgreSQL 18 + `sqlc` + `pgx/v5` | 强事务、JSONB、类型安全 SQL、零 ORM 隐式行为 |
 | 迁移 | `golang-migrate`（`embed.FS`） | 版本化 SQL 随二进制交付，schema 唯一真源 |
-| 缓存 / 会话 | Redis 8（`go-redis` + Lua 脚本） | 原子令牌轮换、防爆破限流、验证码 |
+| 缓存 / 会话 | Redis 8（`go-redis` + Lua 脚本 + Pub/Sub） | 原子令牌轮换、防爆破限流、验证码与判题终态通知 |
 | 消息队列 | RabbitMQ 4（quorum queue + `amqp091-go`） | Publisher Confirm、ACK、延迟重试与死信 |
 | 沙箱执行器 | `go-judge`（gRPC，cgroup v2 + seccomp） | 替代自研沙箱，提供精确 CPU/内存计量与隔离 |
 | Proto 工具链 | `buf`（lint + 代码生成 + OpenAPI） | 契约一致性与生成规范 |
@@ -168,9 +168,8 @@ flowchart LR
 
 | 阶段 | 组件 / 能力 | 用途 |
 |---|---|---|
-| M2 | Kratos SSE + Redis Pub/Sub | 正式判题实时状态推送 |
 | M2 | 结构化日志（`slog`）+ 关键耗时/队列指标 | 定位判题各阶段耗时与异常 |
-| M3 | LLM API 客户端 + Agent 编排 | 自动化出题与造样例、渐进式提示 FSM、LLM Hack 复核、辅助 Debug |
+| M3 | Eino ADK + LLM API + 沙箱对拍工具 | 自动化出题与造样例、渐进式提示 FSM、LLM Hack 复核、辅助 Debug |
 | 远期可选 | S3 兼容对象存储 / OTel 全链路追踪 | 超大用例体量外置 / 多服务分布式链路排查 |
 
 **明确拒绝的组件**：Kafka（判题是工作队列而非日志流平台）、Service Mesh（进程数极少，无收益）、CQRS / Event Sourcing、ORM、gRPC bidi streaming、LLM 直接判题。
@@ -184,7 +183,7 @@ flowchart LR
   * 内部契约（永不出网）：`api/user/v1`、`api/submission/v1`（`InternalSubmissionService`，后续判题拉任务/回写结果也归入内部契约）。
 * **传输协议**：
   * `api` 同时暴露 HTTP `:8000` 与 gRPC `:9000`；HTTP 使用官方 `contrib/encoding/json/v3` 按 protobuf JSON 规则编码（lowerCamelCase、RFC3339 时间、枚举名），与生成的 `openapi.yaml` 保持一致。
-  * 流式场景（判题进度、AI 提示输出）统一采用 gRPC server-streaming，由 Kratos v3 映射为 HTTP SSE。
+  * 流式场景对外均以 HTTP SSE 提供（判题终态推送当前由 `api` 直接注册 Kratos HTTP Handler `GET /v1/submissions/{id}/events` 输出 `text/event-stream`；后续 `api ↔ agent` 内部流式输出采用 gRPC server-streaming）。
 * **错误模型**：按领域在 `api/<domain>/v1/error_reason.proto` 声明错误原因枚举，业务层返回 Kratos 类型化错误，统一输出 `{ code, reason, message }`。
 * **版本演进纪律**：proto 字段号只增不复用，删除必须 `reserved`；服务端容忍旧客户端缺字段。
 * **代码分层规范**：`service`（DTO ↔ DO）→ `biz`（纯 DO 与用例）→ `data`（PO / sqlc），详见 [`AGENTS.md`](../AGENTS.md)。
