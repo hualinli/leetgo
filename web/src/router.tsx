@@ -59,7 +59,7 @@ const accountRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/account',
   component: lazyRouteComponent(
-    () => import('./features/account/account-page'),
+    () => import('./features/account/pages/account-page'),
     'AccountPage',
   ),
 })
