@@ -1,20 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
-import { Button } from '../../components/ui/button'
-import { FormAlert } from '../../components/ui/field'
-import { ApiError } from '../../lib/http'
-import { authorizedRequest } from '../auth/session'
-import type { Problem } from '../problem/api'
+import { Button } from '../../../components/ui/button'
+import { FormAlert } from '../../../components/ui/field'
+import { ApiError } from '../../../lib/http'
+import { authorizedRequest } from '../../auth/session'
+import type { Problem } from '../../problem/api'
 import { ProblemStatementField, ProblemTestCasesFields } from './problem-content-fields'
-import { problemContentSchema, type ProblemContent } from './problem-draft'
+import { problemContentSchema, type ProblemContent } from '../problem-draft'
 import {
   adminProblemPath,
   describeProblemMutationError,
   requireCurrentProblemSession,
   type AdminProblemStatus,
   type PublishedProblem,
-} from './problem-mutations'
+} from '../problem-mutations'
 
 type AdminProblemCase = {
   input?: string

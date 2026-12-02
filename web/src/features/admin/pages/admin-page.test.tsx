@@ -3,8 +3,8 @@ import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/rea
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { routeTree } from '../../router'
-import { SESSION_STORAGE_KEY } from '../auth/session'
+import { routeTree } from '../../../router'
+import { SESSION_STORAGE_KEY } from '../../auth/session'
 
 function signInAs(userId: string) {
   const accessToken = `header.${btoa(JSON.stringify({ sub: userId }))}.signature`

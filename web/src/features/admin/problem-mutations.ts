@@ -5,6 +5,12 @@ import type { Problem } from '../problem/api'
 export type AdminProblemStatus = 'PROBLEM_STATUS_PUBLISHED' | 'PROBLEM_STATUS_ARCHIVED'
 export type AdminProblemStatusFilter = 'all' | AdminProblemStatus
 
+export const adminStatusFilters: readonly { value: AdminProblemStatusFilter; label: string; emptyText: string }[] = [
+  { value: 'all', label: '全部', emptyText: '暂无题目。' },
+  { value: 'PROBLEM_STATUS_PUBLISHED', label: '已发布', emptyText: '暂无已发布题目。' },
+  { value: 'PROBLEM_STATUS_ARCHIVED', label: '已下架', emptyText: '暂无已下架题目。' },
+]
+
 export type PublishedProblem = Pick<Problem, 'slug' | 'title' | 'no'> & {
   status?: AdminProblemStatus
 }

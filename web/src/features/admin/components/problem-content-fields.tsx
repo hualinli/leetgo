@@ -1,8 +1,8 @@
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { UseFormRegisterReturn } from 'react-hook-form'
-import { Button } from '../../components/ui/button'
-import { Field } from '../../components/ui/field'
+import { Button } from '../../../components/ui/button'
+import { Field } from '../../../components/ui/field'
 
 export const problemTextControl = 'w-full rounded-lg border border-line-strong bg-panel px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent focus:ring-4 focus:ring-accent-soft'
 

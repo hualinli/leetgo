@@ -1,12 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useRef, useState } from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
-import { Button } from '../../components/ui/button'
-import { Field, FormAlert } from '../../components/ui/field'
-import { Input } from '../../components/ui/input'
-import { ApiError } from '../../lib/http'
-import { authorizedRequest } from '../auth/session'
-import { difficultyLabels } from '../problem/difficulty'
+import { Button } from '../../../components/ui/button'
+import { Field, FormAlert } from '../../../components/ui/field'
+import { Input } from '../../../components/ui/input'
+import { ApiError } from '../../../lib/http'
+import { authorizedRequest } from '../../auth/session'
+import { difficultyLabels } from '../../problem/difficulty'
 import { ProblemStatementField, ProblemTestCasesFields, problemTextControl } from './problem-content-fields'
 import {
   loadProblemDraft,
@@ -16,8 +16,8 @@ import {
   saveProblemDraft,
   toCreateProblemRequest,
   type ProblemDraft,
-} from './problem-draft'
-import { describeProblemMutationError, requireCurrentProblemSession, type PublishedProblem } from './problem-mutations'
+} from '../problem-draft'
+import { describeProblemMutationError, requireCurrentProblemSession, type PublishedProblem } from '../problem-mutations'
 
 type ProblemEditorProps = {
   userId: string | undefined

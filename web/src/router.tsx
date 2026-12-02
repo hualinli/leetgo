@@ -82,7 +82,7 @@ const adminRoute = createRoute({
       throw error
     }
   },
-  component: lazyRouteComponent(() => import('./features/admin/admin-page'), 'AdminPage'),
+  component: lazyRouteComponent(() => import('./features/admin/pages/admin-page'), 'AdminPage'),
 })
 
 // TanStack 默认用 JSON 序列化 search，纯数字会还原为 number。
