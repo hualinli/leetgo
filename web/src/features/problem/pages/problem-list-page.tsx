@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { getRouteApi, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Brand } from '../../../components/brand'
 import { Button } from '../../../components/ui/button'
@@ -16,6 +16,13 @@ const authedColumns = 'grid grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_auto] gap-x-
 const solvedColumns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-3 px-3.5 sm:px-6 md:grid-cols-[3rem_minmax(0,1.6fr)_5rem_10rem] md:gap-x-5'
 
 type ListTab = 'all' | 'solved'
+
+const listRouteApi = getRouteApi('/')
+
+export function ProblemListRoute() {
+  const { afterNo, tag } = listRouteApi.useSearch()
+  return <ProblemListPage page={listRouteApi.useLoaderData()} afterNo={afterNo} tag={tag} />
+}
 
 export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; afterNo?: string | number; tag?: string }) {
   const session = useSession()

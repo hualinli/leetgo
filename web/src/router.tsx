@@ -11,8 +11,6 @@ import {
 import { sessionQueryOptions } from './features/auth/queries'
 import { authorizedRequest, clearSessionIfCurrent, getStoredSession } from './features/auth/session'
 import { fetchProblem, fetchProblemList } from './features/problem/api'
-import { ProblemListPage } from './features/problem/pages/problem-list-page'
-import { ProblemPage } from './features/problem/pages/problem-page'
 import { ApiError } from './lib/http'
 import { queryClient } from './lib/query-client'
 import { NotFoundPage } from './routes/not-found-page'
@@ -100,10 +98,10 @@ const problemListRoute = createRoute({
   loaderDeps: ({ search: { afterNo, tag } }) => ({ afterNo, tag }),
   loader: ({ deps: { afterNo, tag }, abortController }) =>
     fetchProblemList({ afterNo, tag }, abortController.signal),
-  component: function ProblemListRoute() {
-    const { afterNo, tag } = problemListRoute.useSearch()
-    return <ProblemListPage page={problemListRoute.useLoaderData()} afterNo={afterNo} tag={tag} />
-  },
+  component: lazyRouteComponent(
+    () => import('./features/problem/pages/problem-list-page'),
+    'ProblemListRoute',
+  ),
 })
 
 const legacyProblemListRoute = createRoute({
@@ -126,9 +124,10 @@ const problemRoute = createRoute({
       throw error
     }
   },
-  component: function ProblemRoute() {
-    return <ProblemPage problem={problemRoute.useLoaderData()} />
-  },
+  component: lazyRouteComponent(
+    () => import('./features/problem/pages/problem-page'),
+    'ProblemRoute',
+  ),
 })
 
 const legacyLoginRoute = createRoute({

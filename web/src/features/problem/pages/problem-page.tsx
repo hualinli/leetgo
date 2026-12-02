@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense, useState } from 'react'
 import { Brand } from '../../../components/brand'
 import { buttonVariants } from '../../../components/ui/button-variants'
@@ -15,6 +15,12 @@ import { invalidateProblemSubmissions } from '../submission-queries'
 const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
 type ProblemTab = 'statement' | 'submissions'
+
+const problemRouteApi = getRouteApi('/problems/$slug')
+
+export function ProblemRoute() {
+  return <ProblemPage problem={problemRouteApi.useLoaderData()} />
+}
 
 export function ProblemPage({ problem }: { problem: Problem }) {
   const session = useSession()
