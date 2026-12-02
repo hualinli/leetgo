@@ -131,6 +131,7 @@ describe('login flow', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(await screen.findByRole('tab', { name: /已通过\s*0/ })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
+    await user.click(await screen.findByRole('button', { name: /账号菜单/ }))
     await user.click(await screen.findByRole('link', { name: '我的账户' }))
     expect(
       await screen.findByRole('heading', { name: '你好，Ada' }),

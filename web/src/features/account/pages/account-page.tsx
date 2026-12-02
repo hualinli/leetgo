@@ -1,9 +1,7 @@
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
-import { Construction, LogOut } from 'lucide-react'
+import { Construction } from 'lucide-react'
 import { toast } from 'sonner'
-import { Brand } from '../../../components/brand'
-import { Avatar } from '../../../components/ui/avatar'
-import { Button } from '../../../components/ui/button'
+import { AppHeader } from '../../../components/app-header'
 import { Card } from '../../../components/ui/card'
 import { displayName } from '../../../lib/utils'
 import { useLogout, useSession } from '../../auth/queries'
@@ -32,43 +30,7 @@ export function AccountPage() {
 
   return (
     <div className="relative min-h-dvh">
-      <header className="sticky top-0 z-20 border-b border-line bg-panel">
-        <div className="relative mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Link
-            to="/"
-            className="rounded-lg"
-            aria-label="LeetGo 题库首页"
-          >
-            <Brand />
-          </Link>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hidden text-right sm:block">
-              <p className="max-w-48 truncate text-[13px] font-medium leading-tight text-ink">
-                {name}
-              </p>
-              <p className="max-w-48 truncate text-[11px] leading-tight text-muted">
-                {user.email}
-              </p>
-            </div>
-            <Avatar
-              name={name}
-              src={user.avatarUrl}
-              className="size-9 rounded-xl text-xs"
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onLogout}
-              loading={logout.isPending}
-              aria-label="退出登录"
-            >
-              <LogOut className="size-4" aria-hidden="true" />
-              <span className="hidden sm:inline">退出</span>
-            </Button>
-          </div>
-        </div>
-      </header>
+      <AppHeader />
 
       <main className="relative mx-auto max-w-5xl px-5 py-10 sm:px-8 lg:py-14">
         <section>

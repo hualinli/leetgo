@@ -1,6 +1,6 @@
 import { getRouteApi, Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { Brand } from '../../../components/brand'
+import { AppHeader } from '../../../components/app-header'
 import { Button } from '../../../components/ui/button'
 import { buttonVariants } from '../../../components/ui/button-variants'
 import { TabButton } from '../../../components/ui/tabs'
@@ -53,24 +53,7 @@ export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; aft
 
   return (
     <>
-      <header className="border-b border-line bg-panel">
-        <nav aria-label="账号导航" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-8">
-          <Brand />
-          {session.data ? (
-            <Link to="/account" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>我的账户</Link>
-          ) : !session.isPending ? (
-            <Link
-              to="/"
-              search={(previous) => ({ ...previous, login: true })}
-              replace
-              resetScroll={false}
-              className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-            >
-              登录
-            </Link>
-          ) : null}
-        </nav>
-      </header>
+      <AppHeader />
 
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-12 sm:px-8 sm:pt-10">
         <header className="flex flex-wrap items-end justify-between gap-4">

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
+import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense, useState } from 'react'
-import { Brand } from '../../../components/brand'
+import { AppHeader } from '../../../components/app-header'
 import { buttonVariants } from '../../../components/ui/button-variants'
 import { TabButton } from '../../../components/ui/tabs'
 import { useSession } from '../../auth/queries'
@@ -51,16 +51,17 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[96rem] flex-col gap-4 px-4 py-4 sm:px-6 lg:h-dvh lg:min-h-[36rem] lg:px-8 lg:py-5">
-      <nav aria-label="题目导航" className="flex shrink-0 items-center justify-between gap-3">
-        <Link to="/" search={{}} aria-label="LeetGo 题库首页" className="rounded-lg">
-          <Brand />
-        </Link>
-        <a href="#problem-editor" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'lg:hidden' })}>
-          写代码
-        </a>
-      </nav>
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] lg:grid-rows-[minmax(0,1fr)]">
+    <div className="flex min-h-dvh flex-col lg:h-dvh lg:min-h-[36rem]">
+      <AppHeader
+        compact
+        actions={(
+          <a href="#problem-editor" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'lg:hidden' })}>
+            写代码
+          </a>
+        )}
+      />
+      <main className="mx-auto flex min-h-0 w-full max-w-[96rem] flex-1 flex-col px-4 py-4 sm:px-6 lg:px-8 lg:py-4">
+        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] lg:grid-rows-[minmax(0,1fr)]">
         <article
           aria-labelledby="problem-title"
           tabIndex={0}
@@ -152,8 +153,9 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             />
           </Suspense>
         </div>
-      </div>
-    </main>
+        </div>
+      </main>
+    </div>
   )
 }
 

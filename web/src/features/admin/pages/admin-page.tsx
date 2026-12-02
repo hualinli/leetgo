@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { ArrowUpRight, BookOpen, Plus } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
+import { AppHeader } from '../../../components/app-header'
 import { Button } from '../../../components/ui/button'
 import { FormAlert } from '../../../components/ui/field'
 import { authorizedRequest, currentSessionSubject, subscribeToCrossTabAuth } from '../../auth/session'
@@ -42,24 +43,27 @@ export function AdminPage() {
   const userId = useSyncExternalStore(subscribeToCrossTabAuth, currentSessionSubject)
 
   return (
-    <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">管理后台</h1>
-        <Link to="/" search={{}} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-          公开题库<ArrowUpRight className="size-4" aria-hidden="true" />
-        </Link>
-      </header>
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">管理后台</h1>
+          <Link to="/" search={{}} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+            公开题库<ArrowUpRight className="size-4" aria-hidden="true" />
+          </Link>
+        </header>
 
-      <nav aria-label="后台导航" className="mt-6 border-b border-line">
-        <Link to="/admin" aria-current="page" className="-mb-px inline-flex items-center gap-2 border-b-2 border-accent px-3 pb-3 pt-2 text-sm font-semibold text-accent">
-          <BookOpen className="size-4" aria-hidden="true" /> 题库管理
-        </Link>
-      </nav>
+        <nav aria-label="后台导航" className="mt-6 border-b border-line">
+          <Link to="/admin" aria-current="page" className="-mb-px inline-flex items-center gap-2 border-b-2 border-accent px-3 pb-3 pt-2 text-sm font-semibold text-accent">
+            <BookOpen className="size-4" aria-hidden="true" /> 题库管理
+          </Link>
+        </nav>
 
-      <div className="mt-6">
-        <ProblemManagement key={userId} userId={userId} />
-      </div>
-    </main>
+        <div className="mt-6">
+          <ProblemManagement key={userId} userId={userId} />
+        </div>
+      </main>
+    </div>
   )
 }
 
