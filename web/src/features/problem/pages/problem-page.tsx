@@ -1,13 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { AppHeader } from '../../../components/app-header'
 import { buttonVariants } from '../../../components/ui/button-variants'
 import { TabButton } from '../../../components/ui/tabs'
+import { cn } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
 import type { Problem } from '../api'
-import { ProblemStatusBadge } from '../components/problem-status-badge'
 import { ProblemMarkdown } from '../components/markdown'
+import { ProblemStatusBadge } from '../components/problem-status-badge'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
 import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
@@ -16,6 +17,34 @@ import { invalidateProblemSubmissions } from '../submission-queries'
 const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
 type ProblemTab = 'statement' | 'submissions'
+
+const SPLIT_STORAGE_KEY = 'leetgo:problem-split'
+const DEFAULT_SPLIT = 40
+const MIN_SPLIT = 25
+const MAX_SPLIT = 70
+
+function clampSplit(value: number) {
+  return Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, Math.round(value)))
+}
+
+function readStoredSplit() {
+  try {
+    const raw = window.localStorage.getItem(SPLIT_STORAGE_KEY)
+    if (!raw) return DEFAULT_SPLIT
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) ? clampSplit(parsed) : DEFAULT_SPLIT
+  } catch {
+    return DEFAULT_SPLIT
+  }
+}
+
+function saveStoredSplit(value: number) {
+  try {
+    window.localStorage.setItem(SPLIT_STORAGE_KEY, String(clampSplit(value)))
+  } catch {
+    // 忽略无痕模式或受限环境下的存储异常。
+  }
+}
 
 const problemRouteApi = getRouteApi('/problems/$slug')
 
@@ -42,6 +71,10 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const statusQuery = useProblemStatus(problem.slug, accountId)
   const problemStatus = accountId ? statusQuery.data : undefined
   const sampleCount = problem.mode === 'stdin_stdout' ? (problem.samples?.length ?? 0) : 0
+  const [split, setSplit] = useState(readStoredSplit)
+  const [dragging, setDragging] = useState(false)
+  const splitContainerRef = useRef<HTMLDivElement>(null)
+  const dragLatestRef = useRef(split)
 
   function openLogin() {
     void navigate({ to: '.', search: (previous) => ({ ...previous, login: true }), replace: true, resetScroll: false })
@@ -49,6 +82,52 @@ export function ProblemPage({ problem }: { problem: Problem }) {
 
   function selectTab(tab: ProblemTab) {
     setSelectedTabState({ key: tabKey, tab })
+  }
+
+  function updateSplit(next: number, persist: boolean) {
+    const clamped = clampSplit(next)
+    dragLatestRef.current = clamped
+    setSplit(clamped)
+    if (persist) saveStoredSplit(clamped)
+  }
+
+  function handleSeparatorPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    dragLatestRef.current = split
+    setDragging(true)
+  }
+
+  function handleSeparatorPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (!dragging || !splitContainerRef.current) return
+    const rect = splitContainerRef.current.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const ratio = ((event.clientX - rect.left) / rect.width) * 100
+    updateSplit(ratio, false)
+  }
+
+  function finishSeparatorDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!dragging) return
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+    setDragging(false)
+    saveStoredSplit(dragLatestRef.current)
+  }
+
+  function handleSeparatorKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      updateSplit(split - 2, true)
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      updateSplit(split + 2, true)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      updateSplit(MIN_SPLIT, true)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      updateSplit(MAX_SPLIT, true)
+    }
   }
 
   return (
@@ -62,7 +141,14 @@ export function ProblemPage({ problem }: { problem: Problem }) {
         )}
       />
       <main className="mx-auto flex min-h-0 w-full max-w-[96rem] flex-1 flex-col px-4 py-4 sm:px-6 lg:px-8 lg:py-4">
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <div
+          ref={splitContainerRef}
+          style={{ '--problem-split': `${split}%` } as CSSProperties}
+          className={cn(
+            'grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,var(--problem-split))_0.75rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-0',
+            dragging && 'select-none',
+          )}
+        >
         <article
           aria-labelledby="problem-title"
           tabIndex={0}
@@ -131,6 +217,29 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             </div>
           )}
         </article>
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label="调整题目与编辑器宽度"
+          aria-valuemin={MIN_SPLIT}
+          aria-valuemax={MAX_SPLIT}
+          aria-valuenow={split}
+          onPointerDown={handleSeparatorPointerDown}
+          onPointerMove={handleSeparatorPointerMove}
+          onPointerUp={finishSeparatorDrag}
+          onPointerCancel={finishSeparatorDrag}
+          onKeyDown={handleSeparatorKeyDown}
+          className="group hidden cursor-col-resize items-center justify-center lg:flex"
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'h-10 w-1 rounded-full transition-colors',
+              dragging ? 'bg-accent' : 'bg-line-strong group-hover:bg-accent',
+            )}
+          />
+        </div>
         <div id="problem-editor" tabIndex={-1} className="min-h-0 min-w-0 scroll-mt-4">
           <Suspense fallback={<p role="status" className="rounded-2xl border border-line bg-panel p-5 text-sm text-muted">正在加载代码编辑器…</p>}>
             <CodeEditor

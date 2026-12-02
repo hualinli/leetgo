@@ -1,3 +1,5 @@
+import { cn } from '../../../lib/utils'
+import { verdictTone, type VerdictTone } from '../submission'
 import { OutputBlock } from './submission-status'
 
 export type RunResult = {
@@ -32,19 +34,36 @@ const verdictLabels: Record<string, string> = {
   RE: '运行错误',
 }
 
+const runBoxStyles: Record<VerdictTone, string> = {
+  accent: 'border-accent-line bg-accent-soft/50',
+  danger: 'border-danger-line bg-danger-soft/50',
+  warning: 'border-warning-line bg-warning-soft/50',
+  neutral: 'border-line bg-canvas',
+}
+
+const runVerdictTextStyles: Record<VerdictTone, string> = {
+  accent: 'text-accent',
+  danger: 'text-danger',
+  warning: 'text-warning',
+  neutral: 'text-ink',
+}
+
 export function RunResultCard({ result, samples }: { result: RunDisplay; samples?: SampleItem[] }) {
+  const tone = verdictTone(result.verdict)
+
   return (
-    <div role="status" aria-label="试跑结果" className="space-y-3 rounded-xl border border-line bg-canvas p-3">
+    <div role="status" aria-label="试跑结果" className={cn('space-y-3 rounded-xl border p-3', runBoxStyles[tone])}>
       <h3 className="text-sm text-muted">
         {result.ranSampleNumber !== undefined ? `试跑结果 · 样例 ${result.ranSampleNumber}` : '试跑结果'}
       </h3>
-      <p className="font-medium text-ink">{verdictLabels[result.verdict] ?? result.verdict}</p>
+      <p className={cn('font-medium', runVerdictTextStyles[tone])}>{verdictLabels[result.verdict] ?? result.verdict}</p>
       {result.compileMs !== undefined && <p className="text-sm text-muted">编译耗时 {result.compileMs} ms</p>}
       {result.cases?.length ? result.cases.map((item) => {
         const sample = samples?.[item.sampleNumber - 1]
+        const itemTone = verdictTone(item.verdict)
         return (
           <section key={item.sampleNumber} className="space-y-2 border-t border-line pt-3">
-            <h4 className="text-sm font-medium text-ink">
+            <h4 className={cn('text-sm font-medium', runVerdictTextStyles[itemTone])}>
               样例 {item.sampleNumber} · {verdictLabels[item.verdict] ?? item.verdict}
             </h4>
             {sample && <OutputBlock label="输入" value={sample.input} />}

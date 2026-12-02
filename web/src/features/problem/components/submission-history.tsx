@@ -7,6 +7,7 @@ import {
   isSubmissionPending,
   submissionLanguageLabels,
   submissionVerdictLabels,
+  verdictTone,
 } from '../submission'
 import { useProblemSubmissions, useSubmissionDetail } from '../submission-queries'
 import { SubmissionDiagnostics } from './submission-status'
@@ -247,8 +248,12 @@ function submissionBadgeMeta(state: string, verdict?: string) {
   }
   const code = verdict || (state === 'failed' ? 'SE' : '')
   const label = code ? (submissionVerdictLabels[code] ?? code) : '判题完成'
-  if (code === 'AC') {
+  const tone = verdictTone(code)
+  if (tone === 'accent') {
     return { label, className: 'border border-accent-line bg-accent-soft text-accent' }
+  }
+  if (tone === 'warning') {
+    return { label, className: 'border border-warning-line bg-warning-soft text-warning' }
   }
   return { label, className: 'border border-danger-line bg-danger-soft text-danger' }
 }

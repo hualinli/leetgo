@@ -74,3 +74,12 @@ export const submissionLanguageLabels: Record<string, string> = {
 export function isSubmissionPending(state: string) {
   return state === 'queued' || state === 'compiling' || state === 'running'
 }
+
+export type VerdictTone = 'accent' | 'danger' | 'warning' | 'neutral'
+
+export function verdictTone(verdict?: string): VerdictTone {
+  if (verdict === 'AC' || verdict === 'OK') return 'accent'
+  if (verdict === 'TLE' || verdict === 'MLE' || verdict === 'OLE') return 'warning'
+  if (verdict === 'WA' || verdict === 'RE' || verdict === 'CE' || verdict === 'SE') return 'danger'
+  return 'neutral'
+}

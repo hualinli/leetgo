@@ -1,10 +1,13 @@
 import { Button } from '../../../components/ui/button'
+import { cn } from '../../../lib/utils'
 import {
   isSubmissionPending,
   submissionCaseKindLabels,
   submissionVerdictLabels,
+  verdictTone,
   type SubmissionFailedCase,
   type SubmissionReceipt,
+  type VerdictTone,
 } from '../submission'
 
 export function OutputBlock({ label, value }: { label: string; value?: string }) {
@@ -85,6 +88,20 @@ export function SubmissionDiagnostics({ receipt, onRerunFailedCase }: {
   )
 }
 
+const statusCardStyles: Record<VerdictTone, string> = {
+  accent: 'border-accent-line bg-accent-soft',
+  danger: 'border-danger-line bg-danger-soft',
+  warning: 'border-warning-line bg-warning-soft',
+  neutral: 'border-line bg-canvas',
+}
+
+const statusHeadingStyles: Record<VerdictTone, string> = {
+  accent: 'text-accent',
+  danger: 'text-danger',
+  warning: 'text-warning',
+  neutral: 'text-ink',
+}
+
 export function SubmissionStatusCard({
   receipt,
   alreadySubmitted,
@@ -101,7 +118,7 @@ export function SubmissionStatusCard({
   const pending = isSubmissionPending(receipt.state)
   const prefix = alreadySubmitted ? '已提交' : '上次提交'
   const verdict = receipt.verdict || (receipt.state === 'failed' ? 'SE' : '')
-  const isFailure = !pending && (receipt.state === 'failed' || (Boolean(verdict) && verdict !== 'AC'))
+  const tone: VerdictTone = pending ? 'accent' : verdictTone(verdict)
 
   let heading = `${prefix}，判题中…`
   if (receipt.state === 'queued') {
@@ -114,13 +131,11 @@ export function SubmissionStatusCard({
     <div
       role="status"
       aria-label="提交状态"
-      className={isFailure
-        ? 'space-y-3 rounded-xl border border-danger-line bg-danger-soft p-3'
-        : 'space-y-3 rounded-xl border border-accent-line bg-accent-soft p-3'}
+      className={cn('space-y-3 rounded-xl border p-3', statusCardStyles[tone])}
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className={isFailure ? 'font-medium text-danger' : 'font-medium text-accent'}>
+          <p className={cn('font-medium', statusHeadingStyles[tone])}>
             {heading}
           </p>
           {!pending && verdict && (
