@@ -1,7 +1,8 @@
 import { go } from '@codemirror/lang-go'
 import { python } from '@codemirror/lang-python'
 import { indentUnit } from '@codemirror/language'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Compartment, EditorState, Prec } from '@codemirror/state'
+import { keymap } from '@codemirror/view'
 import { basicSetup, EditorView } from 'codemirror'
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 
@@ -39,14 +40,25 @@ type SourceEditorProps = {
   language: Language
   readOnly: boolean
   onChange: (source: string) => void
+  onRunShortcut?: () => void
+  onSubmitShortcut?: () => void
 }
 
-export function SourceEditor({ initialSource, language, readOnly, onChange }: SourceEditorProps) {
+export function SourceEditor({
+  initialSource,
+  language,
+  readOnly,
+  onChange,
+  onRunShortcut,
+  onSubmitShortcut,
+}: SourceEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<EditorView>(null)
   const [doc] = useState(initialSource)
   const [editability] = useState(() => new Compartment())
   const reportSourceChange = useEffectEvent(onChange)
+  const triggerRunShortcut = useEffectEvent(() => onRunShortcut?.())
+  const triggerSubmitShortcut = useEffectEvent(() => onSubmitShortcut?.())
   const label = language === 'go' ? 'Go 源码' : 'Python 源码'
 
   useLayoutEffect(() => {
@@ -61,6 +73,24 @@ export function SourceEditor({ initialSource, language, readOnly, onChange }: So
         EditorState.tabSize.of(4),
         EditorView.contentAttributes.of({ 'aria-label': label }),
         editability.of([]),
+        Prec.highest(
+          keymap.of([
+            {
+              key: 'Mod-Enter',
+              run: () => {
+                triggerRunShortcut()
+                return true
+              },
+            },
+            {
+              key: 'Mod-Shift-Enter',
+              run: () => {
+                triggerSubmitShortcut()
+                return true
+              },
+            },
+          ]),
+        ),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) reportSourceChange(update.state.doc.toString())
         }),

@@ -1,3 +1,4 @@
+import { cn } from '../../../lib/utils'
 import type { Language } from './source-editor'
 
 type RunOptionsProps = {
@@ -17,6 +18,63 @@ type RunOptionsProps = {
   onCustomInputChange: (value: string) => void
 }
 
+function SegmentedRadioGroup<T extends string | number>({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  disabled: boolean
+  onChange: (next: T) => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+      <span>{label}</span>
+      <div
+        role="radiogroup"
+        aria-label={label}
+        className="inline-flex flex-wrap items-center rounded-lg border border-line-strong bg-panel p-0.5"
+      >
+        {options.map((option) => {
+          const checked = option.value === value
+          return (
+            <button
+              key={String(option.value)}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              disabled={disabled}
+              onClick={() => onChange(option.value)}
+              className={cn(
+                'rounded-md px-2.5 py-1 text-xs transition-colors disabled:opacity-50',
+                checked
+                  ? 'bg-accent-soft font-medium text-accent'
+                  : 'text-muted hover:text-ink',
+              )}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+const languageOptions: readonly { value: Language; label: string }[] = [
+  { value: 'python', label: 'Python' },
+  { value: 'go', label: 'Go' },
+]
+
+const goModeOptions: readonly { value: 'free' | 'all'; label: string }[] = [
+  { value: 'free', label: '自由运行' },
+  { value: 'all', label: '全部样例' },
+]
+
 export function RunOptions({
   language,
   sampleNumber,
@@ -33,56 +91,41 @@ export function RunOptions({
   onGoModeChange,
   onCustomInputChange,
 }: RunOptionsProps) {
+  const pythonSampleOptions: { value: number; label: string }[] = [
+    { value: 0, label: '自由运行' },
+    ...Array.from({ length: totalSamples }, (_, index) => ({
+      value: index + 1,
+      label: `样例 ${index + 1}`,
+    })),
+  ]
+
   return (
     <>
       <div className={`flex flex-wrap items-center gap-x-5 gap-y-2 bg-canvas px-4 py-2.5 sm:px-5 ${isFreeRun ? '' : 'rounded-b-2xl'}`}>
-        <label className="flex items-center gap-2 text-sm text-muted">
-          语言
-          <select
-            value={language}
-            disabled={pending || submitting}
-            onChange={(event) => {
-              onLanguageChange(event.target.value === 'go' ? 'go' : 'python')
-            }}
-            className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
-          >
-            <option value="python">Python</option>
-            <option value="go">Go</option>
-          </select>
-        </label>
+        <SegmentedRadioGroup
+          label="语言"
+          value={language}
+          options={languageOptions}
+          disabled={pending || submitting}
+          onChange={onLanguageChange}
+        />
         {hasSamples && language === 'python' && (
-          <label className="flex items-center gap-2 text-sm text-muted">
-            试跑方式
-            <select
-              value={sampleNumber}
-              disabled={pending}
-              onChange={(event) => {
-                onSampleNumberChange(Number(event.target.value))
-              }}
-              className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
-            >
-              <option value={0}>自由运行</option>
-              {Array.from({ length: totalSamples }, (_, index) => (
-                <option key={index + 1} value={index + 1}>样例 {index + 1}</option>
-              ))}
-            </select>
-          </label>
+          <SegmentedRadioGroup
+            label="试跑方式"
+            value={sampleNumber}
+            options={pythonSampleOptions}
+            disabled={pending}
+            onChange={onSampleNumberChange}
+          />
         )}
         {hasSamples && language === 'go' && (
-          <label className="flex items-center gap-2 text-sm text-muted">
-            试跑方式
-            <select
-              value={goMode}
-              disabled={pending}
-              onChange={(event) => {
-                onGoModeChange(event.target.value === 'all' ? 'all' : 'free')
-              }}
-              className="rounded-lg border border-line-strong bg-panel px-2.5 py-1.5 text-ink"
-            >
-              <option value="free">自由运行</option>
-              <option value="all">全部样例</option>
-            </select>
-          </label>
+          <SegmentedRadioGroup
+            label="试跑方式"
+            value={goMode}
+            options={goModeOptions}
+            disabled={pending}
+            onChange={onGoModeChange}
+          />
         )}
       </div>
       {isFreeRun && (

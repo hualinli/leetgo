@@ -216,7 +216,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
               size="icon"
               className="text-accent"
               aria-label={runLabel}
-              title={runLabel}
+              title={`${runLabel}（⌘/Ctrl+Enter）`}
               loading={pending}
               disabled={!canSend}
             >
@@ -226,6 +226,7 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
               type="button"
               variant={alreadySubmitted ? 'secondary' : 'primary'}
               size="sm"
+              title={alreadySubmitted ? '已提交' : '提交（⌘/Ctrl+Shift+Enter）'}
               onClick={submit}
               loading={submitting}
               disabled={!canSubmit}
@@ -244,6 +245,8 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
             (language === 'go' ? setGo : setPython)(nextSource)
             setSubmissionError('')
           }}
+          onRunShortcut={() => { void executeRun() }}
+          onSubmitShortcut={() => { void submit() }}
         />
         <RunOptions
           language={language}

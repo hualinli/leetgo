@@ -28,6 +28,10 @@ beforeEach(() => {
 
 const signedIn = { signedIn: true, onLoginRequired: vi.fn() }
 
+function radioOption(groupName: string, optionName: string) {
+  return within(screen.getByRole('radiogroup', { name: groupName })).getByRole('radio', { name: optionName })
+}
+
 function pythonEditor() {
   const content = screen.getByRole('textbox', { name: 'Python 源码' })
   const view = EditorView.findFromDOM(content)
@@ -63,7 +67,7 @@ it('runs Go against all samples and renders the expected and actual output', asy
   })
   render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource="package main" />)
   const user = userEvent.setup()
-  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  await user.click(radioOption('语言', 'Go'))
   expect(within(screen.getByRole('textbox', { name: 'Go 源码' })).getByText('package', { selector: 'span' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: '试跑全部样例' }))
 
@@ -80,8 +84,8 @@ it('runs Go freely without samples', async () => {
   vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict: 'OK', stdout: '42\n', compileMs: 163 })
   render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource="package main" />)
   const user = userEvent.setup()
-  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
-  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
+  await user.click(radioOption('语言', 'Go'))
+  await user.click(radioOption('试跑方式', '自由运行'))
   await user.click(screen.getByRole('button', { name: '试跑' }))
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
@@ -99,7 +103,7 @@ it.each([
   vi.mocked(authorizedRequest).mockResolvedValueOnce({ verdict, stdout, expectedOutput: '1' })
   render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={2} />)
   const user = userEvent.setup()
-  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), '2')
+  await user.click(radioOption('试跑方式', '样例 2'))
   await user.click(screen.getByRole('button', { name: '试跑样例' }))
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
@@ -143,11 +147,11 @@ it('shares the output panel exclusively between trial runs and submissions', asy
     .mockResolvedValueOnce({ verdict: 'OK', stdout: '试跑输出 2\n' })
   render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource={'package main\n'} />)
   const user = userEvent.setup()
-  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
-  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
+  await user.click(radioOption('语言', 'Go'))
+  await user.click(radioOption('试跑方式', '自由运行'))
   const actions = within(screen.getByRole('group', { name: '代码操作' }))
   const play = actions.getByRole('button', { name: '试跑' })
-  expect(play).toHaveAttribute('title', '试跑')
+  expect(play).toHaveAttribute('title', '试跑（⌘/Ctrl+Enter）')
 
   // 先试跑：只显示试跑结果，不显示提交状态。
   await user.click(play)
@@ -203,7 +207,7 @@ it('displays sample input, expected output, and actual output during Python and 
   expect(within(pyRun).getByText('期望输出').nextElementSibling).toHaveTextContent('3')
   expect(within(pyRun).getByText('实际输出').nextElementSibling).toHaveTextContent('0')
 
-  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
+  await user.click(radioOption('语言', 'Go'))
   await user.click(screen.getByRole('button', { name: '试跑全部样例' }))
   const goRun = await screen.findByRole('status', { name: '试跑结果' })
   const inputLabels = within(goRun).getAllByText('输入')
@@ -246,7 +250,6 @@ it('submits unchanged source only once per language and enables submission after
     .mockResolvedValueOnce({ id: 'python-edited', state: 'queued' })
   render(<CodeEditor {...signedIn} slug="first-occurrence" />)
   const user = userEvent.setup()
-  const language = screen.getByRole('combobox', { name: '语言' })
   await user.click(screen.getByRole('button', { name: '提交' }))
 
   const submitted = await screen.findByRole('button', { name: '已提交' })
@@ -255,10 +258,10 @@ it('submits unchanged source only once per language and enables submission after
   await user.click(submitted)
   expect(request).toHaveBeenCalledTimes(1)
 
-  await user.selectOptions(language, 'go')
+  await user.click(radioOption('语言', 'Go'))
   await user.click(screen.getByRole('button', { name: '提交' }))
   expect(await screen.findByText('go-first')).toBeInTheDocument()
-  await user.selectOptions(language, 'python')
+  await user.click(radioOption('语言', 'Python'))
   expect(screen.getByText('python-first')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
 
@@ -466,10 +469,10 @@ it('aborts the SSE request on language switch and unmount', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
   const firstSignal = stream.mock.lastCall?.[1]
   expect(firstSignal?.aborted).toBe(false)
-  fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'go' } })
+  fireEvent.click(radioOption('语言', 'Go'))
   expect(firstSignal?.aborted).toBe(true)
 
-  fireEvent.change(screen.getByRole('combobox', { name: '语言' }), { target: { value: 'python' } })
+  fireEvent.click(radioOption('语言', 'Python'))
   const secondSignal = stream.mock.lastCall?.[1]
   expect(secondSignal?.aborted).toBe(false)
   unmount()
@@ -498,7 +501,7 @@ it('sends custom stdin for Python and Go free runs', async () => {
   render(<CodeEditor {...signedIn} slug="first-occurrence" sampleCount={1} goSource="package main" />)
   const user = userEvent.setup()
 
-  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), '0')
+  await user.click(radioOption('试跑方式', '自由运行'))
   fireEvent.change(screen.getByLabelText('自定义输入'), { target: { value: 'alice\n' } })
   await user.click(screen.getByRole('button', { name: '试跑' }))
 
@@ -511,8 +514,8 @@ it('sends custom stdin for Python and Go free runs', async () => {
   expect(within(result).getByText('输入').nextElementSibling).toHaveTextContent('alice')
   expect(within(result).getByText('实际输出').nextElementSibling).toHaveTextContent('hi, alice')
 
-  await user.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'go')
-  await user.selectOptions(screen.getByRole('combobox', { name: '试跑方式' }), 'free')
+  await user.click(radioOption('语言', 'Go'))
+  await user.click(radioOption('试跑方式', '自由运行'))
   fireEvent.change(screen.getByLabelText('自定义输入'), { target: { value: '99' } })
   await user.click(screen.getByRole('button', { name: '试跑' }))
 
@@ -553,7 +556,7 @@ it('reruns a failed submission case in free-run mode after editing source', asyn
   replaceSource(pythonEditor(), 'print(30)')
   await user.click(screen.getByRole('button', { name: '用此输入重跑' }))
 
-  expect(screen.getByRole('combobox', { name: '试跑方式' })).toHaveValue('0')
+  expect(radioOption('试跑方式', '自由运行')).toHaveAttribute('aria-checked', 'true')
   expect(screen.getByLabelText('自定义输入')).toHaveValue('10 20\n')
   expect(request).toHaveBeenNthCalledWith(2, '/v1/runs', {
     signal: expect.any(AbortSignal),
@@ -599,4 +602,31 @@ it('warns when rerunning a truncated failed case and clears hint on manual edit'
 
   fireEvent.change(screen.getByLabelText('自定义输入'), { target: { value: '1 2\n' } })
   expect(screen.queryByText('该失败输入超过 4 KiB 已截断，重跑结果仅供参考。')).not.toBeInTheDocument()
+})
+
+it('runs with Mod-Enter and submits with Mod-Shift-Enter inside the editor', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: 'shortcut-run\n' })
+    .mockResolvedValueOnce({ id: 'sub-shortcut', state: 'queued' })
+  render(<CodeEditor {...signedIn} slug="first-occurrence" />)
+
+  const editor = pythonEditor()
+  const modKey = /Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
+
+  act(() => { editor.focus() })
+  fireEvent.keyDown(editor.contentDOM, { key: 'Enter', ...modKey })
+  expect(await screen.findByText('shortcut-run')).toBeInTheDocument()
+  expect(request).toHaveBeenNthCalledWith(1, '/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: { source: 'print(123)' },
+  })
+
+  fireEvent.keyDown(editor.contentDOM, { key: 'Enter', shiftKey: true, ...modKey })
+  expect(await screen.findByText('sub-shortcut')).toBeInTheDocument()
+  expect(request).toHaveBeenNthCalledWith(2, '/v1/submissions', {
+    method: 'POST',
+    body: { slug: 'first-occurrence', language: 'python', source: 'print(123)' },
+  })
 })
