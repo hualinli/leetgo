@@ -1,11 +1,11 @@
-import { Button } from '../../components/ui/button'
+import { Button } from '../../../components/ui/button'
 import {
   isSubmissionPending,
   submissionCaseKindLabels,
   submissionVerdictLabels,
   type SubmissionFailedCase,
   type SubmissionReceipt,
-} from './submission'
+} from '../submission'
 
 export function OutputBlock({ label, value }: { label: string; value?: string }) {
   return (

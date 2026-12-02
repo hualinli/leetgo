@@ -1,6 +1,6 @@
 import { ApiError } from '../../lib/http'
 import { currentSessionSubject } from '../auth/session'
-import type { Problem } from '../problem/problem-page'
+import type { Problem } from '../problem/api'
 
 export type AdminProblemStatus = 'PROBLEM_STATUS_PUBLISHED' | 'PROBLEM_STATUS_ARCHIVED'
 export type AdminProblemStatusFilter = 'all' | AdminProblemStatus

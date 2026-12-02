@@ -10,9 +10,10 @@ import {
 } from '@tanstack/react-router'
 import { sessionQueryOptions } from './features/auth/queries'
 import { authorizedRequest, clearSessionIfCurrent, getStoredSession } from './features/auth/session'
-import { ProblemListPage, type ProblemList } from './features/problem/problem-list-page'
-import { ProblemPage, type Problem } from './features/problem/problem-page'
-import { ApiError, apiRequest } from './lib/http'
+import { fetchProblem, fetchProblemList } from './features/problem/api'
+import { ProblemListPage } from './features/problem/pages/problem-list-page'
+import { ProblemPage } from './features/problem/pages/problem-page'
+import { ApiError } from './lib/http'
 import { queryClient } from './lib/query-client'
 import { NotFoundPage } from './routes/not-found-page'
 import { PendingPage } from './routes/pending-page'
@@ -97,15 +98,8 @@ const problemListRoute = createRoute({
   path: '/',
   validateSearch: validateProblemListSearch,
   loaderDeps: ({ search: { afterNo, tag } }) => ({ afterNo, tag }),
-  loader: ({ deps: { afterNo, tag }, abortController }) => {
-    const query = new URLSearchParams()
-    if (afterNo !== undefined) query.set('afterNo', String(afterNo))
-    if (tag) query.set('tag', tag)
-    return apiRequest<ProblemList>(
-      query.size ? `/v1/problems?${query}` : '/v1/problems',
-      { signal: abortController.signal },
-    )
-  },
+  loader: ({ deps: { afterNo, tag }, abortController }) =>
+    fetchProblemList({ afterNo, tag }, abortController.signal),
   component: function ProblemListRoute() {
     const { afterNo, tag } = problemListRoute.useSearch()
     return <ProblemListPage page={problemListRoute.useLoaderData()} afterNo={afterNo} tag={tag} />
@@ -126,9 +120,7 @@ const problemRoute = createRoute({
   path: '/problems/$slug',
   loader: async ({ params, abortController }) => {
     try {
-      return await apiRequest<Problem>(`/v1/problems/${encodeURIComponent(params.slug)}`, {
-        signal: abortController.signal,
-      })
+      return await fetchProblem(params.slug, abortController.signal)
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) throw notFound()
       throw error

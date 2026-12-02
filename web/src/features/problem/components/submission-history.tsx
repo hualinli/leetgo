@@ -1,14 +1,14 @@
 import { ArrowLeft, Check, ChevronRight, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Button } from '../../components/ui/button'
-import { cn, formatDateTime } from '../../lib/utils'
+import { Button } from '../../../components/ui/button'
+import { cn, formatDateTime } from '../../../lib/utils'
 import {
   isSubmissionPending,
   submissionLanguageLabels,
   submissionVerdictLabels,
-} from './submission'
-import { useProblemSubmissions, useSubmissionDetail } from './submission-queries'
+} from '../submission'
+import { useProblemSubmissions, useSubmissionDetail } from '../submission-queries'
 import { SubmissionDiagnostics } from './submission-status'
 
 export function SubmissionHistoryPanel({

@@ -1,30 +1,21 @@
 import { Link } from '@tanstack/react-router'
-import { CheckCircle2, CircleDot } from 'lucide-react'
 import { useState } from 'react'
-import { Brand } from '../../components/brand'
-import { Button } from '../../components/ui/button'
-import { buttonVariants } from '../../components/ui/button-variants'
-import { cn, formatDateTime } from '../../lib/utils'
-import { useSession } from '../auth/queries'
-import { difficultyLabels, difficultyStyles } from './difficulty'
-import { useAllProblemStatuses, type UserProblemStatusItem } from './problem-status'
+import { Brand } from '../../../components/brand'
+import { Button } from '../../../components/ui/button'
+import { buttonVariants } from '../../../components/ui/button-variants'
+import { TabButton } from '../../../components/ui/tabs'
+import { cn, formatDateTime } from '../../../lib/utils'
+import { useSession } from '../../auth/queries'
+import type { ProblemList } from '../api'
+import { DifficultyBadge } from '../components/difficulty-badge'
+import { ProblemStatusIcon } from '../components/problem-status-badge'
+import { useAllProblemStatuses, type UserProblemStatusItem } from '../problem-status'
 
 const publicColumns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-3 px-3.5 sm:px-6 md:grid-cols-[3rem_minmax(0,1.45fr)_minmax(0,1fr)_5rem] md:gap-x-5'
 const authedColumns = 'grid grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_auto] gap-x-3 px-3.5 sm:px-6 md:grid-cols-[2.25rem_3rem_minmax(0,1.45fr)_minmax(0,1fr)_5rem] md:gap-x-5'
 const solvedColumns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-3 px-3.5 sm:px-6 md:grid-cols-[3rem_minmax(0,1.6fr)_5rem_10rem] md:gap-x-5'
 
 type ListTab = 'all' | 'solved'
-
-export type ProblemList = {
-  problems?: {
-    slug: string
-    title: string
-    difficulty: keyof typeof difficultyLabels
-    tags?: string[]
-    no: number
-  }[]
-  nextAfterNo?: number
-}
 
 export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; afterNo?: string | number; tag?: string }) {
   const session = useSession()
@@ -198,13 +189,13 @@ export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; aft
                               ))}
                             </div>
                           )}
-                          <span className={cn(
-                            'row-start-1 justify-self-end rounded-full px-2 py-0.5 text-xs leading-5',
-                            signedIn ? 'col-start-4 md:col-start-5' : 'col-start-3 md:col-start-4',
-                            difficultyStyles[problem.difficulty] ?? difficultyStyles.DIFFICULTY_UNSPECIFIED,
-                          )}>
-                            {difficultyLabels[problem.difficulty] ?? difficultyLabels.DIFFICULTY_UNSPECIFIED}
-                          </span>
+                          <DifficultyBadge
+                            difficulty={problem.difficulty}
+                            className={cn(
+                              'row-start-1 justify-self-end',
+                              signedIn ? 'col-start-4 md:col-start-5' : 'col-start-3 md:col-start-4',
+                            )}
+                          />
                         </li>
                       )
                     })}
@@ -229,56 +220,6 @@ export function ProblemListPage({ page, afterNo, tag }: { page: ProblemList; aft
       </main>
     </>
   )
-}
-
-function TabButton({
-  id,
-  panelId,
-  selected,
-  onClick,
-  children,
-}: {
-  id: string
-  panelId: string
-  selected: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      id={id}
-      aria-selected={selected}
-      aria-controls={panelId}
-      onClick={onClick}
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-        selected ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-elevated hover:text-ink',
-      )}
-    >
-      {children}
-    </button>
-  )
-}
-
-function ProblemStatusIcon({ item }: { item: UserProblemStatusItem }) {
-  if (item.status === 'solved') {
-    const tooltip = item.firstAcAt ? `已通过 · ${formatDateTime(item.firstAcAt)}` : '已通过'
-    return (
-      <span role="img" aria-label="已通过" title={tooltip} className="inline-flex text-accent">
-        <CheckCircle2 className="size-4" aria-hidden="true" />
-      </span>
-    )
-  }
-  if (item.status === 'attempted') {
-    return (
-      <span role="img" aria-label="尝试过" title="尝试过" className="inline-flex text-warning">
-        <CircleDot className="size-4" aria-hidden="true" />
-      </span>
-    )
-  }
-  return null
 }
 
 function SolvedProblemsPanel({
@@ -327,12 +268,10 @@ function SolvedProblemsPanel({
               >
                 {item.title || item.slug}
               </Link>
-              <span className={cn(
-                'col-start-3 row-start-1 justify-self-end rounded-full px-2 py-0.5 text-xs leading-5 md:justify-self-start',
-                difficultyStyles[difficulty] ?? difficultyStyles.DIFFICULTY_UNSPECIFIED,
-              )}>
-                {difficultyLabels[difficulty] ?? difficultyLabels.DIFFICULTY_UNSPECIFIED}
-              </span>
+              <DifficultyBadge
+                difficulty={difficulty}
+                className="col-start-3 row-start-1 justify-self-end md:justify-self-start"
+              />
               <span className="col-span-2 col-start-2 row-start-2 text-xs text-muted tabular-nums md:col-span-1 md:col-start-4 md:row-start-1 md:text-right md:text-sm">
                 {formatDateTime(item.firstAcAt)}
               </span>

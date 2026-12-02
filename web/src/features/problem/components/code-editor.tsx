@@ -1,11 +1,11 @@
 import { Check, Play, Send, Terminal } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Button } from '../../components/ui/button'
-import { ApiError, NetworkError } from '../../lib/http'
-import { authorizedRequest } from '../auth/session'
+import { Button } from '../../../components/ui/button'
+import { ApiError, NetworkError } from '../../../lib/http'
+import { authorizedRequest } from '../../auth/session'
+import { isSubmissionPending, type SubmissionFailedCase, type SubmissionReceipt } from '../submission'
+import { readSubmissionTerminal } from '../submission-events'
 import { SourceEditor, type Language } from './source-editor'
-import { isSubmissionPending, type SubmissionFailedCase, type SubmissionReceipt } from './submission'
-import { readSubmissionTerminal } from './submission-events'
 import { OutputBlock, SubmissionStatusCard } from './submission-status'
 
 type RunResult = {

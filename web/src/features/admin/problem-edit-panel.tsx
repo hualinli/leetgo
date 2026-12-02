@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import { FormAlert } from '../../components/ui/field'
 import { ApiError } from '../../lib/http'
 import { authorizedRequest } from '../auth/session'
-import type { Problem } from '../problem/problem-page'
+import type { Problem } from '../problem/api'
 import { ProblemStatementField, ProblemTestCasesFields } from './problem-content-fields'
 import { problemContentSchema, type ProblemContent } from './problem-draft'
 import {

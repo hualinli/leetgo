@@ -1,32 +1,20 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { CheckCircle2, CircleDot } from 'lucide-react'
-import { lazy, Suspense, useState, type ReactNode } from 'react'
-import { Brand } from '../../components/brand'
-import { buttonVariants } from '../../components/ui/button-variants'
-import { cn, formatDateTime } from '../../lib/utils'
-import { useSession } from '../auth/queries'
-import { difficultyLabels } from './difficulty'
-import { invalidateProblemStatuses, useProblemStatus, type UserProblemStatusItem } from './problem-status'
-import { SubmissionHistoryPanel } from './submission-history'
-import { invalidateProblemSubmissions } from './submission-queries'
+import { lazy, Suspense, useState } from 'react'
+import { Brand } from '../../../components/brand'
+import { buttonVariants } from '../../../components/ui/button-variants'
+import { TabButton } from '../../../components/ui/tabs'
+import { useSession } from '../../auth/queries'
+import type { Problem } from '../api'
+import { ProblemStatusBadge } from '../components/problem-status-badge'
+import { SubmissionHistoryPanel } from '../components/submission-history'
+import { difficultyLabels } from '../difficulty'
+import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
+import { invalidateProblemSubmissions } from '../submission-queries'
 
-const CodeEditor = lazy(() => import('./code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
+const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
 type ProblemTab = 'statement' | 'submissions'
-
-export type Problem = {
-  slug: string
-  title: string
-  difficulty: keyof typeof difficultyLabels
-  statementMd: string
-  mode?: string
-  timeLimitMs: number
-  memoryLimitKb: number
-  no: number
-  samples?: { input?: string; expectedOutput?: string }[]
-  templates?: Record<string, string>
-}
 
 export function ProblemPage({ problem }: { problem: Problem }) {
   const session = useSession()
@@ -161,61 +149,6 @@ export function ProblemPage({ problem }: { problem: Problem }) {
       </div>
     </main>
   )
-}
-
-function TabButton({
-  id,
-  panelId,
-  selected,
-  onClick,
-  children,
-}: {
-  id: string
-  panelId: string
-  selected: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      id={id}
-      aria-selected={selected}
-      aria-controls={panelId}
-      onClick={onClick}
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-        selected ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-elevated hover:text-ink',
-      )}
-    >
-      {children}
-    </button>
-  )
-}
-
-function ProblemStatusBadge({ item }: { item: UserProblemStatusItem }) {
-  if (item.status === 'solved') {
-    const tooltip = item.firstAcAt ? `首次通过：${formatDateTime(item.firstAcAt)}` : '已通过'
-    return (
-      <span
-        title={tooltip}
-        className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent"
-      >
-        <CheckCircle2 className="size-3.5" aria-hidden="true" />
-        已通过
-      </span>
-    )
-  }
-  if (item.status === 'attempted') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning">
-        <CircleDot className="size-3.5" aria-hidden="true" />
-        尝试过
-      </span>
-    )
-  }
-  return null
 }
 
 function SampleBlock({ label, value }: { label: string; value?: string }) {

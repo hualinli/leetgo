@@ -17,12 +17,13 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { Brand } from '../../components/brand'
+import { Avatar } from '../../components/ui/avatar'
 import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, FormAlert } from '../../components/ui/field'
 import { Input } from '../../components/ui/input'
 import { PasswordInput } from '../../components/ui/password-input'
-import { cn, displayName, formatDateTime, initialOf } from '../../lib/utils'
+import { displayName, formatDateTime } from '../../lib/utils'
 import { describeAuthError } from '../auth/errors'
 import {
   useChangePassword,
@@ -515,42 +516,5 @@ function SessionNote({
       <span className="mt-0.5 shrink-0 text-muted">{icon}</span>
       <span>{children}</span>
     </li>
-  )
-}
-
-function Avatar({
-  name,
-  src,
-  className,
-}: {
-  name: string
-  src?: string
-  className?: string
-}) {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  const showImage = Boolean(src) && failedSrc !== src
-
-  if (src && showImage) {
-    return (
-      <img
-        src={src}
-        alt=""
-        referrerPolicy="no-referrer"
-        onError={() => setFailedSrc(src)}
-        className={cn('shrink-0 border border-line object-cover', className)}
-      />
-    )
-  }
-
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'grid shrink-0 place-items-center border border-accent-line bg-accent-soft font-mono font-semibold uppercase text-accent',
-        className,
-      )}
-    >
-      {initialOf(name)}
-    </span>
   )
 }

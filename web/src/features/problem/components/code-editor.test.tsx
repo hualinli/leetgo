@@ -2,11 +2,11 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from 'codemirror'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { ApiError, NetworkError } from '../../lib/http'
-import { authorizedEventStream, authorizedRequest } from '../auth/session'
+import { ApiError, NetworkError } from '../../../lib/http'
+import { authorizedEventStream, authorizedRequest } from '../../auth/session'
 import { CodeEditor } from './code-editor'
 
-vi.mock('../auth/session', () => ({
+vi.mock('../../auth/session', () => ({
   authorizedRequest: vi.fn(),
   authorizedEventStream: vi.fn(),
 }))
