@@ -1,5 +1,4 @@
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
-import { Construction } from 'lucide-react'
 import { toast } from 'sonner'
 import { AppHeader } from '../../../components/app-header'
 import { Card } from '../../../components/ui/card'
@@ -32,7 +31,7 @@ export function AccountPage() {
     <div className="relative min-h-dvh">
       <AppHeader />
 
-      <main className="relative mx-auto max-w-5xl px-5 py-10 sm:px-8 lg:py-14">
+      <main className="relative mx-auto max-w-6xl px-4 py-10 sm:px-8 lg:py-14">
         <section>
           <h1 className="text-3xl font-semibold tracking-[-0.03em] text-ink sm:text-4xl">
             你好，{name}
@@ -57,16 +56,6 @@ export function AccountPage() {
         <div className="mt-5">
           <PasswordSection />
         </div>
-
-        <footer className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-line pt-5 text-[11px] text-muted sm:flex-row sm:items-center sm:gap-3">
-          <span className="font-mono uppercase tracking-[0.18em]">
-            LeetGo · Account
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Construction className="size-3.5" aria-hidden="true" />
-            提交与排行榜尚未开放
-          </span>
-        </footer>
       </main>
     </div>
   )

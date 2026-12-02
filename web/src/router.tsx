@@ -11,6 +11,7 @@ import {
 import { sessionQueryOptions } from './features/auth/queries'
 import { authorizedRequest, clearSessionIfCurrent, getStoredSession } from './features/auth/session'
 import { fetchProblem, fetchProblemList } from './features/problem/api'
+import { ProblemListSkeleton } from './features/problem/components/problem-list-skeleton'
 import { ApiError } from './lib/http'
 import { queryClient } from './lib/query-client'
 import { NotFoundPage } from './routes/not-found-page'
@@ -98,6 +99,7 @@ const problemListRoute = createRoute({
   loaderDeps: ({ search: { afterNo, tag } }) => ({ afterNo, tag }),
   loader: ({ deps: { afterNo, tag }, abortController }) =>
     fetchProblemList({ afterNo, tag }, abortController.signal),
+  pendingComponent: ProblemListSkeleton,
   component: lazyRouteComponent(
     () => import('./features/problem/pages/problem-list-page'),
     'ProblemListRoute',
