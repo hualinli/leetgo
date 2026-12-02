@@ -7,6 +7,7 @@ import { TabButton } from '../../../components/ui/tabs'
 import { useSession } from '../../auth/queries'
 import type { Problem } from '../api'
 import { ProblemStatusBadge } from '../components/problem-status-badge'
+import { ProblemMarkdown } from '../components/markdown'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
 import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
@@ -117,9 +118,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               aria-labelledby="problem-view-statement"
               className="space-y-7 px-5 py-6 sm:px-7"
             >
-              <div className="whitespace-pre-wrap wrap-break-word leading-8 text-ink">
-                {problem.statementMd}
-              </div>
+              <ProblemMarkdown content={problem.statementMd} />
               {problem.samples?.map((sample, index) => (
                 <section key={index}>
                   <h2 className="text-base font-semibold text-ink">样例 {index + 1}</h2>
