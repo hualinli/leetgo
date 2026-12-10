@@ -129,6 +129,9 @@ go test -race ./internal/judge ./internal/judgeworker
 
 # PostgreSQL 集成测试（会创建并删除独立临时 schema）
 make test-pg
+
+# 真实 go-judge 沙箱回归自测集（需先启动 go-judge 容器）
+make test-judge
 ```
 
 可选的真实中间件 / 端到端集成测试（请使用一次性服务或独立 vhost）：

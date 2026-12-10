@@ -49,7 +49,7 @@
 * **判题终态推送（已完成）**：`core` 落库后通过 Redis Pub/Sub 发送提交 ID，`api` 提供 `GET /v1/submissions/{id}/events`，校验归属后订阅并重查。浏览器断线时先查详情，再按需退避重连。
 * **自定义输入与重跑（已完成）**：Python / Go 支持自定义 stdin，用户可用失败输入直接试跑当前编辑器里的代码。
 * **Outbox 补投（已完成）**：空闲分发器每 15 秒扫描待投任务，可接手其他副本在提交事务后遗留的记录。
-* **判题器回归自测集与打点**：固定自测集覆盖 `AC / WA / TLE / MLE / RE / CE / OLE / fork bomb / 无限睡眠`；以 `job_id` / `submission_id` 为关联键记录 worker 收到消息、编译完成、用例执行完成、回写确认的时间点（与库内 `created_at / published_at / judged_at` 拼出端到端分段，字段见 [`design/benchmark.md`](design/benchmark.md#3-打点字段)）；锁定 `go-judge` 镜像 digest，并在 compose 中开启 `-auth-token`。
+* **判题器回归自测集与打点（已完成）**：`internal/judge/regression_test.go`（`make test-judge`）覆盖 Python / Go `AC / WA / TLE / MLE / RE / CE / OLE / fork bomb / 无限睡眠` 与预热编译耗时；`judge-worker` 以 `job_id` / `submission_id` 为关联键记录 `received_at`、`reported_at`、`cache_hit`、`compile_ms`、`exec_ms`、`report_ms`、`total_ms`（与库内 `created_at / published_at / judged_at` 拼出端到端分段，字段见 [`design/benchmark.md`](design/benchmark.md#3-打点字段)）。
 
 ### 验收标准
 
@@ -67,7 +67,7 @@
 
 ### Feature 清单（建议顺序）
 
-1. **一键启动全栈**：`docker-compose.yml` 增加 `app` profile，用根目录镜像启动 `api / core / judge-worker / mail-worker`，前端以静态文件由反向代理提供并转发 `/v1`（关闭 SSE 端点缓冲）。
+1. **一键启动全栈与执行器加固**：`docker-compose.yml` 增加 `app` profile，用根目录镜像启动 `api / core / judge-worker / mail-worker`，前端以静态文件由反向代理提供并转发 `/v1`（关闭 SSE 端点缓冲）；同时锁定 `go-judge` 镜像 digest，在 compose 中开启 `-auth-token` 并显式设定 `-tmp-fs-param`。
 2. **CI**（GitHub Actions）：`go test -race ./...`、`make test-pg`（PostgreSQL service container）、`buf lint` / `buf breaking`、生成物漂移检查（`make all` 后 `git diff --exit-code`）、`web` 的 typecheck / test / lint。
 3. **生产迁移入口**：`core` 增加只执行迁移后退出的启动方式，部署文档写清「备份 → 迁移 → 启动」顺序，生产不再依赖 `CORE_AUTO_MIGRATE`。
 4. **可观测（待确认：引入 Prometheus + Grafana）**：各进程暴露 `/metrics` 与健康检查；核心指标为判题分阶段耗时直方图、裁决分布、Outbox 未发布积压与滞后、队列深度与死信数、试跑槽位占用与 429 数、SSE 在线连接数。不引入时，退而用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计。

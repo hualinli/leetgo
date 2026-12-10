@@ -99,29 +99,29 @@ SELECT count(*) FROM judge_job WHERE published_at IS NULL AND created_at >= :sta
 
 ## 3. 打点字段
 
-端到端分段由「数据库已有时间戳 + M2 新增日志」拼出，不依赖 OTel。日志统一带 `job_id` / `submission_id`。
+端到端分段由「数据库已有时间戳 + `judge-worker` 结构化日志」拼出，不依赖 OTel。日志统一带 `job_id` / `submission_id`。
 
 | 时间点 | 来源 | 状态 |
 |---|---|---|
 | `t_post`：客户端发出提交 | 压测客户端 | — |
 | `created_at`：提交落库 | `submission.created_at` | 已有 |
 | `published_at`：Broker 确认 | `judge_job.published_at` | 已有 |
-| `t_received`：worker 收到消息 | `judge-worker` 日志 | M2 新增 |
-| `compile_ms` / `exec_ms` / `cache_hit` | `judge-worker` 日志 | M2 新增 |
+| `received_at`：worker 收到消息 | `judge-worker` 日志 | 已有 |
+| `compile_ms` / `exec_ms` / `cache_hit` | `judge-worker` 日志 | 已有 |
 | `judged_at`：终态落库 | `submission.judged_at` | 已有 |
-| `t_reported`：worker 收到回写确认 | `judge-worker` 日志 | 已有日志行，补耗时字段 |
+| `reported_at` / `report_ms` / `total_ms`：worker 收到回写确认与耗时 | `judge-worker` 日志 | 已有 |
 | `t_terminal`：客户端收到 SSE `terminal` | 压测客户端 | — |
 
 | 分段 | 计算 |
 |---|---|
 | 受理 | `created_at - t_post`（客户端看到的是整个 POST 往返） |
 | Outbox 滞后 | `published_at - created_at` |
-| 排队 | `t_received - published_at` |
+| 排队 | `received_at - published_at` |
 | 判题 | `compile_ms + exec_ms` |
-| 回写 | `judged_at` 与 worker 判题结束之差 |
+| 回写 | `judged_at` 与 worker 判题结束之差（或参考 `report_ms`） |
 | 推送 | `t_terminal - judged_at` |
 
-> 单机压测时各进程共用时钟；跨机部署需先确认 NTP 同步，否则分段只看同一进程内的差值。另因 `published_at` 在 RabbitMQ Confirm 返回后才写入 PG 事务，低负载下 `t_received` 可能早于 `published_at` 几毫秒导致「排队」差值略微为负，统计时对负值按 0 截断或改用发布前时间戳。
+> 单机压测时各进程共用时钟；跨机部署需先确认 NTP 同步，否则分段只看同一进程内的差值。另因 `published_at` 在 RabbitMQ Confirm 返回后才写入 PG 事务，低负载下 `received_at` 可能早于 `published_at` 几毫秒导致「排队」差值略微为负，统计时对负值按 0 截断或改用发布前时间戳。
 
 ---
 
