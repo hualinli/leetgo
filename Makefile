@@ -42,6 +42,11 @@ test-pg:
 	LEETGO_TEST_PG=$${LEETGO_TEST_PG:-postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable} \
 	  go test ./internal/data -v
 
+# regression tests against the compose go-judge sandbox
+test-judge:
+	LEETGO_TEST_GO_JUDGE=$${LEETGO_TEST_GO_JUDGE:-127.0.0.1:5051} \
+	  go test ./internal/judge -v -run TestGoJudgeRegression
+
 .PHONY: web-install
 # install web dependencies
 web-install:

@@ -49,13 +49,15 @@ type FailedCase struct {
 
 // Report 表示一次正式判题的最终业务裁决。
 type Report struct {
-	Verdict       string
-	TimeMS        int32
-	MemoryKB      int32
-	PassedCases   int32
-	TotalCases    int32
-	CompileOutput string
-	FailedCase    *FailedCase
+	Verdict         string
+	TimeMS          int32
+	MemoryKB        int32
+	PassedCases     int32
+	TotalCases      int32
+	CompileOutput   string
+	FailedCase      *FailedCase
+	CompileDuration time.Duration
+	ExecDuration    time.Duration
 }
 
 // Judge 在沙箱中执行全量用例，遇到首个未通过用例即停并返回完整报告。
@@ -83,19 +85,21 @@ func (p *Runner) Judge(ctx context.Context, req Request) (Report, error) {
 
 func (p *Runner) judgeGo(ctx context.Context, req Request) (Report, error) {
 	total := int32(len(req.Cases))
-	build, id, _, err := p.compileGo(ctx, req.Source)
+	build, id, compileElapsed, err := p.compileGo(ctx, req.Source)
 	if err != nil {
 		return Report{}, err
 	}
 	if build.Verdict != "OK" {
 		return Report{
-			Verdict:       build.Verdict,
-			TotalCases:    total,
-			CompileOutput: compileDiagnostic(build),
+			Verdict:         build.Verdict,
+			TotalCases:      total,
+			CompileOutput:   compileDiagnostic(build),
+			CompileDuration: compileElapsed,
 		}, nil
 	}
 	defer p.deleteFile(ctx, id)
 
+	execStarted := time.Now()
 	var maxTime time.Duration
 	var maxMemory int64
 	for i, tc := range req.Cases {
@@ -109,27 +113,32 @@ func (p *Runner) judgeGo(ctx context.Context, req Request) (Report, error) {
 		checked := compareOutput(res, tc.Expected)
 		if checked.Verdict != "AC" {
 			return Report{
-				Verdict:     checked.Verdict,
-				TimeMS:      durationToMS(maxTime),
-				MemoryKB:    bytesToKB(maxMemory),
-				PassedCases: int32(i),
-				TotalCases:  total,
-				FailedCase:  buildFailedCase(tc, checked),
+				Verdict:         checked.Verdict,
+				TimeMS:          durationToMS(maxTime),
+				MemoryKB:        bytesToKB(maxMemory),
+				PassedCases:     int32(i),
+				TotalCases:      total,
+				FailedCase:      buildFailedCase(tc, checked),
+				CompileDuration: compileElapsed,
+				ExecDuration:    time.Since(execStarted),
 			}, nil
 		}
 	}
 
 	return Report{
-		Verdict:     "AC",
-		TimeMS:      durationToMS(maxTime),
-		MemoryKB:    bytesToKB(maxMemory),
-		PassedCases: total,
-		TotalCases:  total,
+		Verdict:         "AC",
+		TimeMS:          durationToMS(maxTime),
+		MemoryKB:        bytesToKB(maxMemory),
+		PassedCases:     total,
+		TotalCases:      total,
+		CompileDuration: compileElapsed,
+		ExecDuration:    time.Since(execStarted),
 	}, nil
 }
 
 func (p *Runner) judgePython(ctx context.Context, req Request) (Report, error) {
 	total := int32(len(req.Cases))
+	execStarted := time.Now()
 	var maxTime time.Duration
 	var maxMemory int64
 
@@ -145,6 +154,7 @@ func (p *Runner) judgePython(ctx context.Context, req Request) (Report, error) {
 				Verdict:       "CE",
 				TotalCases:    total,
 				CompileOutput: compileOut,
+				ExecDuration:  time.Since(execStarted),
 			}, nil
 		}
 
@@ -154,22 +164,24 @@ func (p *Runner) judgePython(ctx context.Context, req Request) (Report, error) {
 		checked := compareOutput(res, tc.Expected)
 		if checked.Verdict != "AC" {
 			return Report{
-				Verdict:     checked.Verdict,
-				TimeMS:      durationToMS(maxTime),
-				MemoryKB:    bytesToKB(maxMemory),
-				PassedCases: int32(i),
-				TotalCases:  total,
-				FailedCase:  buildFailedCase(tc, checked),
+				Verdict:      checked.Verdict,
+				TimeMS:       durationToMS(maxTime),
+				MemoryKB:     bytesToKB(maxMemory),
+				PassedCases:  int32(i),
+				TotalCases:   total,
+				FailedCase:   buildFailedCase(tc, checked),
+				ExecDuration: time.Since(execStarted),
 			}, nil
 		}
 	}
 
 	return Report{
-		Verdict:     "AC",
-		TimeMS:      durationToMS(maxTime),
-		MemoryKB:    bytesToKB(maxMemory),
-		PassedCases: total,
-		TotalCases:  total,
+		Verdict:      "AC",
+		TimeMS:       durationToMS(maxTime),
+		MemoryKB:     bytesToKB(maxMemory),
+		PassedCases:  total,
+		TotalCases:   total,
+		ExecDuration: time.Since(execStarted),
 	}, nil
 }
 

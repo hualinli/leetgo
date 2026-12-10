@@ -53,6 +53,8 @@ func NewProcessor(client v1.InternalSubmissionServiceClient, executor Executor, 
 }
 
 func (p *Processor) ProcessMessage(ctx context.Context, body []byte) Outcome {
+	receivedAt := time.Now().UTC()
+
 	var msg queue.JobMessage
 	if err := json.Unmarshal(body, &msg); err != nil || msg.JobID == "" {
 		slog.Warn("reject malformed judge message", "err", err)
@@ -76,15 +78,21 @@ func (p *Processor) ProcessMessage(ctx context.Context, body []byte) Outcome {
 		return OutcomeAck
 	}
 
+	timing := reportTiming{
+		submissionID: task.GetSubmissionId(),
+		language:     task.GetLanguage(),
+		receivedAt:   receivedAt,
+	}
 	if !isExecutableTask(task) {
 		slog.Warn("judge task has unsupported mode or limits", "job_id", msg.JobID, "mode", task.GetMode(), "language", task.GetLanguage())
-		return p.reportSystemError(ctx, msg.JobID)
+		return p.reportSystemError(ctx, msg.JobID, timing)
 	}
 
-	cases, outcome, ok := p.loadTestCases(ctx, msg.JobID, task.GetProblemVersionId())
+	cases, cacheHit, outcome, ok := p.loadTestCases(ctx, msg.JobID, task.GetProblemVersionId(), timing)
 	if !ok {
 		return outcome
 	}
+	timing.cacheHit = cacheHit
 
 	report, err := p.executor.Judge(ctx, judge.Request{
 		Language:    task.GetLanguage(),
@@ -96,11 +104,13 @@ func (p *Processor) ProcessMessage(ctx context.Context, body []byte) Outcome {
 	if err != nil {
 		if errors.Is(err, judge.ErrUnsupportedLanguage) || errors.Is(err, judge.ErrNoTestCases) || errors.Is(err, judge.ErrInvalidLimits) {
 			slog.Warn("judge task rejected by executor validation", "job_id", msg.JobID, "err", err)
-			return p.reportSystemError(ctx, msg.JobID)
+			return p.reportSystemError(ctx, msg.JobID, timing)
 		}
 		slog.Warn("sandbox execution failed; retrying", "job_id", msg.JobID, "err", err)
 		return OutcomeRetry
 	}
+	timing.compileMS = report.CompileDuration.Milliseconds()
+	timing.execMS = report.ExecDuration.Milliseconds()
 
 	passed, total := report.PassedCases, report.TotalCases
 	req := &v1.ReportJudgeResultRequest{
@@ -128,12 +138,12 @@ func (p *Processor) ProcessMessage(ctx context.Context, body []byte) Outcome {
 			Truncated: report.FailedCase.Truncated,
 		}
 	}
-	return p.reportResult(ctx, req)
+	return p.reportResult(ctx, req, timing)
 }
 
-func (p *Processor) loadTestCases(ctx context.Context, jobID, versionID string) ([]judge.TestCase, Outcome, bool) {
+func (p *Processor) loadTestCases(ctx context.Context, jobID, versionID string, timing reportTiming) ([]judge.TestCase, bool, Outcome, bool) {
 	if cached, ok := p.cache.Get(versionID); ok {
-		return cached, OutcomeAck, true
+		return cached, true, OutcomeAck, true
 	}
 
 	rpcCtx, cancel := p.rpcContext(ctx)
@@ -142,16 +152,16 @@ func (p *Processor) loadTestCases(ctx context.Context, jobID, versionID string) 
 	if err != nil {
 		if isClientRejectError(err) {
 			slog.Warn("problem version test cases missing or invalid", "job_id", jobID, "version_id", versionID, "err", err)
-			return nil, p.reportSystemError(ctx, jobID), false
+			return nil, false, p.reportSystemError(ctx, jobID, timing), false
 		}
 		slog.Warn("fetch problem version test cases failed; retrying", "job_id", jobID, "version_id", versionID, "err", err)
-		return nil, OutcomeRetry, false
+		return nil, false, OutcomeRetry, false
 	}
 
 	raw := resp.GetTestCases()
 	if len(raw) == 0 {
 		slog.Warn("problem version has no test cases", "job_id", jobID, "version_id", versionID)
-		return nil, p.reportSystemError(ctx, jobID), false
+		return nil, false, p.reportSystemError(ctx, jobID, timing), false
 	}
 
 	cases := make([]judge.TestCase, 0, len(raw))
@@ -164,7 +174,7 @@ func (p *Processor) loadTestCases(ctx context.Context, jobID, versionID string) 
 		})
 	}
 	p.cache.Put(versionID, cases)
-	return cases, OutcomeAck, true
+	return cases, false, OutcomeAck, true
 }
 
 // ProcessDeadLetter 消费死信判题任务，将仍处于 queued 的提交原子收口为 failed/SE。
@@ -198,27 +208,54 @@ func (p *Processor) ProcessDeadLetter(ctx context.Context, body []byte) Outcome 
 	return OutcomeAck
 }
 
-func (p *Processor) reportSystemError(ctx context.Context, jobID string) Outcome {
+type reportTiming struct {
+	submissionID string
+	language     string
+	cacheHit     bool
+	receivedAt   time.Time
+	compileMS    int64
+	execMS       int64
+}
+
+func (p *Processor) reportSystemError(ctx context.Context, jobID string, timing reportTiming) Outcome {
 	return p.reportResult(ctx, &v1.ReportJudgeResultRequest{
 		JobId:   jobID,
 		State:   "failed",
 		Verdict: "SE",
-	})
+	}, timing)
 }
 
-func (p *Processor) reportResult(ctx context.Context, req *v1.ReportJudgeResultRequest) Outcome {
+func (p *Processor) reportResult(ctx context.Context, req *v1.ReportJudgeResultRequest, timing reportTiming) Outcome {
 	rpcCtx, cancel := p.rpcContext(ctx)
+	reportStarted := time.Now()
 	resp, err := p.client.ReportJudgeResult(rpcCtx, req)
 	cancel()
 	if err != nil {
 		if isClientRejectError(err) {
-			slog.Error("core rejected judge result", "job_id", req.GetJobId(), "state", req.GetState(), "verdict", req.GetVerdict(), "err", err)
+			slog.Error("core rejected judge result", "job_id", req.GetJobId(), "submission_id", timing.submissionID, "state", req.GetState(), "verdict", req.GetVerdict(), "err", err)
 			return OutcomeReject
 		}
-		slog.Warn("report judge result failed; retrying", "job_id", req.GetJobId(), "err", err)
+		slog.Warn("report judge result failed; retrying", "job_id", req.GetJobId(), "submission_id", timing.submissionID, "err", err)
 		return OutcomeRetry
 	}
-	slog.Info("judge result reported", "job_id", req.GetJobId(), "state", req.GetState(), "verdict", req.GetVerdict(), "applied", resp.GetApplied())
+	reportedAt := time.Now().UTC()
+	reportMS := max(time.Since(reportStarted).Milliseconds(), 0)
+	totalMS := max(reportedAt.Sub(timing.receivedAt).Milliseconds(), 0)
+	slog.Info("judge result reported",
+		"job_id", req.GetJobId(),
+		"submission_id", timing.submissionID,
+		"language", timing.language,
+		"state", req.GetState(),
+		"verdict", req.GetVerdict(),
+		"applied", resp.GetApplied(),
+		"cache_hit", timing.cacheHit,
+		"received_at", timing.receivedAt.Format(time.RFC3339Nano),
+		"reported_at", reportedAt.Format(time.RFC3339Nano),
+		"compile_ms", timing.compileMS,
+		"exec_ms", timing.execMS,
+		"report_ms", reportMS,
+		"total_ms", totalMS,
+	)
 	return OutcomeAck
 }
 

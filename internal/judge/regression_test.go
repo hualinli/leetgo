@@ -1,0 +1,468 @@
+package judge_test
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hualinli/leetgo/internal/judge"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+)
+
+func newRealGoJudgeRunner(t *testing.T) *judge.Runner {
+	t.Helper()
+	addr := strings.TrimSpace(os.Getenv("LEETGO_TEST_GO_JUDGE"))
+	if addr == "" {
+		t.Skip("LEETGO_TEST_GO_JUDGE not set; skipping real go-judge regression tests")
+	}
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("dial go-judge %q: %v", addr, err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	pythonPath := strings.TrimSpace(os.Getenv("GO_JUDGE_PYTHON"))
+	if pythonPath == "" {
+		pythonPath = "/usr/bin/python3"
+	}
+	return judge.NewRunner(conn, os.Getenv("GO_JUDGE_TOKEN"), pythonPath)
+}
+
+func TestGoJudgeRegression(t *testing.T) {
+	runner := newRealGoJudgeRunner(t)
+
+	sumCases := []judge.TestCase{
+		{Kind: "sample", Ordinal: 1, Input: "2 3\n", Expected: "5\n"},
+		{Kind: "hidden", Ordinal: 1, Input: "-10 42\n", Expected: "32\n"},
+	}
+
+	const pyAC = "import sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n"
+	const goAC = `package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+)
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	var a, b int64
+	fmt.Fscan(in, &a, &b)
+	fmt.Println(a + b)
+}
+`
+
+	t.Run("Python/AC", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      pyAC,
+			Cases:       sumCases,
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "AC" || report.PassedCases != 2 || report.TotalCases != 2 ||
+			report.FailedCase != nil || report.ExecDuration <= 0 {
+			t.Fatalf("unexpected Python AC report: %+v", report)
+		}
+	})
+
+	t.Run("Python/WA", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      "print(0)\n",
+			Cases:       sumCases,
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "WA" || report.PassedCases != 0 || report.TotalCases != 2 ||
+			report.FailedCase == nil || strings.TrimSpace(report.FailedCase.Actual) != "0" {
+			t.Fatalf("unexpected Python WA report: %+v", report)
+		}
+	})
+
+	t.Run("Python/CE", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      "def broken(:\n    pass\n",
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "CE" || report.CompileOutput == "" {
+			t.Fatalf("unexpected Python CE report: %+v", report)
+		}
+	})
+
+	t.Run("Python/RE", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      "print(1 // 0)\n",
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "RE" || report.FailedCase == nil ||
+			!strings.Contains(report.FailedCase.Stderr, "ZeroDivisionError") {
+			t.Fatalf("unexpected Python RE report: %+v", report)
+		}
+	})
+
+	t.Run("Python/TLE", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      "while True:\n    pass\n",
+			Cases:       sumCases[:1],
+			CPULimit:    500 * time.Millisecond,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "TLE" {
+			t.Fatalf("unexpected Python TLE report: %+v", report)
+		}
+	})
+
+	t.Run("Python/MLE", func(t *testing.T) {
+		const pyMLE = "buf = bytearray(128 << 20)\nfor i in range(0, len(buf), 4096):\n    buf[i] = 1\nprint(len(buf))\n"
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      pyMLE,
+			Cases:       sumCases[:1],
+			CPULimit:    2 * time.Second,
+			MemoryLimit: 32 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "MLE" {
+			t.Fatalf("unexpected Python MLE report: %+v", report)
+		}
+	})
+
+	t.Run("Python/OLE", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      "print('a' * (128 << 10))\n",
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "OLE" {
+			t.Fatalf("unexpected Python OLE report: %+v", report)
+		}
+	})
+
+	t.Run("Python/Sleep", func(t *testing.T) {
+		started := time.Now()
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      "import time\ntime.sleep(60)\nprint('ok')\n",
+			Cases:       sumCases[:1],
+			CPULimit:    500 * time.Millisecond,
+			MemoryLimit: 64 << 20,
+		})
+		elapsed := time.Since(started)
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "TLE" || elapsed >= 5*time.Second {
+			t.Fatalf("unexpected Python Sleep report=%+v elapsed=%v", report, elapsed)
+		}
+	})
+
+	t.Run("Python/ForkBomb", func(t *testing.T) {
+		const pyFork = "import os\nwhile True:\n    os.fork()\n"
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      pyFork,
+			Cases:       sumCases[:1],
+			CPULimit:    500 * time.Millisecond,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "RE" {
+			t.Fatalf("unexpected Python ForkBomb report: %+v", report)
+		}
+		// 拦截后沙箱应保持健康，可正常执行后续判题。
+		after, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      pyAC,
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil || after.Verdict != "AC" {
+			t.Fatalf("sandbox unhealthy after Python ForkBomb: err=%v report=%+v", err, after)
+		}
+	})
+
+	t.Run("Go/AC", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      goAC,
+			Cases:       sumCases,
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "AC" || report.PassedCases != 2 || report.TotalCases != 2 ||
+			report.FailedCase != nil || report.CompileDuration <= 0 || report.ExecDuration <= 0 {
+			t.Fatalf("unexpected Go AC report: %+v", report)
+		}
+	})
+
+	t.Run("Go/WA", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      "package main\nimport \"fmt\"\nfunc main() { fmt.Println(0) }\n",
+			Cases:       sumCases,
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "WA" || report.PassedCases != 0 || report.FailedCase == nil {
+			t.Fatalf("unexpected Go WA report: %+v", report)
+		}
+	})
+
+	t.Run("Go/CE", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      "package main\nfunc main() { invalid syntax }\n",
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "CE" || report.CompileOutput == "" || report.CompileDuration <= 0 {
+			t.Fatalf("unexpected Go CE report: %+v", report)
+		}
+	})
+
+	t.Run("Go/RE", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      "package main\nfunc main() { panic(\"boom\") }\n",
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "RE" || report.FailedCase == nil ||
+			!strings.Contains(report.FailedCase.Stderr, "boom") {
+			t.Fatalf("unexpected Go RE report: %+v", report)
+		}
+	})
+
+	t.Run("Go/TLE", func(t *testing.T) {
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      "package main\nfunc main() { for {} }\n",
+			Cases:       sumCases[:1],
+			CPULimit:    500 * time.Millisecond,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "TLE" {
+			t.Fatalf("unexpected Go TLE report: %+v", report)
+		}
+	})
+
+	t.Run("Go/MLE", func(t *testing.T) {
+		const goMLE = `package main
+
+import "fmt"
+
+func main() {
+	b := make([]byte, 128<<20)
+	for i := 0; i < len(b); i += 4096 {
+		b[i] = 1
+	}
+	fmt.Println(b[0])
+}
+`
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      goMLE,
+			Cases:       sumCases[:1],
+			CPULimit:    2 * time.Second,
+			MemoryLimit: 32 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "MLE" {
+			t.Fatalf("unexpected Go MLE report: %+v", report)
+		}
+	})
+
+	t.Run("Go/OLE", func(t *testing.T) {
+		const goOLE = `package main
+
+import (
+	"bytes"
+	"os"
+)
+
+func main() {
+	_, _ = os.Stdout.Write(bytes.Repeat([]byte("a"), 128<<10))
+}
+`
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      goOLE,
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "OLE" {
+			t.Fatalf("unexpected Go OLE report: %+v", report)
+		}
+	})
+
+	t.Run("Go/Sleep", func(t *testing.T) {
+		started := time.Now()
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      "package main\nimport \"time\"\nfunc main() { time.Sleep(60 * time.Second) }\n",
+			Cases:       sumCases[:1],
+			CPULimit:    500 * time.Millisecond,
+			MemoryLimit: 64 << 20,
+		})
+		elapsed := time.Since(started)
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "TLE" || elapsed >= 5*time.Second {
+			t.Fatalf("unexpected Go Sleep report=%+v elapsed=%v", report, elapsed)
+		}
+	})
+
+	t.Run("Go/ForkBomb", func(t *testing.T) {
+		const goFork = `package main
+
+import (
+	"runtime"
+	"time"
+)
+
+func main() {
+	for range 64 {
+		go func() {
+			runtime.LockOSThread()
+			time.Sleep(10 * time.Second)
+		}()
+	}
+	time.Sleep(10 * time.Second)
+}
+`
+		report, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      goFork,
+			Cases:       sumCases[:1],
+			CPULimit:    500 * time.Millisecond,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil {
+			t.Fatalf("Judge err = %v", err)
+		}
+		if report.Verdict != "RE" && report.Verdict != "TLE" {
+			t.Fatalf("unexpected Go ForkBomb report: %+v", report)
+		}
+		after, err := runner.Judge(t.Context(), judge.Request{
+			Language:    "go",
+			Source:      goAC,
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err != nil || after.Verdict != "AC" {
+			t.Fatalf("sandbox unhealthy after Go ForkBomb: err=%v report=%+v", err, after)
+		}
+	})
+
+	t.Run("Go/WarmCompileLatency", func(t *testing.T) {
+		const goWarm = `package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Split(bufio.ScanWords)
+	var sum int64
+	for sc.Scan() {
+		v, _ := strconv.ParseInt(strings.TrimSpace(sc.Text()), 10, 64)
+		sum += v
+	}
+	fmt.Println(sum)
+}
+`
+		req := judge.Request{
+			Language:    "go",
+			Source:      goWarm,
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		}
+		// 预热一次容器页缓存后统计 5 次编译耗时。
+		if warm, err := runner.Judge(t.Context(), req); err != nil || warm.Verdict != "AC" {
+			t.Fatalf("warmup failed: err=%v report=%+v", err, warm)
+		}
+		samples := make([]time.Duration, 0, 5)
+		for range 5 {
+			report, err := runner.Judge(t.Context(), req)
+			if err != nil || report.Verdict != "AC" {
+				t.Fatalf("warm compile run failed: err=%v report=%+v", err, report)
+			}
+			samples = append(samples, report.CompileDuration)
+		}
+		slices.Sort(samples)
+		p50 := samples[len(samples)/2]
+		p95 := samples[len(samples)-1]
+		t.Logf("Go warm compile samples=%v p50=%v p95=%v", samples, p50, p95)
+		if p95 >= 500*time.Millisecond {
+			t.Fatalf("Go warm compile p95 = %v, want < 500ms", p95)
+		}
+	})
+}

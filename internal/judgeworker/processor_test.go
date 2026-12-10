@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -636,5 +638,130 @@ func TestProcessorDeadLetterInProcessCoreGRPC(t *testing.T) {
 	// 3. 不存在的 job_id 经真实 Kratos gRPC 错误返回 Reject。
 	if got := proc.ProcessDeadLetter(t.Context(), mustJobBody(t, strings.Repeat("C", 26))); got != judgeworker.OutcomeReject {
 		t.Fatalf("missing DLQ job -> %v, want Reject", got)
+	}
+}
+
+type capturedLog struct {
+	msg   string
+	attrs map[string]any
+}
+
+type captureLogHandler struct {
+	mu      sync.Mutex
+	records []capturedLog
+}
+
+func (h *captureLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *captureLogHandler) WithAttrs([]slog.Attr) slog.Handler      { return h }
+func (h *captureLogHandler) WithGroup(string) slog.Handler           { return h }
+func (h *captureLogHandler) Handle(_ context.Context, r slog.Record) error {
+	attrs := make(map[string]any)
+	r.Attrs(func(a slog.Attr) bool {
+		attrs[a.Key] = a.Value.Any()
+		return true
+	})
+	h.mu.Lock()
+	h.records = append(h.records, capturedLog{msg: r.Message, attrs: attrs})
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *captureLogHandler) findReported() []capturedLog {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []capturedLog
+	for _, rec := range h.records {
+		if rec.msg == "judge result reported" {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+func TestProcessorTimingLogs(t *testing.T) {
+	handler := &captureLogHandler{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(handler))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	const subID = "SUBMISSION0000000000000001"
+	const verID = "01K00000000000000000000101"
+
+	client := &stubSubmissionClient{
+		getTask: func(context.Context, *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
+			return &v1.GetJudgeTaskResponse{
+				JobId: testJobID, SubmissionId: subID, ProblemVersionId: verID,
+				Language: "go", Source: "package main\nfunc main(){}\n", State: "queued",
+				Mode: "stdin_stdout", TimeLimitMs: 1500, MemoryLimitKb: 65536,
+			}, nil
+		},
+		listCases: func(context.Context, *v1.ListProblemVersionTestCasesRequest) (*v1.ListProblemVersionTestCasesResponse, error) {
+			return &v1.ListProblemVersionTestCasesResponse{
+				TestCases: []*v1.JudgeTestCase{{Kind: "sample", Ordinal: 1, Input: "1\n", Expected: "1\n"}},
+			}, nil
+		},
+		reportRes: func(context.Context, *v1.ReportJudgeResultRequest) (*v1.ReportJudgeResultResponse, error) {
+			time.Sleep(5 * time.Millisecond)
+			return &v1.ReportJudgeResultResponse{Applied: true}, nil
+		},
+	}
+	exec := &stubExecutor{
+		fn: func(context.Context, judge.Request) (judge.Report, error) {
+			return judge.Report{
+				Verdict:         "AC",
+				TimeMS:          12,
+				MemoryKB:        2048,
+				PassedCases:     1,
+				TotalCases:      1,
+				CompileDuration: 45 * time.Millisecond,
+				ExecDuration:    18 * time.Millisecond,
+			}, nil
+		},
+	}
+
+	proc := judgeworker.NewProcessor(client, exec, judgeworker.NewCaseCache(judgeworker.DefaultCacheBytes))
+
+	// 第一次执行：用例未命中缓存。
+	if got := proc.ProcessMessage(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeAck {
+		t.Fatalf("first run -> %v, want Ack", got)
+	}
+	// 第二次执行：同版本用例命中缓存。
+	if got := proc.ProcessMessage(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeAck {
+		t.Fatalf("second run -> %v, want Ack", got)
+	}
+
+	logs := handler.findReported()
+	if len(logs) != 2 {
+		t.Fatalf("expected 2 reported logs, got %d", len(logs))
+	}
+	for i, rec := range logs {
+		wantCacheHit := i == 1
+		if rec.attrs["job_id"] != testJobID ||
+			rec.attrs["submission_id"] != subID ||
+			rec.attrs["language"] != "go" ||
+			rec.attrs["cache_hit"] != wantCacheHit ||
+			rec.attrs["compile_ms"] != int64(45) ||
+			rec.attrs["exec_ms"] != int64(18) {
+			t.Fatalf("log[%d] attrs mismatch: %#v", i, rec.attrs)
+		}
+		reportMS, ok := rec.attrs["report_ms"].(int64)
+		if !ok || reportMS < 4 {
+			t.Fatalf("log[%d] report_ms=%v, want >= 4", i, rec.attrs["report_ms"])
+		}
+		totalMS, ok := rec.attrs["total_ms"].(int64)
+		if !ok || totalMS < reportMS {
+			t.Fatalf("log[%d] total_ms=%v, want >= report_ms (%d)", i, rec.attrs["total_ms"], reportMS)
+		}
+		receivedAt, err := time.Parse(time.RFC3339Nano, rec.attrs["received_at"].(string))
+		if err != nil {
+			t.Fatalf("log[%d] invalid received_at: %v", i, err)
+		}
+		reportedAt, err := time.Parse(time.RFC3339Nano, rec.attrs["reported_at"].(string))
+		if err != nil {
+			t.Fatalf("log[%d] invalid reported_at: %v", i, err)
+		}
+		if reportedAt.Before(receivedAt) {
+			t.Fatalf("log[%d] reported_at %v before received_at %v", i, reportedAt, receivedAt)
+		}
 	}
 }

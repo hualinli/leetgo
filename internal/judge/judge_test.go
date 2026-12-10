@@ -584,3 +584,56 @@ func TestJudgeBlockingSlotAcquisitionAndCancellation(t *testing.T) {
 		t.Fatalf("second Judge err = %v", err)
 	}
 }
+
+func TestJudgePhaseDurations(t *testing.T) {
+	runner := NewRunner(fakeExecutor(func(_ context.Context, method string, req, reply any) error {
+		if method == "/pb.Executor/FileDelete" {
+			return nil
+		}
+		cmd := req.(*judgepb.Request).GetCmd()[0]
+		if len(cmd.GetCopyOutCached()) > 0 {
+			time.Sleep(5 * time.Millisecond)
+			reply.(*judgepb.Response).Results = []*judgepb.Result{{
+				Status:  judgepb.Result_STATUS_ACCEPTED,
+				FileIds: map[string]string{"main": "bin-timing"},
+			}}
+			return nil
+		}
+		time.Sleep(5 * time.Millisecond)
+		reply.(*judgepb.Response).Results = []*judgepb.Result{{
+			Status: judgepb.Result_STATUS_ACCEPTED,
+			Time:   uint64(time.Millisecond),
+			Memory: 1024 * 1024,
+			Files:  map[string][]byte{"stdout": []byte("ok\n")},
+		}}
+		return nil
+	}), "", "/usr/bin/python3")
+
+	goReport, err := runner.Judge(t.Context(), Request{
+		Language:    "go",
+		Source:      "package main\nfunc main(){}",
+		Cases:       []TestCase{{Kind: "sample", Ordinal: 1, Input: "", Expected: "ok"}},
+		CPULimit:    time.Second,
+		MemoryLimit: 64 << 20,
+	})
+	if err != nil {
+		t.Fatalf("go Judge err = %v", err)
+	}
+	if goReport.CompileDuration < 4*time.Millisecond || goReport.ExecDuration < 4*time.Millisecond {
+		t.Fatalf("expected non-zero Go phase durations, got compile=%v exec=%v", goReport.CompileDuration, goReport.ExecDuration)
+	}
+
+	pyReport, err := runner.Judge(t.Context(), Request{
+		Language:    "python",
+		Source:      "print('ok')",
+		Cases:       []TestCase{{Kind: "sample", Ordinal: 1, Input: "", Expected: "ok"}},
+		CPULimit:    time.Second,
+		MemoryLimit: 64 << 20,
+	})
+	if err != nil {
+		t.Fatalf("python Judge err = %v", err)
+	}
+	if pyReport.CompileDuration != 0 || pyReport.ExecDuration < 4*time.Millisecond {
+		t.Fatalf("unexpected Python phase durations: compile=%v exec=%v", pyReport.CompileDuration, pyReport.ExecDuration)
+	}
+}
