@@ -14,7 +14,7 @@
 | 链路 | 浏览器 → `api` → `go-judge`（同步返回） | 浏览器 → `api` → `core`（Outbox）→ RabbitMQ → `judge-worker` → `go-judge` → `core` |
 | 用例范围 | 公开样例或自定义 stdin（默认空）。失败重跑使用页面传入的输入，试跑接口无需读取隐藏用例库 | 全量用例（公开样例 + 隐藏/边界/攻击性用例） |
 | 持久化 | 不写 `submission` 表 | 写入 `submission` 与 `judge_job`，锁定不可变 `problem_version_id` |
-| 过载保护 | Redis 按用户限流（10 次/60s）+ `api` 进程内并发槽（满则 429） | 提交限流与 10s 同代码防重（已落地）+ RabbitMQ 队列削峰 + Worker 水平扩容 |
+| 过载保护 | Redis 按用户限流（10 次/60s）+ 每个 `api` 进程 2 个沙箱并发槽（满则 429） | 提交限流与 10s 同代码防重（已落地）+ RabbitMQ 队列削峰 + Worker 水平扩容 |
 | 沙箱池隔离 | 生产环境使用独立试跑 `go-judge` 池 | 生产环境使用独立正式判题 `go-judge` 池，避免被高频试跑挤占 |
 | 失败展示 | 展示各样例输出与编译耗时；多样例超总预算（22s）返回已完成部分 | **首个失败即停**，返回首个失败用例的输入/期望/实际/stderr（I10，单字段按 4KB 做 UTF-8 安全截断） |
 
@@ -69,7 +69,7 @@ sequenceDiagram
   * 影响行数为 0 说明已被先前的投递写过终态，`core` 不覆盖也不会触发状态表写入，且仍返回成功确认供 Worker 安全 ACK。
 * **终态推送**：
   * PostgreSQL 成功写入 `judged` 或 `failed` 后，`core` 异步向 Redis Pub/Sub 按提交 ID 广播通知。重复回写不广播，Redis 发布失败不影响裁决。
-  * `GET /v1/submissions/{id}/events` 使用 Bearer Token，沿用详情接口的归属校验。已终态直接发送 `terminal` 事件并结束，排队时等待 Redis 确认订阅后再读一次 `core`。事件的 `data` 是详情接口同格式的 JSON。
+  * `GET /v1/submissions/{id}/events` 使用 Bearer Token，沿用详情接口的归属校验。已终态直接发送 `terminal` 事件并结束，排队时等待 Redis 确认订阅后再读一次 `core`。事件的 `data` 是详情接口同格式的 JSON。当前每条 SSE 连接各自 `SUBSCRIBE` 一个按提交 ID 命名的频道（`internal/submission/events`），go-redis 会为每个订阅占用一条独立连接，因此 Redis 连接数随并发 SSE 线性增长，演进方向是每个 `api` 实例单订阅 + 进程内扇出。
   * 等待期间每 10 秒发送注释心跳，默认等待 20 秒后再查一次状态并结束连接。Redis 订阅失败时立即结束流，订阅中断时先查一次状态再结束。浏览器断线后先查详情，仍未完成时退避重连。反向代理需关闭该端点的响应缓冲。
 
 ---
@@ -91,9 +91,9 @@ sequenceDiagram
 
 ### 3.2 消费参数与优雅停机
 
-* **prefetch**：每个 `judge-worker` 按关联 `go-judge` 的 `-parallelism` 设置 `basic_qos(prefetch = parallelism)`，匹配执行槽位，避免编译期槽位空转或过度积压内存。
+* **prefetch 与并发槽**：`judge-worker` 读取 `JUDGE_CONCURRENCY`（默认 2），同时作为主队列 `basic_qos(prefetch)`、消费协程数和执行器槽位数。部署时应与对应 `go-judge` 的 `-parallelism` 保持一致（本地 compose 为 2），否则多出的任务只会在 `go-judge` 内部排队。
 * **连接与双通道协同规范**：`judge-worker` 每进程 1 个 AMQP connection，同一连接内主队列（`Qos(Concurrency)`）与死信队列（`Qos(1)`）使用独立 channel；任一 channel 异常断开或收到停机信号时通过派生 `connCtx` 同时取消两边订阅，防止单侧退出引发 `Wait()` 死锁；发布与消费亦保持独立 channel。
-* **优雅停机**：收到 `SIGTERM` → `consumer.cancel` 停止拉新任务 → 等待在飞判题完成并回写 ACK → 关闭 channel/connection。
+* **优雅停机**：收到 `SIGTERM` → `consumer.cancel` 停止拉新任务 → 等待在飞判题完成并回写 ACK（默认宽限 30s，从收到停机信号 / 连接开始关闭时计时）→ 关闭 channel/connection；未开始的任务用 `nack(true)` 归还队列。
 
 ### 3.3 故障兜底矩阵
 
@@ -105,7 +105,7 @@ sequenceDiagram
 | `core` 回写成功，但 Worker 发 `basic.ack` 前断网 | MQ 重投后被 `core` 幂等逻辑吸收，不覆盖已有终态 |
 | Worker 被硬杀导致 `fileId` 未清理 | `go-judge` 启动参数 `-file-timeout=2m` 自动回收 `/dev/shm` 孤儿文件 |
 
-> **当前 Outbox 实现的并发演进注记**：当前 `internal/data/judge_job.go` 在 PG 事务内持行锁等待 MQ Confirm（超时 2s），且 `Dispatcher` 单进程串行发消息。早期流量下简单可靠；高并发演进时将 `Publisher` 升级为 **AMQP channel 池**，并把 DB 短事务与 MQ 网络确认解耦，避免 MQ 抖动占住数据库连接池。
+> **当前 Outbox 实现的并发演进注记**：`internal/data/judge_job.go` 在 PG 事务内持行锁等待 MQ Confirm；`internal/submission/queue/dispatcher.go` 用容量为 1 的信号量独占共享 AMQP channel，每次尝试（含排队等信号量）超时 2s。因此**每个 `core` 实例同一时刻只有一条发布在等待确认**，并发提交在信号量上排队，`POST /v1/submissions` 的延迟包含这段等待；超时的任务留给分发器补投。早期流量下简单可靠，但单实例发布吞吐上限约为 1 /（一次事务 + Confirm 往返耗时），是压测时首先要验证的瓶颈（见 [`benchmark.md`](benchmark.md)）。演进方向：`Publisher` 升级为 **AMQP channel 池**，并把 DB 短事务与 MQ 网络确认解耦。
 
 ### 3.4 防重复提交与限流（已落地）
 
@@ -127,27 +127,28 @@ sequenceDiagram
 | `Accepted` | 继续比对输出（一致 `AC`，不一致 `WA`） |
 | `Time Limit Exceeded` | `TLE` |
 | `Memory Limit Exceeded` | `MLE` |
-| `Output Limit Exceeded` | `OLE`（或 `RE(output_limit)`） |
-| `Signalled` / `Nonzero Exit Status` | `RE` |
-| `Dangerous Syscall`（seccomp 拦截） | `RE(seccomp)` |
-| `Internal Error` | 系统错误，不落终态裁决，触发重试 |
+| `Output Limit Exceeded` | `OLE` |
+| `Signalled` / `Nonzero Exit Status` / `Dangerous Syscall` | `RE`（当前不单独区分 seccomp 拦截） |
+| `File Error` / 其他未知状态 / RPC 失败 | 执行器错误，不落终态裁决；正式判题按瞬时故障退避重试，超过投递上限进入死信收口为 `SE` |
+
+> 编译阶段：Go 编译超出 CPU / 内存 / 输出限制时保留 `TLE / MLE / OLE`，其余失败判 `CE`；Python 仅在第一个用例以非零退出且 stderr 为 `SyntaxError / IndentationError / TabError` 时判 `CE`。
 
 ### 4.2 资源限制与关键配置
 
 | 项 | 默认基线 | go-judge 参数 / 字段 | 说明 |
 |---|---|---|---|
-| CPU 时间 | 单用例 2s（按题目配置，Python 可乘语言系数） | `cpuLimit`（ns） | 仅计子进程纯 CPU 时间 |
-| 墙钟时间 | 单用例 10s（编译 13s） | `clockLimit`（ns） | 拦截 `sleep(1000)` 类挂死 |
-| 内存限制 | 256MB（按题目配置） | `memoryLimit`（byte） | 依赖宿主机内核 ≥ 5.19 的 `memory.peak` 精确计量 |
-| 进程数 | 64 | `procLimit` | 防 fork bomb |
-| 单次输出 | 64KB | `Collector.max` | 防大输出打爆内存 |
-| 临时磁盘 | 64MB | `-tmp-fs-param` | 服务级参数 |
-| 安全底线 | 必开 | `-no-fallback`、`-auth-token`、`-file-timeout=2m` | 禁 cgroup 静默降级、防未授权访问、防 `/dev/shm` 泄漏 |
+| CPU 时间 | 正式判题取题目 `time_limit_ms`；样例试跑取题目限制但不超过 2s；自由试跑固定 1s；Go 编译 10s。暂无语言系数 | `cpuLimit`（ns） | 仅计子进程纯 CPU 时间 |
+| 墙钟时间 | 运行取 `max(2×CPU, CPU+2s)`，gRPC 调用再多留 2s；Go 编译 13s | `clockLimit`（ns） | 拦截 `sleep(1000)` 类挂死 |
+| 内存限制 | 正式判题取题目 `memory_limit_kb`；样例试跑不超过 256MB；自由试跑 64MB；Go 编译 512MB | `memoryLimit`（byte） | 依赖宿主机内核 ≥ 5.19 的 `memory.peak` 精确计量 |
+| 进程数 | Go 编译 64，Go 运行 16（`GOMAXPROCS=2`），Python 运行 1 | `procLimit` | 防 fork bomb |
+| 单次输出 | stdout / stderr 各 64KB；编译产物上限 32MB | `Collector.max` / `copyOutMax` | 防大输出打爆内存 |
+| 临时磁盘 | 当前未配置，使用 `go-judge` 默认值 | `-tmp-fs-param` | 服务级参数，待生产化时显式设定 |
+| 安全底线 | 本地 compose 已开 `-no-fallback`、`-file-timeout=2m`、`-parallelism=2`；`-auth-token` 客户端已支持（`GO_JUDGE_TOKEN`），compose 尚未开启 | `-no-fallback`、`-auth-token`、`-file-timeout=2m` | 禁 cgroup 静默降级、防未授权访问、防 `/dev/shm` 泄漏；镜像 digest 尚未锁定（M2 待办） |
 
 ### 4.3 语言执行基线（v1 仅 Go 与 Python）
 
-* **Go**：执行镜像在构建期预热常用标准库到只读目录 `/usr/local/share/leetgo-go-cache`；编译脚本每次将只读缓存复制到本次沙箱工作目录的 `GOCACHE`（兼顾编译速度与请求隔离），`CGO_ENABLED=0`、禁用网络与外部依赖，编译一次后复用 `fileId` 执行各用例。
-* **Python 3**：直接用 `python3` 执行源码，不单独做 `py_compile`，捕获 `SyntaxError` 判 `CE`。
+* **Go**：执行镜像在构建期预热常用标准库到只读目录 `/usr/local/share/leetgo-go-cache`；编译脚本每次将只读缓存复制到本次沙箱工作目录的 `GOCACHE`（兼顾编译速度与请求隔离），`CGO_ENABLED=0`、禁用网络与外部依赖，编译一次后复用 `fileId` 执行各用例，运行时设 `GOMAXPROCS=2`。
+* **Python 3**：直接用 `python3` 执行源码，不单独做 `py_compile`，首个用例出现 `SyntaxError / IndentationError / TabError` 判 `CE`。
 
 ---
 

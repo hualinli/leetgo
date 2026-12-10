@@ -77,8 +77,8 @@ sequenceDiagram
 
 ### Q2：当前 `publishJob` 在 PostgreSQL 事务里等待 RabbitMQ Confirm，高并发下有什么隐患？
 * **坦诚点出当前代码的真实边界**（面试极加分！）：
-  1. **事务内做网络 IO**：[judge_job.go](../../internal/data/judge_job.go) 当前在 `pgx.BeginFunc` 里持行锁调用 `publish`（超时上限 2 秒）；如果 RabbitMQ 响应变慢，每条并发提交都会占住一条 PG 连接和行锁长达 2 秒，高并发下可能拖慢数据库连接池。
-  2. **单 channel 串行发布**：[dispatcher.go](../../internal/submission/queue/dispatcher.go) 的 `d.inUse`（容量 1）让单个 `core` 实例一次只等一条消息的 Confirm。
+  1. **事务内做网络 IO**：[judge_job.go](../../internal/data/judge_job.go) 当前在 `pgx.BeginFunc` 里持行锁调用 `publish`；如果 RabbitMQ 响应变慢，这条事务会占住一条 PG 连接和行锁，直到确认返回或 2 秒超时（超时在 `dispatcher.go` 的 `tryPublish` 里设置）。
+  2. **单 channel 串行发布**：[dispatcher.go](../../internal/submission/queue/dispatcher.go) 的 `d.inUse`（容量 1）让单个 `core` 实例一次只等一条消息的 Confirm。正因为串行，同一时刻只有一条发布事务占连接，**真正的问题是吞吐**：并发提交在信号量上排队，`POST /v1/submissions` 延迟随排队增长，单实例发布吞吐上限约为 1 /（事务 + Confirm 往返耗时）；排队超过 2 秒的任务会放弃同步发布，交给分发器补投。
 * **为什么现在这样写 & 怎么演进**：早期并发量下「持锁发布 + 立刻标记」逻辑最简、几乎零重复发；吞吐上涨后，演进为 **AMQP channel 池** + **解耦长事务**（改为短事务写入租约时间 `publishing_until` 后立即释放 DB 连接，发完 MQ Confirm 再开一个短事务写 `published_at`）。
 
 ### Q3：为什么只发 `{"job_id":"..."}`（瘦消息），不把代码和用例塞进 RabbitMQ？

@@ -14,9 +14,9 @@
 
 - `internal/{biz,data,service}` —— core 的领域层，唯一连 PostgreSQL。
 - `internal/auth/{biz,data,service,gateway}` —— api 进程内的鉴权子系统，通过 `gateway` 用 gRPC 访问 core。
-- `internal/submission/{gateway,queue}` —— 提交的跨进程薄链路：api 侧的 `gateway` 走内部 gRPC，core 侧的 `queue` 发布判题任务；提交数据仍在 `internal/{biz,data,service}`。
+- `internal/submission/{gateway,queue,events}` —— 提交的跨进程薄链路：api 侧的 `gateway` 走内部 gRPC，core 侧的 `queue` 发布判题任务，`events` 用 Redis Pub/Sub 传递判题终态通知；提交数据仍在 `internal/{biz,data,service}`。
 
-`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/judge` 由 api（试跑）与 judge-worker（正式判题）共用；`internal/submission/queue` 由 core（发布）与 judge-worker（共用拓扑与消息体）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
+`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/judge` 由 api（试跑）与 judge-worker（正式判题）共用；`internal/submission/queue` 由 core（发布）与 judge-worker（共用拓扑与消息体）共用；`internal/submission/events` 由 core（发布终态通知）与 api（SSE 订阅）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
 
 | 路径 | 内容 | 进程 |
 |---|---|---|
@@ -37,8 +37,9 @@
 | `internal/auth/service/` | `auth.v1` 实现；`problem/gateway` 与 `submission/gateway` 也用它校验身份 | api |
 | `internal/auth/gateway/` | 用 gRPC 调 core，实现 `biz.Users` | api |
 | `internal/problem/gateway/` | `Problems`（`problem.v1` 透传与管理员权限校验）、`Runs`（试跑编排）、`RunLimiter`（Redis 限流） | api |
-| `internal/submission/gateway/` | `Submissions`：校验登录用户后调用 core 的 `InternalSubmissionService` | api |
+| `internal/submission/gateway/` | `Submissions`：校验登录用户后调用 core 的 `InternalSubmissionService`；提交限流与防重（Redis Lua）；`SubmissionEvents`：判题终态 SSE 端点 | api |
 | `internal/submission/queue/` | 判题任务发布、补投与 RabbitMQ 拓扑声明 | core（发布）、judge-worker（共用拓扑） |
+| `internal/submission/events/` | 判题终态的 Redis Pub/Sub 发布与按提交订阅 | core（发布）、api（SSE 订阅） |
 | `internal/judge/` | go-judge gRPC 客户端、Python / Go 运行与正式判题逻辑。`judgepb/` 是 go-judge 的 proto 副本，不是自家契约 | api（试跑）、judge-worker（正式判题） |
 | `internal/judgeworker/` | 判题消费编排、按版本只读 LRU 用例缓存与优雅停机，只调 core 内部 gRPC 与 `internal/judge` | judge-worker |
 | `internal/mail/` | RabbitMQ 发布者、消费者与模拟发送器 | api（发布）、mail-worker（消费） |
