@@ -19,12 +19,12 @@ LeetGo 是一个基于 Go（Kratos v3）+ `go-judge` + React 19 构建的在线�
 
 ### 规划与开发中（M2–M3，详见 [`docs/roadmap.md`](docs/roadmap.md)）
 
-* **M2 判题加固与实时体验**：判题器安全回归自测集与耗时打点。
+* **M2 判题加固与实时体验**：判题器安全回归自测集、分阶段耗时打点与执行器加固。
+* **M2.5 可运维、可证明**：一键启动全栈、CI、生产迁移入口、可观测、压测与故障注入报告（方案见 [`docs/design/benchmark.md`](docs/design/benchmark.md)）、题库扩充与上线演示。
 * **M3 AI 特色能力（独立 `agent` 服务）**：
-  * **辅助 Debug（首个里程碑）**：用户选中一次 WA 提交后，由 Eino 编排沙箱对拍，给出可重放的反例和针对提交快照的行级提示；
-  * **免爬虫自动化出题与边界攻击性样例**（管理员后台触发，用户侧无感）：结构化契约 + 双解沙箱对拍 + 典型错解卡点检验 + 盲解往返验证；
-  * **多级渐进式提示 FSM**：从 tag 到题解 L1–L5 分级引导；
-  * **沙箱硬裁决 + LLM Hack 复核**：AC 后异步验证候选反例，管理员审核后随新版本发布，历史提交保留原裁决；
+  * **WA 诊断（必做）**：用户选中一次 WA 提交后，由 Eino 编排沙箱对拍，给出可重放的反例和针对提交快照的行级提示，并产出评测报告；
+  * **多级渐进式提示 FSM（可选）**：从 tag 到题解 L1–L5 分级引导；
+  * **自动化出题、LLM Hack 复核（延后到远期）**：保留设计，待 WA 诊断稳定后再排期。
 * **远期演进**：刷题统计、专题课程与按知识点追踪的学习计划。
 
 ---
@@ -99,6 +99,7 @@ openapi.yaml          由 proto 生成的公开 HTTP OpenAPI 契约
 | [`docs/design/judge.md`](docs/design/judge.md) | 试跑与正式判题链路、消息拓扑与 `go-judge` 配置 |
 | [`docs/design/data.md`](docs/design/data.md) | 存储分工、核心表不变量与迁移纪律 |
 | [`docs/design/ai.md`](docs/design/ai.md) | AI 自动化出题、渐进式提示、LLM Hack 复核与辅助 Debug |
+| [`docs/design/benchmark.md`](docs/design/benchmark.md) | 容量模型、压测场景与指标、故障注入与报告模板 |
 | [`docs/notes/`](docs/notes/) | 技术选型取舍与模块复盘笔记（鉴权、Outbox、判题闭环与死信兜底） |
 | [`web/README.md`](web/README.md) | 前端技术栈、路由与本地命令 |
 | [`AGENTS.md`](AGENTS.md) | 仓库代码规范、分层约束与生成物规则 |

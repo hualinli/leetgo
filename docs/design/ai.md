@@ -2,6 +2,7 @@
 
 > 对应 [`architecture.md`](../architecture.md) 中的 AI 特色能力设计。
 > **核心主线**：**确定性沙箱（`go-judge`）× LLM Agent 的可执行验证闭环**。M3 计划在独立的 `agent` 进程内使用 Eino 编排，通过内部 gRPC 读写 `core`、通过 gRPC 调用 `go-judge`；`agent` 故障或限流时**绝不影响核心刷题与判题**（I10）。
+> **排期**（见 [`roadmap.md`](../roadmap.md#m3ai-特色能力闭环独立-agent-服务)）：第 5 节 WA 诊断为必做；第 3 节渐进式提示为可选；第 2 节自动化出题与第 4 节 Hack 复核延后到远期，设计保留。
 
 ---
 

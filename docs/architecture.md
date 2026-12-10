@@ -13,6 +13,7 @@
 | 判题主链路与 go-judge 沙箱设计 | [`design/judge.md`](design/judge.md) |
 | 数据设计原则与迁移纪律 | [`design/data.md`](design/data.md) |
 | 精选 AI 能力设计（提示 FSM / 对抗用例） | [`design/ai.md`](design/ai.md) |
+| 容量模型、压测与故障注入 | [`design/benchmark.md`](design/benchmark.md) |
 | 部署拓扑与安全隔离原则 | [`guide/deploy.md`](guide/deploy.md) |
 | 选型取舍与个人复盘笔记 | [`notes/`](notes/) |
 
@@ -33,7 +34,7 @@
 2. **题库与版本化管理**：公开题库分页与标签筛选、管理员发布/编辑/下架题目；编辑生成不可变新版本，下架保留历史提交可追溯性。
 3. **同步代码试跑（Run）**：支持 Python / Go 公开样例与自定义 stdin 自由运行，走 `go-judge` 沙箱秒级同步返回，不污染提交历史。
 4. **异步正式判题（Submit）**：提交与判题任务同事务落库（Outbox），经 RabbitMQ 由独立 Worker 在沙箱全量判题；首个失败即停并返回失败诊断，幂等写回终态，通过 SSE 通知页面。
-5. **AI 特色能力（M3，首个里程碑为 Eino 编排的 WA 诊断）**：
+5. **AI 特色能力（M3，必做项为 Eino 编排的 WA 诊断与评测；渐进式提示可选；自动化出题与 Hack 复核延后到远期，设计保留如下）**：
    * **自动化出题与边界攻击性样例生成**（管理员后台异步触发，用户侧无感）：免爬虫，基于 LLM 记忆还原题目并生成边界/极端攻击性样例；通过「结构化契约（可选多模型交叉比对）→ 暴力解与最优解沙箱对拍 → 常见错解卡点检验 → 盲解往返验证 → 失败回环修复」抵御幻觉，验证通过后落草稿供管理员发布。
    * **渐进式提示**：从 tag / 思路方向 → 核心不变量 → 行级微提示 → 伪代码 → 完整题解的多级确定性 FSM 提示。
    * **沙箱硬裁决 + LLM Hack 复核**：`go-judge` 负责确定性底线裁决；用例全过后可由 LLM 提出 Hack 反例并送沙箱与标程对拍验证（验证后交管理员审核，通过后随新题目版本发布，历史 AC 保留），外加可选非阻断 AI 代码点评。
@@ -140,7 +141,7 @@ flowchart LR
 
 按瓶颈出现顺序演进，早期不提前引入复杂度：
 
-1. **阶段 1（当前 / M1）**：无状态 `core` 多副本（依靠 `FOR UPDATE SKIP LOCKED` 防止多副本重复补投 Outbox）+ `judge-worker` / `go-judge` 按队列积压水平扩容。
+1. **阶段 1（当前）**：无状态 `core` 多副本（依靠 `FOR UPDATE SKIP LOCKED` 防止多副本重复补投 Outbox）+ `judge-worker` / `go-judge` 按队列积压水平扩容。
 2. **阶段 2（吞吐继续上升）**：`core` 的 MQ `Publisher` 改为 AMQP channel 池并解耦数据库事务内的网络 Confirm 等待；Worker 回写终态改为投递 `q judge.result` 队列，由 `core` 按可控并发批量消费落库削峰。
 3. **阶段 3（比赛级瞬时洪峰）**：将判题写入域（`submission` / `judge_job`）连同独立 PostgreSQL 实例一起从 `core` 拆出，实现物理写隔离。
 
@@ -168,7 +169,8 @@ flowchart LR
 
 | 阶段 | 组件 / 能力 | 用途 |
 |---|---|---|
-| M2 | 结构化日志（`slog`）+ 关键耗时/队列指标 | 定位判题各阶段耗时与异常 |
+| M2 | 判题各阶段耗时打点（沿用已在各进程入口与判题/提交链路使用的 `log/slog` 结构化日志） | 定位编译、排队、执行与回写耗时 |
+| M2.5（待确认） | Prometheus 指标端点 + Grafana 看板、健康检查、k6 压测脚本 | 压测与故障注入的量化依据，见 [`design/benchmark.md`](design/benchmark.md) |
 | M3 | Eino ADK + LLM API + 沙箱对拍工具 | 自动化出题与造样例、渐进式提示 FSM、LLM Hack 复核、辅助 Debug |
 | 远期可选 | S3 兼容对象存储 / OTel 全链路追踪 | 超大用例体量外置 / 多服务分布式链路排查 |
 

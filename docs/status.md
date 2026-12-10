@@ -6,7 +6,7 @@
 
 ## 当前焦点：M2 判题加固、实时体验与后台完善
 
-M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环均已落地，判题终态推送已完成，当前聚焦判题器回归自测与耗时打点（详见 [`roadmap.md`](roadmap.md#m2判题加固实时体验与可观测进行中)）：
+M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环均已落地，判题终态推送已完成，当前聚焦判题器回归自测与耗时打点，收尾后进入 M2.5（详见 [`roadmap.md`](roadmap.md#m2判题加固实时体验与可观测进行中)）：
 
 * [x] **队列容错与死信兜底**：`judge.submit.normal` 配 `x-delivery-limit=3`、`at-least-once` 死信与 `reject-publish`，`judge-worker` 按 `x-delivery-count` 指数退避 `basic.reject(true)` 并消费 `judge.dead` 原子收口 `failed / SE`（停机宽限计时已修复为连接关闭后触发）
 * [x] **做题状态与提交历史闭环**：`user_problem_status` 稀疏表 + 终态可写 CTE 单调更新；公开状态与提交摘要游标分页接口；前端首页方案 A 状态列与按 AC 时间倒序「已通过」Tab、题面文字勋章及左侧「提交记录」分页与代码详情查看
@@ -15,7 +15,22 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 * [x] **判题终态 SSE 推送**：`core` 终态落库后经 Redis Pub/Sub 广播提交 ID，`api` 提供 `GET /v1/submissions/{id}/events`（归属校验、订阅后重查、心跳与断线查详情退避重连）
 * [x] **自定义输入与失败用例重跑**：自由试跑支持自定义 stdin（64 KiB 上限、禁 NUL），前端支持失败用例一键带入重跑当前代码
 * [x] **Outbox 15 秒空闲兜底扫描**：`Dispatcher` 启动即扫描、失败即刻唤醒、报错 3 秒退避、空闲每 15 秒扫未发布任务，覆盖多实例宕机恢复窗口
-* [ ] **判题器回归自测集与耗时打点**：补齐判题器安全回归自测集（`AC/WA/TLE/MLE/RE/CE/OLE/fork bomb/sleep`），记录编译、排队、执行与回写耗时日志
+* [x] **题目页体验打磨**：题面 Markdown（禁用原始 HTML）与按需懒加载 KaTeX、可拖动分栏、按裁决着色、语言与试跑方式分段按钮及编辑器快捷键、统一顶栏、路由懒加载与 CodeMirror 独立 chunk、题库加载骨架
+* [ ] **判题器回归自测集与耗时打点**：补齐判题器安全回归自测集（`AC/WA/TLE/MLE/RE/CE/OLE/fork bomb/sleep`），按 [`design/benchmark.md`](design/benchmark.md#3-打点字段) 补 worker 侧打点字段
+* [ ] **执行器加固**：锁定 `go-judge` 镜像 digest（当前 `FROM criyle/go-judge` 未固定版本），compose 开启 `-auth-token` 并显式设定 `-tmp-fs-param`
+
+## 下一阶段：M2.5 可运维、可证明
+
+详见 [`roadmap.md`](roadmap.md#m25可运维可证明生产化与压测)，标「待确认」的项开工前先确认。
+
+* [ ] compose `app` profile 一键启动全栈
+* [ ] GitHub Actions CI（Go 测试 + `make test-pg` + buf + 生成物漂移 + web 检查）
+* [ ] `core` 只迁移不启动的迁移入口与生产迁移步骤
+* [ ] 可观测（待确认：Prometheus + Grafana）与健康检查
+* [ ] 压测与故障注入报告（至少一轮优化前后对比）
+* [ ] 种子题扩充到 20～30 道
+* [ ] 上线演示（待确认）
+* [ ] 真实邮件发送与浏览器会话加固（待确认）
 
 ---
 
