@@ -24,6 +24,11 @@ type JobMessage struct {
 }
 
 type Publisher struct {
+	sessions [2]publishSession
+}
+
+// 独立连接隔离 basic.return 和超时关闭 socket 的影响。
+type publishSession struct {
 	url      string             // RabbitMQ 连接 URL
 	conn     *amqp.Connection   // RabbitMQ 连接
 	socket   net.Conn           // RabbitMQ 连接的 socket
@@ -38,13 +43,21 @@ func NewPublisher(url string) (*Publisher, error) {
 	if _, err := amqp.ParseURI(url); err != nil {
 		return nil, errors.New("invalid rabbitmq URL")
 	}
-	return &Publisher{url: url}, nil
+	p := &Publisher{}
+	for i := range p.sessions {
+		p.sessions[i].url = url
+	}
+	return p, nil
 }
 
-func (p *Publisher) Close() { p.disconnect() }
+func (p *Publisher) Close() {
+	for i := range p.sessions {
+		p.sessions[i].disconnect()
+	}
+}
 
 // 将提交任务发布到队列中。
-func (p *Publisher) publish(ctx context.Context, id string) error {
+func (p *publishSession) publish(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -72,7 +85,7 @@ func (p *Publisher) publish(ctx context.Context, id string) error {
 	return err
 }
 
-func (p *Publisher) waitForConfirm(ctx context.Context, confirmation *amqp.DeferredConfirmation) error {
+func (p *publishSession) waitForConfirm(ctx context.Context, confirmation *amqp.DeferredConfirmation) error {
 	accepted, err := confirmation.WaitContext(ctx)
 	if err != nil {
 		return err
@@ -91,7 +104,7 @@ func (p *Publisher) waitForConfirm(ctx context.Context, confirmation *amqp.Defer
 	return nil
 }
 
-func (p *Publisher) connect(ctx context.Context) error {
+func (p *publishSession) connect(ctx context.Context) error {
 	if p.channel != nil && !p.channel.IsClosed() {
 		return nil
 	}
@@ -168,7 +181,7 @@ func DeclareSubmitQueue(ch *amqp.Channel) error {
 	return ch.QueueBind(SubmitQueue, SubmitQueue, SubmitExchange, false, nil)
 }
 
-func (p *Publisher) disconnect() {
+func (p *publishSession) disconnect() {
 	if p.conn != nil {
 		_ = p.conn.CloseDeadline(time.Now().Add(time.Second))
 	}

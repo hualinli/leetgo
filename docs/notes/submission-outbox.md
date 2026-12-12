@@ -78,8 +78,8 @@ sequenceDiagram
 ### Q2：当前 `publishJob` 在 PostgreSQL 事务里等待 RabbitMQ Confirm，高并发下有什么隐患？
 * **坦诚点出当前代码的真实边界**（面试极加分！）：
   1. **事务内做网络 IO**：[judge_job.go](../../internal/data/judge_job.go) 当前在 `pgx.BeginFunc` 里持行锁调用 `publish`；如果 RabbitMQ 响应变慢，这条事务会占住一条 PG 连接和行锁，直到确认返回或 2 秒超时（超时在 `dispatcher.go` 的 `tryPublish` 里设置）。
-  2. **单 channel 串行发布**：[dispatcher.go](../../internal/submission/queue/dispatcher.go) 的 `d.inUse`（容量 1）让单个 `core` 实例一次只等一条消息的 Confirm。正因为串行，同一时刻只有一条发布事务占连接，**真正的问题是吞吐**：并发提交在信号量上排队，`POST /v1/submissions` 延迟随排队增长，单实例发布吞吐上限约为 1 /（事务 + Confirm 往返耗时）；排队超过 2 秒的任务会放弃同步发布，交给分发器补投。
-* **为什么现在这样写 & 怎么演进**：早期并发量下「持锁发布 + 立刻标记」逻辑最简、几乎零重复发；吞吐上涨后，演进为 **AMQP channel 池** + **解耦长事务**（改为短事务写入租约时间 `publishing_until` 后立即释放 DB 连接，发完 MQ Confirm 再开一个短事务写 `published_at`）。
+  2. **有限发布并发**：[dispatcher.go](../../internal/submission/queue/dispatcher.go) 每实例最多同时处理两条发布事务，独立连接使慢确认不会占住另一条会话。两条都忙时，新提交仍需排队，2 秒尝试窗口耗尽后由分发器补投。
+* **为什么现在这样写 & 怎么演进**：早期并发量下「持锁发布 + 立刻标记」逻辑最简、几乎零重复发；吞吐上涨后，可以进一步**解耦长事务**（改为短事务写入租约时间 `publishing_until` 后立即释放 DB 连接，发完 MQ Confirm 再开一个短事务写 `published_at`）。
 
 ### Q3：为什么只发 `{"job_id":"..."}`（瘦消息），不把代码和用例塞进 RabbitMQ？
 * 源码最大 64KB，测试用例可能上百 KB；塞进 MQ 会显著放大 Broker 内存与磁盘持久化压力，还会让 Outbox 补投不得不联表拼装大载荷。
@@ -102,7 +102,7 @@ sequenceDiagram
 ### Q7：正常链路下写入 `judge_job` 后还要 `UPDATE published_at`，算写放大吗？能不能跳过更新全交给兜底扫描？
 * 正常链路是「Tx1 插 `submission` + `judge_job` → 同步发 MQ Confirm → 放行 HTTP 响应 → Tx2 更新 `published_at`」。虽然每次确实多 1 次单行 `UPDATE`，但它带来明显收益：通过部分索引 `WHERE published_at IS NULL` 让正常消息立刻移出索引，兜底扫描集始终接近 0 行，不会在重启时把历史提交全量重投一遍。
 * `judge_job` 还承担另一半职责：`GetJudgeTask`、`CompleteSubmissionByJob` 和 `GetSubmissionStateByJob` 都通过 `job_id` 反向关联 `submission_id`，所以不能在发布后直接删行（否则需要调整 MQ 消息直接传 `submission_id` 并改造关联路径）。
-* 如果真想省掉 `published_at` 更新，兜底就得改为「定时扫描超过 N 秒仍停在 `submission.state = 'queued'` 的旧记录补发」——前提是能接受判题排队超过 N 秒触发误补投、且下游已有完全幂等保障；而对当前系统来说，比单行 `UPDATE` 更早成为瓶颈的是「持 PG 行锁等待 MQ Confirm」与单 channel 串行发布（见 Q2）。
+* 如果真想省掉 `published_at` 更新，兜底就得改为「定时扫描超过 N 秒仍停在 `submission.state = 'queued'` 的旧记录补发」——前提是能接受判题排队超过 N 秒触发误补投、且下游已有完全幂等保障；而对当前系统来说，比单行 `UPDATE` 更早成为瓶颈的是「持 PG 行锁等待 MQ Confirm」与发布池排队（见 Q2）。
 
 ---
 

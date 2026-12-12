@@ -105,7 +105,7 @@ sequenceDiagram
 | `core` 回写成功，但 Worker 发 `basic.ack` 前断网 | MQ 重投后被 `core` 幂等逻辑吸收，不覆盖已有终态 |
 | Worker 被硬杀导致 `fileId` 未清理 | `go-judge` 启动参数 `-file-timeout=2m` 自动回收 `/dev/shm` 孤儿文件 |
 
-> **当前 Outbox 实现的并发演进注记**：`internal/data/judge_job.go` 在 PG 事务内持行锁等待 MQ Confirm；`internal/submission/queue/dispatcher.go` 用容量为 1 的信号量独占共享 AMQP channel，每次尝试（含排队等信号量）超时 2s。因此**每个 `core` 实例同一时刻只有一条发布在等待确认**，并发提交在信号量上排队，`POST /v1/submissions` 的延迟包含这段等待；超时的任务留给分发器补投。早期流量下简单可靠，但单实例发布吞吐上限约为 1 /（一次事务 + Confirm 往返耗时），是压测时首先要验证的瓶颈（见 [`benchmark.md`](benchmark.md)）。演进方向：`Publisher` 升级为 **AMQP channel 池**，并把 DB 短事务与 MQ 网络确认解耦。
+> **Outbox 发布并发**：每个 `core` 复用两条按需连接的独立 AMQP 会话，每条会话独占连接和 channel，分别处理 Confirm、退回和超时断连。实时投递与补投共用池，单次尝试含排队最多 2 秒。发布事务仍持有 PG 行锁等待 Confirm，最多并行占用两个数据库连接。压测见 [benchmark.md](benchmark.md)。
 
 ### 3.4 防重复提交与限流（已落地）
 

@@ -15,15 +15,22 @@ const (
 )
 
 type Dispatcher struct {
-	jobs     biz.SubmissionJobRepo               // 提交任务的 repo 接口
-	publish  func(context.Context, string) error // 发布提交任务的函数
-	inUse    chan struct{}                       // 正在使用的信号通道
-	retry    chan struct{}                       // 重试的信号通道
-	inFlight sync.WaitGroup                      // 正在执行的提交任务数
+	jobs      biz.SubmissionJobRepo // 提交任务的 repo 接口
+	available chan func(context.Context, string) error
+	retry     chan struct{}  // 重试的信号通道
+	inFlight  sync.WaitGroup // 正在执行的提交任务数
 }
 
 func NewDispatcher(jobs biz.SubmissionJobRepo, publisher *Publisher) *Dispatcher {
-	return &Dispatcher{jobs: jobs, publish: publisher.publish, inUse: make(chan struct{}, 1), retry: make(chan struct{}, 1)}
+	d := &Dispatcher{
+		jobs:      jobs,
+		available: make(chan func(context.Context, string) error, len(publisher.sessions)),
+		retry:     make(chan struct{}, 1),
+	}
+	for i := range publisher.sessions {
+		d.available <- publisher.sessions[i].publish
+	}
+	return d
 }
 
 // 将提交任务分发到队列中。
@@ -31,15 +38,7 @@ func (d *Dispatcher) DispatchSubmissionJob(ctx context.Context, id string) {
 	ready := make(chan struct{}, 1)
 	d.inFlight.Go(func() {
 		defer close(ready)
-		// 请求在 broker 确认后就能返回，事务继续完成发布记账。
-		publish := func(ctx context.Context, id string) error {
-			if err := d.publish(ctx, id); err != nil {
-				return err
-			}
-			ready <- struct{}{}
-			return nil
-		}
-		if _, err := d.tryPublish(context.WithoutCancel(ctx), id, publish); err != nil {
+		if _, err := d.tryPublish(context.WithoutCancel(ctx), id, ready); err != nil {
 			slog.Warn("publish submission job", "job_id", id, "err", err)
 			select {
 			case d.retry <- struct{}{}:
@@ -59,7 +58,7 @@ func (d *Dispatcher) Wait() { d.inFlight.Wait() }
 // Run 在启动时扫描遗留任务，平时通过失败信号即时重试，并低频兜底扫描多实例遗留任务。
 func (d *Dispatcher) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		published, err := d.tryPublish(ctx, "", d.publish)
+		published, err := d.tryPublish(ctx, "", nil)
 		if published {
 			continue
 		}
@@ -92,18 +91,25 @@ func waitRetryOrIdle(ctx context.Context, wake <-chan struct{}, interval time.Du
 	}
 }
 
-func (d *Dispatcher) tryPublish(ctx context.Context, id string, publish func(context.Context, string) error) (bool, error) {
+func (d *Dispatcher) tryPublish(ctx context.Context, id string, ready chan<- struct{}) (bool, error) {
 	attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	// 共享的 AMQP channel 一次只等待一条消息的确认。
+	var publish func(context.Context, string) error
 	select {
-	case d.inUse <- struct{}{}:
+	case publish = <-d.available:
 	case <-attempt.Done():
 		return false, attempt.Err()
 	}
-	defer func() { <-d.inUse }()
-	if id != "" {
-		return false, d.jobs.PublishSubmissionJob(attempt, id, publish)
+	defer func() { d.available <- publish }()
+	if id == "" {
+		return d.jobs.PublishNextSubmissionJob(attempt, publish)
 	}
-	return d.jobs.PublishNextSubmissionJob(attempt, publish)
+	return false, d.jobs.PublishSubmissionJob(attempt, id, func(ctx context.Context, id string) error {
+		if err := publish(ctx, id); err != nil {
+			return err
+		}
+		// 请求在确认后返回，发布连接在事务结束后归还。
+		ready <- struct{}{}
+		return nil
+	})
 }

@@ -16,11 +16,12 @@ func TestSubmissionPublisherRabbitMQ(t *testing.T) {
 	if url == "" {
 		t.Skip("LEETGO_TEST_RABBITMQ not set; use a disposable vhost")
 	}
-	pub, err := NewPublisher(url)
+	pool, err := NewPublisher(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pub.Close()
+	defer pool.Close()
+	pub := &pool.sessions[0]
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if err := pub.connect(ctx); err != nil {

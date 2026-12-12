@@ -77,7 +77,7 @@ func TestDispatchReturnsAfterConfirmWhileRecordingContinues(t *testing.T) {
 			return ctx.Err()
 		}}
 		dispatcher := NewDispatcher(jobs, &Publisher{})
-		dispatcher.publish = func(ctx context.Context, _ string) error {
+		publish := func(ctx context.Context, _ string) error {
 			select {
 			case <-confirm:
 				return nil
@@ -85,6 +85,8 @@ func TestDispatchReturnsAfterConfirmWhileRecordingContinues(t *testing.T) {
 				return ctx.Err()
 			}
 		}
+		dispatcher.available = make(chan func(context.Context, string) error, 1)
+		dispatcher.available <- publish
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		returned := make(chan struct{})
@@ -165,4 +167,37 @@ func (p *submissionJobsProbe) PublishNextSubmissionJob(context.Context, func(con
 		return true, nil
 	}
 	return false, nil
+}
+
+func TestDispatchIndependentConfirms(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		jobs := &submissionJobsProbe{record: func(context.Context) error { return nil }}
+		d := NewDispatcher(jobs, &Publisher{})
+		release := make(chan struct{})
+		publish := func(ctx context.Context, id string) error {
+			if id == "slow" {
+				<-release
+			}
+			return nil
+		}
+		for range cap(d.available) {
+			<-d.available
+			d.available <- publish
+		}
+		go d.DispatchSubmissionJob(t.Context(), "slow")
+		synctest.Wait()
+		done := make(chan struct{})
+		go func() {
+			d.DispatchSubmissionJob(t.Context(), "fast")
+			close(done)
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Error("fast job blocked by unrelated broker confirm")
+		}
+		close(release)
+		d.Wait()
+	})
 }

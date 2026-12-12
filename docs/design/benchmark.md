@@ -26,13 +26,13 @@ $$
 | 提交限流与防重 | 10 次/分钟/用户，10 秒同代码防重 | `internal/submission/gateway/limit.go` |
 | 判题并发 | `JUDGE_CONCURRENCY`，默认 2（prefetch 与槽位相同） | `cmd/judge-worker` |
 | 沙箱并行度 | `-parallelism=2` | `docker-compose.yml` |
-| Outbox 发布 | 每个 `core` 实例同一时刻 1 条在等 Confirm，单次尝试超时 2s | `internal/submission/queue/dispatcher.go` |
+| Outbox 发布 | 每个 `core` 实例同时最多 2 条在等 Confirm，单次尝试超时 2s | `internal/submission/queue/dispatcher.go` |
 | SSE | 每连接独立 Redis 订阅；最长等待约 20s 后结束，前端再重连 | `internal/submission/gateway/events.go` |
 | 用例缓存 | 每个 worker 64MB LRU | `internal/judgeworker/cache.go` |
 
 ### 预期瓶颈（先写假设，再用数据证实或推翻）
 
-1. **H1 Outbox 串行发布**：并发提交在信号量上排队，`POST /v1/submissions` 的 P99 随并发上升；单 `core` 发布吞吐上限约为 1 /（事务 + Confirm 往返）。
+1. **H1 Outbox 发布池饱和**：两个发布会话都在等待 Confirm 时，后续提交开始排队。对比原单连接版本与当前双连接版本的受理 P99、发布吞吐和 PG 连接占用。
 2. **H2 沙箱 CPU**：worker 扩到总并行度超过沙箱核数后，吞吐不再增长，单次执行耗时反而变长。
 3. **H3 SSE 订阅**：并发 SSE 数上来后，Redis 连接数线性增长；排队较长时，前端每约 20s 重连一次，放大请求量。
 4. **H4 试跑与判题互相干扰**：本地共用一个 `go-judge`，判题打满时试跑 P95 明显劣化。
@@ -151,5 +151,5 @@ SELECT count(*) FROM judge_job WHERE published_at IS NULL AND created_at >= :sta
 
 * 「单机 X 核下正式判题吞吐 Y 次/秒，达到理论上限的 Z%；worker 水平扩展至沙箱 CPU 饱和前近线性。」
 * 「1000 个提交瞬时洪峰在 N 秒内排空，P99 端到端延迟 M 秒。」
-* 「定位 Outbox 单 channel 串行发布瓶颈，改为 channel 池 + 短事务后提交受理 P99 从 A ms 降至 B ms。」（以实测为准）
+* 「将 Outbox 单连接串行发布改为双连接并行后提交受理 P99 从 A ms 降至 B ms。」（以实测为准）
 * 「故障注入（kill worker / 停沙箱 / 重启 MQ / core 崩溃）下提交零丢失、终态零重复。」
