@@ -786,12 +786,7 @@ JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
 WHERE p.status = 'staging' AND p.current_version_id IS NULL
 ON CONFLICT (problem_id, ver) DO NOTHING;
 
--- 同步刷新已有种子版本的题面（不影响管理员新建的更高版本与题目上下架状态）。
-UPDATE problem_version v
-SET statement_md = seed.statement_md
-FROM seed_problems seed
-WHERE v.id = seed.version_id AND v.problem_id = seed.id;
-
+-- 仅初始化尚未发布的版本，已发布题目须通过改版更新题面与用例。
 INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
 SELECT tc.id, v.id, tc.kind, tc.ordinal, tc.input, tc.expected
 FROM (VALUES
@@ -964,7 +959,7 @@ FROM (VALUES
 JOIN seed_problems seed ON seed.slug = tc.slug
 JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
 JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = p.id
-WHERE (p.status = 'staging' AND p.current_version_id IS NULL) OR p.current_version_id = v.id
+WHERE p.status = 'staging' AND p.current_version_id IS NULL
 ON CONFLICT DO NOTHING;
 
 UPDATE problem p

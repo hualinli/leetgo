@@ -86,7 +86,7 @@ WHERE s.id = j.submission_id
 ### 1.4 导入示例题库（可选，可重复执行）
 
 ```bash
-# 为 3 道种子题导入公开样例与隐藏/边界用例（可在已导入库上安全重复执行）
+# 初始化 28 道种子题及用例。重复导入仅补新题，已有题目须通过管理后台改版。
 psql "${DATABASE_SOURCE:-postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}" \
   -v ON_ERROR_STOP=1 -f db/seed/problems.sql
 ```

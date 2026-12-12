@@ -321,6 +321,23 @@ func TestJudgeSchemaMigrationsPostgres(t *testing.T) {
 			t.Fatalf("seed round %d counts = (%d problems, %d sample, %d hidden, %d edge), %v", round, problems, samples, hidden, edge, err)
 		}
 	}
+	// 构造题面不同、少一条用例的旧版本，重导后应保留原快照。
+	if _, err := data.pool.Exec(ctx, `UPDATE problem_version SET statement_md = '旧题面'
+		WHERE id = (SELECT current_version_id FROM problem WHERE slug = 'range-sum-queries');
+		DELETE FROM test_case WHERE kind = 'hidden' AND ordinal = 1
+		AND problem_version_id = (SELECT current_version_id FROM problem WHERE slug = 'range-sum-queries')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.pool.Exec(ctx, string(seedSQL)); err != nil {
+		t.Fatal(err)
+	}
+	var unchanged bool
+	if err := data.pool.QueryRow(ctx, `SELECT v.statement_md = '旧题面'
+		AND NOT EXISTS (SELECT 1 FROM test_case WHERE problem_version_id = v.id AND kind = 'hidden' AND ordinal = 1)
+		FROM problem_version v JOIN problem p ON p.current_version_id = v.id
+		WHERE p.slug = 'range-sum-queries'`).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatalf("seed modified published version: unchanged=%t err=%v", unchanged, err)
+	}
 }
 
 func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
