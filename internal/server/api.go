@@ -1,6 +1,8 @@
 package server
 
 import (
+	nethttp "net/http"
+
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
 	"github.com/go-kratos/kratos/v3/transport/http"
@@ -40,6 +42,9 @@ func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *g
 		opts = append(opts, http.Timeout(c.GetHttp().GetTimeout().AsDuration()))
 	}
 	srv := http.NewServer(opts...)
+	srv.HandleFunc("/healthz", func(w nethttp.ResponseWriter, _ *nethttp.Request) {
+		w.WriteHeader(nethttp.StatusOK)
+	})
 	v1.RegisterAuthServiceHTTPServer(srv, auth)
 	problemv1.RegisterProblemServiceHTTPServer(srv, problems)
 	problemv1.RegisterRunServiceHTTPServer(srv, runs)

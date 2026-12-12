@@ -26,6 +26,7 @@ import (
 	submissiongateway "github.com/hualinli/leetgo/internal/submission/gateway"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	health "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -78,6 +79,20 @@ func TestSubmissionAPI(t *testing.T) {
 	submissionEvents := submissiongateway.NewSubmissionEvents(gateway, &events.Redis{})
 	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway, submissionEvents)
 	publicGRPC := NewAPIGRPCServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway)
+	t.Run("health", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("healthz status = %d", rec.Code)
+		}
+		if _, ok := publicGRPC.GetServiceInfo()[health.Health_ServiceDesc.ServiceName]; !ok {
+			t.Fatal("API gRPC health service missing")
+		}
+		resp, err := health.NewHealthClient(conn).Check(t.Context(), &health.HealthCheckRequest{})
+		if err != nil || resp.GetStatus() != health.HealthCheckResponse_SERVING {
+			t.Fatalf("core health = %v, err = %v", resp, err)
+		}
+	})
 	services := publicGRPC.GetServiceInfo()
 	if _, ok := services[v1.SubmissionService_ServiceDesc.ServiceName]; !ok {
 		t.Fatal("public gRPC server is missing SubmissionService")
