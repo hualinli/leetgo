@@ -58,7 +58,7 @@ sequenceDiagram
 
 * **瘦消息 `{"job_id":"..."}`**：
   * 延续当前 `internal/submission/queue/publisher.go` 的消息格式：MQ 消息极小（< 100B），Outbox 表和补投逻辑无需联表拼装 64KB 源码；
-  * Worker 收到消息后调一次内网 `GetJudgeTask`（< 1ms），还能在编译前提前发现「该任务已被重复投递判完」并直接跳过执行与 ACK。
+  * 同一 Worker 用 singleflight 合并同一 `job_id` 的并发处理，所有重复投递等待同一次处理结果，各自执行 ACK 或重试。处理结束后的新投递重新查询 `GetJudgeTask`，已终态则直接 ACK。不同 Worker 仍可能重复执行，由数据库条件更新保证终态只写入一次。
 * **用例按题目版本缓存**：
   * 隐藏测试用例前期存 PostgreSQL（见 [`data.md`](data.md)），Worker 按 `problem_version_id` 做进程内只读 LRU 缓存（默认上限 64MB）。因 `problem_version` 不可变（I4），缓存无需失效机制，热路径几乎不打 `core`。
 * **执行顺序与首个失败即停**：

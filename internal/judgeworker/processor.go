@@ -12,6 +12,7 @@ import (
 	v1 "github.com/hualinli/leetgo/api/submission/v1"
 	"github.com/hualinli/leetgo/internal/judge"
 	"github.com/hualinli/leetgo/internal/submission/queue"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -34,6 +35,7 @@ const (
 
 // Processor 编排单条判题消息的拉取、缓存、沙箱执行与幂等回写。
 type Processor struct {
+	inFlight   singleflight.Group
 	client     v1.InternalSubmissionServiceClient
 	executor   Executor
 	cache      *CaseCache
@@ -61,6 +63,14 @@ func (p *Processor) ProcessMessage(ctx context.Context, body []byte) Outcome {
 		return OutcomeReject
 	}
 
+	// 同一进程的重复投递共享上报结果，失败后仍可重新消费。
+	result, _, _ := p.inFlight.Do(msg.JobID, func() (any, error) {
+		return p.processJob(ctx, msg, receivedAt), nil
+	})
+	return result.(Outcome)
+}
+
+func (p *Processor) processJob(ctx context.Context, msg queue.JobMessage, receivedAt time.Time) Outcome {
 	taskCtx, cancel := p.rpcContext(ctx)
 	task, err := p.client.GetJudgeTask(taskCtx, &v1.GetJudgeTaskRequest{JobId: msg.JobID})
 	cancel()

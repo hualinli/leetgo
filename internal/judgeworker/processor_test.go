@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -764,4 +765,44 @@ func TestProcessorTimingLogs(t *testing.T) {
 			t.Fatalf("log[%d] reported_at %v before received_at %v", i, reportedAt, receivedAt)
 		}
 	}
+}
+
+func TestConcurrentDuplicateJob(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		exec := &stubExecutor{fn: func(context.Context, judge.Request) (judge.Report, error) {
+			<-release
+			return judge.Report{}, errors.New("sandbox unavailable")
+		}}
+		client := &stubSubmissionClient{
+			getTask: func(context.Context, *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
+				return defaultQueuedTask("v1"), nil
+			},
+			listCases: func(context.Context, *v1.ListProblemVersionTestCasesRequest) (*v1.ListProblemVersionTestCasesResponse, error) {
+				return &v1.ListProblemVersionTestCasesResponse{TestCases: []*v1.JudgeTestCase{{Kind: "sample"}}}, nil
+			},
+		}
+		proc := judgeworker.NewProcessor(client, exec, nil)
+		body := mustJobBody(t, testJobID)
+		results := make(chan judgeworker.Outcome, 2)
+		for range 2 {
+			go func() { results <- proc.ProcessMessage(t.Context(), body) }()
+			synctest.Wait()
+		}
+		if exec.calls != 1 {
+			t.Errorf("concurrent sandbox calls = %d, want 1", exec.calls)
+		}
+		if len(results) != 0 {
+			t.Error("duplicate returned before execution completed")
+		}
+		close(release)
+		for range 2 {
+			if got := <-results; got != judgeworker.OutcomeRetry {
+				t.Errorf("got %v, want retry", got)
+			}
+		}
+		if proc.ProcessMessage(t.Context(), body) != judgeworker.OutcomeRetry || exec.calls != 2 {
+			t.Error("next delivery must retry execution")
+		}
+	})
 }
