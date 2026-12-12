@@ -36,7 +36,7 @@
 
 ---
 
-## M2：判题加固、实时体验与可观测（进行中）
+## M2：判题加固、实时体验与可观测（已完成）
 
 目标：把 OJ 核心链路打磨到生产级容错与面试可深挖的工程深度。
 
@@ -71,8 +71,8 @@
 2. **CI**（GitHub Actions）：`go test -race ./...`、`make test-pg`（PostgreSQL service container）、`buf lint` / `buf breaking`、生成物漂移检查（`make all` 后 `git diff --exit-code`）、`web` 的 typecheck / test / lint。
 3. **生产迁移入口**：`core` 增加只执行迁移后退出的启动方式，部署文档写清「备份 → 迁移 → 启动」顺序，生产不再依赖 `CORE_AUTO_MIGRATE`。
 4. **可观测（待确认：引入 Prometheus + Grafana）**：各进程暴露 `/metrics` 与健康检查；核心指标为判题分阶段耗时直方图、裁决分布、Outbox 未发布积压与滞后、队列深度与死信数、试跑槽位占用与 429 数、SSE 在线连接数。不引入时，退而用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计。
-5. **压测与故障注入**：按 [`design/benchmark.md`](design/benchmark.md) 跑提交链路、试跑、SSE 与故障注入四组场景，产出 `docs/benchmark/` 下的报告，至少完成一轮「定位瓶颈 → 优化 → 前后对比」（预期候选：Outbox 单 channel 串行发布、每条 SSE 独立 Redis 订阅）。
-6. **题库扩充**：种子题从 3 道扩充到 20～30 道，覆盖数组、哈希、双指针、二分、DP、图等常见题型，每题含隐藏与边界用例；为 M3 选定的题目准备标程。
+5. **压测与故障注入**：按 [`design/benchmark.md`](design/benchmark.md) 跑提交链路、试跑、SSE 与故障注入四组场景，产出 `docs/benchmark/` 下的报告，至少完成一轮「定位瓶颈 → 优化 → 前后对比」（预期候选：Outbox 发布池排队、每条 SSE 独立 Redis 订阅）。
+6. **标程准备**：已落地 28 道种子题，为 M3 选定的题目准备标程。
 7. **上线演示（待确认：服务器与域名）**：单机部署 + HTTPS + 演示账号；README 首屏放演示链接、提交到出结果的 GIF 与关键压测数字。
 8. **生产安全补齐（待确认）**：真实邮件发送器（SMTP 或第三方发信服务，邮件日志不打印验证码）；刷新令牌迁至 HttpOnly Cookie + CSRF 防护，或暂保留现状并补严格 CSP（前者改公开契约与前端会话层，工作量较大）。
 
