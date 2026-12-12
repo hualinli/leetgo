@@ -77,7 +77,7 @@ flowchart LR
         Core["core :9001<br/>领域数据 + Outbox 发布<br/>（唯一连 PostgreSQL）"]
         JudgeW["judge-worker ×N<br/>判题消费 / 比对 / 用例缓存"]
         MailW["mail-worker<br/>异步邮件发送"]
-        Agent["agent（M3）<br/>出题 / 造样例 / 提示 / Debug / Hack"]
+        Agent["agent（M3）<br/>WA 诊断与评测 / 可选提示"]
     end
 
     subgraph Sandbox["特权隔离执行层（禁公网）"]
@@ -103,11 +103,11 @@ flowchart LR
 
     MQ -->|"消费邮件"| MailW
     MQ -->|"消费判题任务"| JudgeW
-    MQ -.->|"消费出题 / Hack 异步任务"| Agent
+    MQ -.->|"远期：出题与 Hack 复核"| Agent
     JudgeW -->|"编译 / 执行 gRPC"| GoJudge
     JudgeW -->|"拉任务与用例 / 幂等回写终态"| Core
 
-    Agent -.->|"读写草稿 / 读题与标程"| Core
+    Agent -.->|"读取提交快照与标程 / 调用记账"| Core
     Agent -.->|"沙箱对拍验证"| GoJudge
     Agent -.->|"会话状态"| Redis
 ```
@@ -121,7 +121,7 @@ flowchart LR
 | `judge-worker` | 消费判题队列、按版本缓存用例、调 `go-judge` 执行并比对、回写 `core` | 无暴露端口 | MQ 队列积压 | 无状态、无 DB 连接 |
 | `mail-worker` | 消费邮件队列，发送验证码邮件（本地为模拟发送器） | 无暴露端口 | 队列积压 | 极轻、外部 SMTP IO |
 | `go-judge` | 代码编译与运行沙箱（cgroup v2 + seccomp） | 仅内网 gRPC | 判题 CPU 并发 | 特权容器、CPU 密集、禁公网 |
-| `agent`（M3） | 管理员触发的自动化出题与造样例、渐进式提示 FSM、LLM Hack 复核、辅助 Debug | 仅内网 gRPC + MQ 消费 | 并发会话 / 任务数 | 外部 LLM 慢 IO、受配额约束 |
+| `agent`（M3） | WA 诊断、反例验证与评测，渐进式提示可选 | 内网 gRPC，远期出题与 Hack 复核再接入 MQ | 并发会话 / 任务数 | 外部 LLM 慢 IO、受配额约束 |
 
 ### 1.3 拆分原则：为什么这样拆，以及为什么不拆更细
 
@@ -141,8 +141,8 @@ flowchart LR
 
 按瓶颈出现顺序演进，早期不提前引入复杂度：
 
-1. **阶段 1（当前）**：无状态 `core` 多副本（依靠 `FOR UPDATE SKIP LOCKED` 防止多副本重复补投 Outbox）+ `judge-worker` / `go-judge` 按队列积压水平扩容。
-2. **阶段 2（吞吐继续上升）**：`core` 的 MQ `Publisher` 改为 AMQP channel 池并解耦数据库事务内的网络 Confirm 等待；Worker 回写终态改为投递 `q judge.result` 队列，由 `core` 按可控并发批量消费落库削峰。
+1. **阶段 1（当前）**：每个 `core` 实例复用两条独立 AMQP 连接并行发布，仍在数据库事务内等待 Confirm。多副本补投通过 `FOR UPDATE SKIP LOCKED` 跳过已锁定任务。`judge-worker` 和 `go-judge` 可按队列积压水平扩容。
+2. **阶段 2（吞吐继续上升）**：根据压测结果决定是否扩大发布连接池、将 Confirm 等待移出事务。若终态回写成为瓶颈，可改为投递 `q judge.result` 队列，由 `core` 按可控并发批量消费落库削峰。
 3. **阶段 3（比赛级瞬时洪峰）**：将判题写入域（`submission` / `judge_job`）连同独立 PostgreSQL 实例一起从 `core` 拆出，实现物理写隔离。
 
 ---
@@ -157,7 +157,8 @@ flowchart LR
 | 服务框架 | Kratos v3（proto-first，HTTP + gRPC + HTTP SSE） | 单一契约驱动双协议，防接口漂移；SSE 推送判题终态 |
 | 依赖注入 | Wire（编译期生成） | 零反射装配，边界清晰 |
 | 数据库 | PostgreSQL 18 + `sqlc` + `pgx/v5` | 强事务、JSONB、类型安全 SQL、零 ORM 隐式行为 |
-| 迁移 | `golang-migrate`（`embed.FS`） | 版本化 SQL 随二进制交付，schema 唯一真源 |
+| 迁移 | `golang-migrate`（`embed.FS`） | 版本化 SQL 随二进制交付，`core -migrate-only` 可独立执行迁移 |
+| 本地后端编排 | Docker Compose `app` profile | PostgreSQL、Redis、RabbitMQ 和 go-judge 有容器探针。Core 检查 gRPC Health，API 同时检查 gRPC Health 和 HTTP `/healthz` |
 | 缓存 / 会话 | Redis 8（`go-redis` + Lua 脚本 + Pub/Sub） | 原子令牌轮换、防爆破限流、验证码与判题终态通知 |
 | 消息队列 | RabbitMQ 4（quorum queue + `amqp091-go`） | Publisher Confirm、ACK、延迟重试与死信 |
 | 沙箱执行器 | `go-judge`（gRPC，cgroup v2 + seccomp） | 替代自研沙箱，提供精确 CPU/内存计量与隔离 |
@@ -170,8 +171,8 @@ flowchart LR
 | 阶段 | 组件 / 能力 | 用途 |
 |---|---|---|
 | M2 | 判题各阶段耗时打点（沿用已在各进程入口与判题/提交链路使用的 `log/slog` 结构化日志） | 定位编译、排队、执行与回写耗时 |
-| M2.5（待确认） | Prometheus 指标端点 + Grafana 看板、健康检查、k6 压测脚本 | 压测与故障注入的量化依据，见 [`design/benchmark.md`](design/benchmark.md) |
-| M3 | Eino ADK + LLM API + 沙箱对拍工具 | 自动化出题与造样例、渐进式提示 FSM、LLM Hack 复核、辅助 Debug |
+| M2.5（待确认） | Prometheus 指标端点 + Grafana 看板、Worker 消费健康检查、k6 压测脚本 | 压测与故障注入的量化依据，见 [`design/benchmark.md`](design/benchmark.md) |
+| M3 | Eino ADK + LLM API + 沙箱对拍工具 | WA 诊断与反例验证、效果评测，可选渐进式提示 |
 | 远期可选 | S3 兼容对象存储 / OTel 全链路追踪 | 超大用例体量外置 / 多服务分布式链路排查 |
 
 **明确拒绝的组件**：Kafka（判题是工作队列而非日志流平台）、Service Mesh（进程数极少，无收益）、CQRS / Event Sourcing、ORM、gRPC bidi streaming、LLM 直接判题。

@@ -67,10 +67,10 @@
 
 ### Feature 清单（建议顺序）
 
-1. **一键启动全栈与执行器加固**：`docker-compose.yml` 增加 `app` profile，用根目录镜像启动 `api / core / judge-worker / mail-worker`，前端以静态文件由反向代理提供并转发 `/v1`（关闭 SSE 端点缓冲）；同时锁定 `go-judge` 镜像 digest，在 compose 中开启 `-auth-token` 并显式设定 `-tmp-fs-param`。
-2. **CI**（GitHub Actions）：`go test -race ./...`、`make test-pg`（PostgreSQL service container）、`buf lint` / `buf breaking`、生成物漂移检查（`make all` 后 `git diff --exit-code`）、`web` 的 typecheck / test / lint。
-3. **生产迁移入口**：`core` 增加只执行迁移后退出的启动方式，部署文档写清「备份 → 迁移 → 启动」顺序，生产不再依赖 `CORE_AUTO_MIGRATE`。
-4. **可观测（待确认：引入 Prometheus + Grafana）**：各进程暴露 `/metrics` 与健康检查；核心指标为判题分阶段耗时直方图、裁决分布、Outbox 未发布积压与滞后、队列深度与死信数、试跑槽位占用与 429 数、SSE 在线连接数。不引入时，退而用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计。
+1. **后端编排已完成**：Compose 的 `app` profile 已包含中间件、go-judge、一次性迁移和四个后端进程，已通过本地容器启动验证。前端仍单独启动。下一步容器化前端，由反向代理提供静态文件并转发 `/v1`，关闭 SSE 端点缓冲。执行器还需锁定 `go-judge` 镜像 digest，在 compose 中开启 `-auth-token` 并显式设定 `-tmp-fs-param`。
+2. **CI（暂缓）**：接入远程仓库后再安排 GitHub Actions，覆盖 `go test -race ./...`、`make test-pg`（PostgreSQL service container）、`buf lint` / `buf breaking`、生成物漂移检查（`make all` 后 `git diff --exit-code`）、`web` 的 typecheck / test / lint。
+3. **独立迁移入口（已完成）**：`core -migrate-only` 执行内嵌迁移后退出。生产环境按[独立迁移步骤](guide/deploy.md#独立迁移)先备份，再迁移，成功后以 `CORE_AUTO_MIGRATE=false` 启动服务。
+4. **可观测（待确认：引入 Prometheus + Grafana）**：已有基础设施和 API、Core 端点健康检查。待补 Worker 消费健康检查和各进程的 `/metrics`。核心指标为判题分阶段耗时直方图、裁决分布、Outbox 未发布积压与滞后、队列深度与死信数、试跑槽位占用与 429 数、SSE 在线连接数。不引入时，退而用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计。
 5. **压测与故障注入**：按 [`design/benchmark.md`](design/benchmark.md) 跑提交链路、试跑、SSE 与故障注入四组场景，产出 `docs/benchmark/` 下的报告，至少完成一轮「定位瓶颈 → 优化 → 前后对比」（预期候选：Outbox 发布池排队、每条 SSE 独立 Redis 订阅）。
 6. **标程准备**：已落地 28 道种子题，为 M3 选定的题目准备标程。
 7. **上线演示（待确认：服务器与域名）**：单机部署 + HTTPS + 演示账号；README 首屏放演示链接、提交到出结果的 GIF 与关键压测数字。
@@ -78,8 +78,9 @@
 
 ### 验收标准
 
-* 干净机器上 `docker compose --profile app --profile judge up -d` 后，可完成注册 → 试跑 → 提交 → SSE 出结果的完整流程；
-* CI 在 PR 上全绿，生成物漂移会导致失败；
+* 后端启动：按[部署指南](guide/deploy.md)配置 JWT 密钥，执行 `docker compose --profile app up -d --build --wait`。迁移任务成功退出，API 和 Core 通过健康检查。
+* 端到端验收（暂缓）：准备题目并启动前端后，完成注册 → 试跑 → 提交 → SSE 收到终态。
+* CI 验收（暂缓）：PR 检查全部通过，生成物漂移会导致检查失败。
 * 压测报告包含环境说明、各场景 P50 / P95 / P99、判题吞吐扩展曲线、洪峰排空时间和至少一轮优化前后对比；
 * 故障注入结论为「提交零丢失、终态零重复、无永久 `queued`」，并给出各故障的恢复时间。
 
@@ -118,9 +119,9 @@
 ## 远期探索（v1 之后按需补充）
 
 * **统计、专题课程与学习计划**：刷题统计看板、专题题单/课程、按知识点（skill）追踪掌握度与「同考点换新题」复习调度；
-* **AI 延后项**：M3 中的自动化出题与 LLM Hack 复核；
+* **AI 延后项**：自动化出题与 LLM Hack 复核；
 * **管理与运营**：管理员用户管理页；
-* **高并发演进**：`core` Outbox 升级 AMQP channel 池并解耦事务内网络 IO（若 M2.5 压测已证实是瓶颈，则提前到 M2.5 作为优化项）、SSE 改为实例级单订阅扇出、试跑与正式判题 `go-judge` 池分离、Worker 回写改走 `q judge.result` 异步批量削峰、超大测试用例迁 S3 兼容对象存储、判题域分库拆分、OTel 全链路追踪。
+* **高并发演进**：每个 `core` 已有两条独立 AMQP 发布连接。根据 M2.5 压测中的发布排队时间和数据库连接占用，决定是否扩大连接池或将 Confirm 等待移出数据库事务。其他候选项包括将 SSE 改为实例级单订阅扇出、试跑与正式判题 `go-judge` 池分离、Worker 回写改走 `q judge.result` 异步批量削峰、超大测试用例迁 S3 兼容对象存储、判题域分库拆分、OTel 全链路追踪。
 
 ---
 

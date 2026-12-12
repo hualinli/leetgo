@@ -21,7 +21,7 @@ LeetGo 是一个基于 Go（Kratos v3）+ `go-judge` + React 19 构建的在线�
 
 ### 规划与开发中（M2.5–M3，详见 [`docs/roadmap.md`](docs/roadmap.md)）
 
-* **M2.5 可运维、可证明**：前端容器化、执行器加固、CI、可观测、压测与故障注入报告（方案见 [`docs/design/benchmark.md`](docs/design/benchmark.md)）、标程准备与上线演示。
+* **M2.5 可运维、可证明**：前端容器化、执行器加固、CI（暂缓）、可观测、压测与故障注入报告（方案见 [`docs/design/benchmark.md`](docs/design/benchmark.md)）、标程准备与上线演示。
 * **M3 AI 特色能力（独立 `agent` 服务）**：
   * **WA 诊断（必做）**：用户选中一次 WA 提交后，由 Eino 编排沙箱对拍，给出可重放的反例和针对提交快照的行级提示，并产出评测报告；
   * **多级渐进式提示 FSM（可选）**：从 tag 到题解 L1–L5 分级引导；
@@ -41,7 +41,7 @@ flowchart LR
     Core["core<br/>唯一连 PG：用户 / 题目 / 提交 / Outbox"]
     MailW["mail-worker<br/>异步邮件"]
     JudgeW["judge-worker<br/>判题消费 / 比对 / 用例缓存"]
-    Agent["agent（M3）<br/>出题 / 提示 / Hack / Debug"]
+    Agent["agent（M3）<br/>WA 诊断与评测 / 可选提示"]
     GoJudge["go-judge<br/>代码执行沙箱"]
     PG[("PostgreSQL 18")]
     Redis[("Redis 8")]
@@ -60,7 +60,7 @@ flowchart LR
 
     MQ --> MailW
     MQ --> JudgeW
-    MQ -.-> Agent
+    MQ -.->|"远期：出题与 Hack 复核"| Agent
     JudgeW --> GoJudge
     JudgeW -->|"拉任务 / 幂等回写"| Core
     Agent -.-> Core
@@ -77,7 +77,7 @@ flowchart LR
 
 ```text
 api/                  Protobuf 契约与生成代码（auth / user / problem / submission）
-cmd/                  各独立二进制入口（api / core / judge-worker / mail-worker，后续增 agent）
+cmd/                  四个服务入口（api / core / judge-worker / mail-worker）及短时探针 healthcheck
 configs/              api 与 core 本地非敏感配置
 db/                   版本化迁移（schema 唯一真源）、sqlc 查询与题库种子
 docker/go-judge/      go-judge 执行镜像与预热 GOCACHE 编译脚本
@@ -99,7 +99,7 @@ openapi.yaml          由 proto 生成的公开 HTTP OpenAPI 契约
 | [`docs/status.md`](docs/status.md) | 当前开发进度与待办问题 |
 | [`docs/design/judge.md`](docs/design/judge.md) | 试跑与正式判题链路、消息拓扑与 `go-judge` 配置 |
 | [`docs/design/data.md`](docs/design/data.md) | 存储分工、核心表不变量与迁移纪律 |
-| [`docs/design/ai.md`](docs/design/ai.md) | AI 自动化出题、渐进式提示、LLM Hack 复核与辅助 Debug |
+| [`docs/design/ai.md`](docs/design/ai.md) | WA 诊断与评测、可选渐进式提示，以及远期出题与 Hack 复核设计 |
 | [`docs/design/benchmark.md`](docs/design/benchmark.md) | 容量模型、压测场景与指标、故障注入与报告模板 |
 | [`docs/notes/`](docs/notes/) | 技术选型取舍与模块复盘笔记（鉴权、Outbox、判题闭环与死信兜底） |
 | [`web/README.md`](web/README.md) | 前端技术栈、路由与本地命令 |
