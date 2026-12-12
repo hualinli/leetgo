@@ -71,6 +71,19 @@ func main() {
 		slog.Info("database migrations up to date")
 		return
 	}
+	if addr := os.Getenv("CORE_LISTEN_ADDR"); addr != "" {
+		if cfg.GetServer().GetGrpc() == nil {
+			slog.Error("core grpc config required")
+			os.Exit(1)
+		}
+		cfg.Server.Grpc.Addr = addr
+	}
+	if addr := os.Getenv("REDIS_ADDR"); addr != "" {
+		if cfg.Data.Redis == nil {
+			cfg.Data.Redis = &conf.Data_Redis{}
+		}
+		cfg.Data.Redis.Addr = addr
+	}
 	if value, ok := os.LookupEnv("CORE_AUTO_MIGRATE"); ok {
 		enabled, err := strconv.ParseBool(value)
 		if err != nil {

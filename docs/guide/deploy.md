@@ -6,6 +6,33 @@
 
 ## 1. 本地开发快速启动
 
+### 用 Compose 启动完整后端
+
+在仓库根目录运行。只需 Docker Compose 和用于首次生成密钥的 OpenSSL。前端仍按 1.5 节单独启动。
+
+```bash
+# 首次运行。已有 .env 时保留原文件，确保 JWT_SECRET 至少 32 字节。
+test -f .env || (umask 077 && openssl rand -hex 32 | sed 's/^/JWT_SECRET=/' > .env)
+docker compose --profile app up -d --build --wait
+docker compose --profile app ps -a
+curl -fsS -i http://127.0.0.1:8000/healthz
+
+# 可选，向本地数据库导入 28 道种子题
+docker compose exec -T postgres psql -U postgres -d leetgo -v ON_ERROR_STOP=1 < db/seed/problems.sql
+
+# 查看模拟邮件验证码
+docker compose --profile app logs -f mail-worker
+```
+
+* 默认 profile 启动 PostgreSQL、Redis、RabbitMQ。`--profile judge` 加入执行器。`--profile app` 包含上述四项、一次性迁移任务和四个后端进程。只在可信本地环境运行，go-judge 使用特权容器。
+* `migrate` 等待 PostgreSQL 就绪，成功后退出（`Exited (0)` 属正常情况）。Core 等待迁移完成、Redis 和 RabbitMQ 就绪。API 和 judge-worker 等待 Core 与 go-judge 就绪，mail-worker 只依赖 RabbitMQ。排查迁移失败用 `docker compose --profile app logs migrate`。
+* API 在宿主机回环地址提供 HTTP 8000、gRPC 9000。Core 在容器内设置 `CORE_LISTEN_ADDR=0.0.0.0:9001`，不发布宿主机端口。API 与 Core 共享 `REDIS_ADDR=redis:6379`。
+* API 探针检查 HTTP `/healthz` 和 gRPC Health，Core 检查 gRPC Health。执行器检查 TCP 5051。探针验证服务端点可用，未检查实际判题或消息消费。两个 Worker 通过容器状态和日志排查。
+* `.env.example` 列出本地参数。仓库与 Docker 构建上下文均忽略 `.env`。仅启动基础设施时无需 JWT 密钥。
+* 停止用 `docker compose --profile app down`，保留 PostgreSQL 数据卷。切换到宿主机开发前先停止容器版后端，避免端口冲突和重复消费者。
+
+### 在宿主机运行 Go 进程
+
 环境要求：Go 1.27.3+、Docker Compose、Node.js ≥ 22.12 + `pnpm`（前端）。
 
 ### 1.1 启动基础设施
@@ -162,28 +189,17 @@ pnpm lint
 
 ## 4. Docker 镜像构建与运行
 
-根目录 [`Dockerfile`](../../Dockerfile) 构建出的镜像同时包含 `api`、`core`、`judge-worker` 与 `mail-worker`，默认启动 `api`；运行其他进程时按需挂载配置目录并覆盖启动命令：
+根目录 [`Dockerfile`](../../Dockerfile) 使用 `make build` 构建四个进程和短时运行的 `healthcheck` 探针。Compose 用 `migrate` 构建本地共享镜像，其他进程复用该镜像。单独构建镜像可运行 `docker build -t leetgo-backend:local .`。
+
+### 独立迁移
+
+部署前先备份数据库并确认可恢复。将 `DATABASE_SOURCE` 指向目标 PostgreSQL URL，用待部署版本的 Core 执行以下命令。
 
 ```bash
-docker build -t leetgo .
-
-# 运行 api
-docker run --rm -p 8000:8000 -p 9000:9000 \
-  -v "$PWD/configs:/data/conf" \
-  leetgo
-
-# 使用同一镜像运行 core、judge-worker 或 mail-worker
-docker run --rm -p 9001:9001 -v "$PWD/configs:/data/conf" \
-  leetgo ./core -conf /data/conf/core/config.yaml
-
-docker run --rm \
-  -e RABBITMQ_URL=amqp://leetgo:leetgo@host.docker.internal:5672/ \
-  -e CORE_ADDR=host.docker.internal:9001 \
-  -e GO_JUDGE_ADDR=host.docker.internal:5051 \
-  leetgo ./judge-worker
-
-docker run --rm leetgo ./mail-worker
+./bin/core -conf configs/core/config.yaml -migrate-only
 ```
+
+此模式只执行内嵌迁移，不启动 gRPC、Redis 或 MQ 客户端，不读取 `CORE_AUTO_MIGRATE` 开关。没有待执行的迁移也会成功退出。退出码非零时停止部署，检查迁移日志和数据库版本状态。成功后再用 `CORE_AUTO_MIGRATE=false` 启动服务。生产环境不要导入开发种子题。
 
 ---
 

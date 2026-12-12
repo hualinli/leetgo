@@ -4,9 +4,9 @@
 
 ---
 
-## 当前焦点：M2 收尾完成，准备进入 M2.5
+## 当前焦点：M2 收尾完成，推进 M2.5
 
-M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环、判题终态推送、判题器回归自测集与分阶段耗时打点均已完成，接下来推进 M2.5（详见 [`roadmap.md`](roadmap.md#m25可运维可证明生产化与压测)）：
+M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环、判题终态推送、判题器回归自测集与分阶段耗时打点均已完成，正在推进 M2.5（详见 [`roadmap.md`](roadmap.md#m25可运维可证明生产化与压测)）：
 
 * [x] **队列容错与死信兜底**：`judge.submit.normal` 配 `x-delivery-limit=3`、`at-least-once` 死信与 `reject-publish`，`judge-worker` 按 `x-delivery-count` 指数退避 `basic.reject(true)` 并消费 `judge.dead` 原子收口 `failed / SE`（停机宽限计时已修复为连接关闭后触发）
 * [x] **做题状态与提交历史闭环**：`user_problem_status` 稀疏表 + 终态可写 CTE 单调更新；公开状态与提交摘要游标分页接口；前端首页方案 A 状态列与按 AC 时间倒序「已通过」Tab、题面文字勋章及左侧「提交记录」分页与代码详情查看
@@ -18,14 +18,15 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 * [x] **题目页体验打磨**：题面 Markdown（禁用原始 HTML）与按需懒加载 KaTeX、可拖动分栏、按裁决着色、语言与试跑方式分段按钮及编辑器快捷键、统一顶栏、路由懒加载与 CodeMirror 独立 chunk、题库加载骨架
 * [x] **判题器回归自测集与耗时打点**：`internal/judge/regression_test.go`（`make test-judge`）覆盖 Python / Go `AC/WA/TLE/MLE/RE/CE/OLE/sleep/fork bomb` 及预热编译耗时；`judge-worker` 已记录 `received_at`、`reported_at`、`cache_hit`、`compile_ms`、`exec_ms`、`report_ms`、`total_ms`
 
-## 下一阶段：M2.5 可运维、可证明
+## 当前阶段：M2.5 可运维、可证明
 
 详见 [`roadmap.md`](roadmap.md#m25可运维可证明生产化与压测)，标「待确认」的项开工前先确认。
 
-* [ ] compose `app` profile 一键启动全栈与执行器加固（锁定 `go-judge` 镜像 digest，compose 开启 `-auth-token` 并显式设定 `-tmp-fs-param`）
+* [x] Compose `app` 后端编排、独立迁移任务、基础设施和 API / Core 端点健康检查（配置已校验，待真实容器联调）
+* [ ] 前端容器化与执行器加固（锁定 `go-judge` 镜像 digest，compose 开启 `-auth-token` 并显式设定 `-tmp-fs-param`）
 * [ ] GitHub Actions CI（Go 测试 + `make test-pg` + buf + 生成物漂移 + web 检查）
-* [ ] `core` 只迁移不启动的迁移入口与生产迁移步骤
-* [ ] 可观测（待确认：Prometheus + Grafana）与健康检查
+* [x] `core` 只迁移不启动的迁移入口与生产迁移步骤
+* [ ] 可观测（待确认：Prometheus + Grafana）与 Worker 消费健康检查
 * [ ] 压测与故障注入报告（至少一轮优化前后对比）
 * [ ] 为 M3 选定的题目准备标程（已有 28 道 ACM 种子题）
 * [ ] 上线演示（待确认）

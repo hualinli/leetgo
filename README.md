@@ -9,8 +9,9 @@ LeetGo 是一个基于 Go（Kratos v3）+ `go-judge` + React 19 构建的在线�
 
 ## Feature 概览
 
-### 已实现（M0 + M1 + M2）
+### 已实现（M0 至 M2 及部分 M2.5）
 
+* **本地后端环境**：配置 JWT 密钥后用 `docker compose --profile app up -d --build --wait` 启动后端，包含独立迁移和服务端点健康检查。前端单独启动。
 * **账户与安全会话**：邮箱验证码注册/登录/重置密码、Access + Refresh 双 Token 轮换与防重放、登录限流、个人资料与改密、管理员角色。
 * **题库与版本化管理**：公开题库（题号游标分页、标签筛选）、`/admin` 管理后台（发布、公开/隐藏/边界三类用例录入与不可变改版、合并用例 3 MiB 上限校验、按状态筛选、下架与下架期编辑、保留原题号的幂等重新上架）。
 * **同步代码试跑（Run）**：Python / Go 公开样例与自定义 stdin 自由运行，支持失败输入一键重跑当前代码，经 `go-judge` 沙箱秒级返回（Go 预热 `GOCACHE`、一次编译复用跑全部样例），不写入提交历史。
@@ -20,7 +21,7 @@ LeetGo 是一个基于 Go（Kratos v3）+ `go-judge` + React 19 构建的在线�
 
 ### 规划与开发中（M2.5–M3，详见 [`docs/roadmap.md`](docs/roadmap.md)）
 
-* **M2.5 可运维、可证明**：一键启动全栈、执行器加固、CI、生产迁移入口、可观测、压测与故障注入报告（方案见 [`docs/design/benchmark.md`](docs/design/benchmark.md)）、标程准备与上线演示。
+* **M2.5 可运维、可证明**：前端容器化、执行器加固、CI、可观测、压测与故障注入报告（方案见 [`docs/design/benchmark.md`](docs/design/benchmark.md)）、标程准备与上线演示。
 * **M3 AI 特色能力（独立 `agent` 服务）**：
   * **WA 诊断（必做）**：用户选中一次 WA 提交后，由 Eino 编排沙箱对拍，给出可重放的反例和针对提交快照的行级提示，并产出评测报告；
   * **多级渐进式提示 FSM（可选）**：从 tag 到题解 L1–L5 分级引导；

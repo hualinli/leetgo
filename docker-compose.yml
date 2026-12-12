@@ -1,5 +1,20 @@
 name: leetgo
 
+x-probe: &probe
+  interval: 5s
+  timeout: 4s
+  retries: 12
+  start_period: 5s
+
+# migrate 构建镜像，其余进程复用同一份本地构建产物。
+x-app: &app
+  profiles: ["app"]
+  image: leetgo-backend:local
+  pull_policy: never
+
+x-database: &database "postgres://postgres:postgres@postgres:5432/leetgo?sslmode=disable"
+x-broker: &broker "amqp://leetgo:leetgo@rabbitmq:5672/"
+
 services:
   postgres:
     image: postgres:18
@@ -13,18 +28,25 @@ services:
       # PostgreSQL 18 官方镜像的数据目录改到了 /var/lib/postgresql。
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d leetgo"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d leetgo"]
       interval: 2s
       timeout: 2s
       retries: 30
 
   redis:
     image: redis:8
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "redis-cli", "ping"]
     ports:
       - "6379:6379"
 
   rabbitmq:
     image: rabbitmq:4-management
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      timeout: 10s
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -33,13 +55,98 @@ services:
       RABBITMQ_DEFAULT_PASS: leetgo
 
   go-judge:
-    profiles: ["judge"]
+    profiles: ["judge", "app"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 5051), timeout=2).close()"]
     build: ./docker/go-judge
     privileged: true
     shm_size: 256m
     ports:
       - "127.0.0.1:5051:5051"
     command: ["-enable-grpc", "-grpc-addr=0.0.0.0:5051", "-no-fallback", "-parallelism=2", "-file-timeout=2m"]
+
+  migrate:
+    <<: *app
+    build: .
+    pull_policy: build
+    command: ["./core", "-conf", "/data/conf/core/config.yaml", "-migrate-only"]
+    volumes:
+      - ./configs/core:/data/conf/core:ro
+    environment:
+      DATABASE_SOURCE: *database
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  core:
+    <<: *app
+    command: ["./core", "-conf", "/data/conf/core/config.yaml"]
+    volumes:
+      - ./configs/core:/data/conf/core:ro
+    environment:
+      DATABASE_SOURCE: *database
+      CORE_AUTO_MIGRATE: "false"
+      CORE_LISTEN_ADDR: "0.0.0.0:9001"
+      REDIS_ADDR: redis:6379
+      RABBITMQ_URL: *broker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "./healthcheck", "-grpc", "127.0.0.1:9001"]
+
+  api:
+    <<: *app
+    command: ["./api", "-conf", "/data/conf/api/config.yaml"]
+    volumes:
+      - ./configs/api:/data/conf/api:ro
+    environment:
+      CORE_ADDR: core:9001
+      REDIS_ADDR: redis:6379
+      RABBITMQ_URL: *broker
+      GO_JUDGE_ADDR: go-judge:5051
+      JWT_SECRET: "${JWT_SECRET:-}"
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:9000:9000"
+    depends_on:
+      core:
+        condition: service_healthy
+      go-judge:
+        condition: service_healthy
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "./healthcheck", "-grpc", "127.0.0.1:9000", "-http", "http://127.0.0.1:8000/healthz"]
+
+  judge-worker:
+    <<: *app
+    command: ["./judge-worker"]
+    environment:
+      CORE_ADDR: core:9001
+      GO_JUDGE_ADDR: go-judge:5051
+      RABBITMQ_URL: *broker
+      JUDGE_CONCURRENCY: "${JUDGE_CONCURRENCY:-2}"
+    depends_on:
+      core:
+        condition: service_healthy
+      go-judge:
+        condition: service_healthy
+    stop_grace_period: 40s
+
+  mail-worker:
+    <<: *app
+    command: ["./mail-worker"]
+    environment:
+      RABBITMQ_URL: *broker
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
 
 volumes:
   pgdata:
