@@ -42,12 +42,22 @@ func (queryLogger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.Tr
 
 func (queryLogger) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
+func validateDatabase(dc *conf.Data_Database) error {
+	if driver := dc.GetDriver(); driver != "postgres" && driver != "pgx" {
+		return fmt.Errorf("unsupported database driver %q: only postgres is supported", driver)
+	}
+	if dc.GetSource() == "" {
+		return errors.New("database source required")
+	}
+	return nil
+}
+
 // NewData opens the pool, applies pending migrations when enabled and wires the
 // generated queries. PostgreSQL is the only supported driver.
 func NewData(c *conf.Data) (*Data, func(), error) {
 	dc := c.GetDatabase()
-	if driver := dc.GetDriver(); driver != "postgres" && driver != "pgx" {
-		return nil, nil, fmt.Errorf("unsupported database driver %q: only postgres is supported", driver)
+	if err := validateDatabase(dc); err != nil {
+		return nil, nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -85,8 +95,14 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 	return &Data{pool: pool, queries: sqlc.New(pool)}, cleanup, nil
 }
 
-// migrateUp applies the embedded, versioned migrations. golang-migrate is
-// embeddable, so no external CLI is needed at deploy time.
+// MigrateUp 只执行内嵌迁移，不创建业务连接池。
+func MigrateUp(dc *conf.Data_Database) error {
+	if err := validateDatabase(dc); err != nil {
+		return err
+	}
+	return migrateUp(dc.GetSource())
+}
+
 func migrateUp(dsn string) error {
 	src, err := iofs.New(migrations.FS, ".")
 	if err != nil {

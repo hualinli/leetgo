@@ -14,6 +14,7 @@ import (
 	"github.com/go-kratos/kratos/v3/config/file"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
 	"github.com/hualinli/leetgo/internal/conf"
+	"github.com/hualinli/leetgo/internal/data"
 	"github.com/hualinli/leetgo/internal/submission/queue"
 )
 
@@ -35,6 +36,7 @@ func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher) (*kratos.App, func())
 }
 func main() {
 	path := flag.String("conf", "configs/core/config.yaml", "config file")
+	migrateOnly := flag.Bool("migrate-only", false, "apply database migrations and exit")
 	flag.Parse()
 	c := config.New(config.WithSource(file.NewSource(*path), env.NewSource("KRATOS")))
 	defer c.Close()
@@ -60,6 +62,14 @@ func main() {
 			os.Exit(1)
 		}
 		cfg.Data.Database.Source = source
+	}
+	if *migrateOnly {
+		if err := data.MigrateUp(cfg.Data.GetDatabase()); err != nil {
+			slog.Error("migrate database", "err", err)
+			os.Exit(1)
+		}
+		slog.Info("database migrations up to date")
+		return
 	}
 	if value, ok := os.LookupEnv("CORE_AUTO_MIGRATE"); ok {
 		enabled, err := strconv.ParseBool(value)

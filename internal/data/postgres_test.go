@@ -47,3 +47,28 @@ func TestNewDataRejectsUnknownDriver(t *testing.T) {
 		t.Fatal("NewData(mysql) = nil error, want rejection")
 	}
 }
+
+func TestMigrateUpPostgres(t *testing.T) {
+	db := &conf.Data_Database{Driver: "postgres", Source: isolatedTestDSN(t)}
+	for range 2 {
+		if err := MigrateUp(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, cleanup, err := NewData(&conf.Data{Database: db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if _, err := d.pool.Exec(t.Context(), "SELECT 1 FROM users LIMIT 0"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrateUpInvalidConfig(t *testing.T) {
+	for _, db := range []*conf.Data_Database{nil, {Driver: "postgres"}, {Driver: "mysql", Source: "invalid"}} {
+		if err := MigrateUp(db); err == nil {
+			t.Fatalf("unexpected success for %v", db)
+		}
+	}
+}
