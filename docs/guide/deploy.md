@@ -147,6 +147,21 @@ make build      # 构建全部二进制到 bin/
 
 ## 3. 测试命令
 
+### 持续集成
+
+[CI 工作流](../../.github/workflows/ci.yml) 在 PR、推送到 `main` 或手动触发时运行。同一 PR 或分支有新运行时取消旧运行。四组任务并行执行，只需要仓库读取权限。
+
+| 任务 | 检查范围 |
+|---|---|
+| Go | 按 `go.mod` 安装 Go，运行 `go test -race ./...`、`make build` 和 Compose `app` 配置校验 |
+| 集成测试 | 使用临时 PostgreSQL 18、Redis 8 和 RabbitMQ 4。判题相关测试会清理队列，RabbitMQ 测试包用 `-p 1` 串行执行 |
+| 契约与生成物 | `make init` 安装固定版本工具，运行 `buf lint`、`buf breaking` 和 `make all`，检查已跟踪文件差异及未提交的新文件 |
+| Web | Node.js 24 和 `web/package.json` 指定的 pnpm，按锁文件安装，依次执行 typecheck、test、lint、build |
+
+PR 的兼容性基线是目标分支的提交，推送到 `main` 时对比推送前的提交。首次推送、手动运行或基线尚未引入 Buf 时跳过兼容性比较，其他检查照常运行。现有协议的命名例外在 `buf.yaml` 中按文件和规则列出。
+
+CI 不启动特权 go-judge 容器，也不执行端到端测试。需要验证真实沙箱时单独运行 `make test-judge`。
+
 ### 后端测试
 
 ```bash

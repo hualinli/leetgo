@@ -4,3 +4,29 @@ modules:
   - path: internal
 deps:
   - buf.build/googleapis/googleapis
+lint:
+  use:
+    - STANDARD
+  ignore_only:
+    # 已有接口复用资源响应、Empty 请求，错误原因名称也用于公开 JSON。
+    RPC_REQUEST_RESPONSE_UNIQUE:
+      - api/auth/v1/auth.proto
+      - api/user/v1/user.proto
+    RPC_REQUEST_STANDARD_NAME:
+      - api/auth/v1/auth.proto
+    RPC_RESPONSE_STANDARD_NAME:
+      - api/auth/v1/auth.proto
+      - api/user/v1/user.proto
+    ENUM_VALUE_PREFIX:
+      - api/auth/v1/error_reason.proto
+      - api/problem/v1/error_reason.proto
+      - api/user/v1/error_reason.proto
+    # 内部配置和上游执行器协议保留原有包名及枚举。
+    PACKAGE_DIRECTORY_MATCH:
+      - internal/conf/conf.proto
+      - internal/judge/judgepb/executor.proto
+    PACKAGE_VERSION_SUFFIX:
+      - internal/conf/conf.proto
+      - internal/judge/judgepb/executor.proto
+    ENUM_ZERO_VALUE_SUFFIX:
+      - internal/judge/judgepb/executor.proto

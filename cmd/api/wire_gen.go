@@ -21,6 +21,8 @@ import (
 
 // Injectors from wire.go:
 
+// wireApp 是入口函数，用于生成kratos.App实例
+// wire库通过这个函数的输入参数和返回值来生成依赖图，然后根据依赖图，从传入的组件中选择需要实例化的组件，并实例化它们。
 func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), error) {
 	clientConn, cleanup, err := newCoreClient(auth)
 	if err != nil {
