@@ -147,8 +147,27 @@ sequenceDiagram
 
 ### 4.3 语言执行基线（v1 仅 Go 与 Python）
 
-* **Go**：执行镜像在构建期预热常用标准库到只读目录 `/usr/local/share/leetgo-go-cache`；编译脚本每次将只读缓存复制到本次沙箱工作目录的 `GOCACHE`（兼顾编译速度与请求隔离），`CGO_ENABLED=0`、禁用网络与外部依赖，编译一次后复用 `fileId` 执行各用例，运行时设 `GOMAXPROCS=2`。
+* **Go**：执行镜像在构建期预热常用标准库（含 `encoding/json`）到只读目录 `/usr/local/share/leetgo-go-cache`；编译脚本每次将只读缓存复制到本次沙箱工作目录的 `GOCACHE`（兼顾编译速度与请求隔离），以 `go build -p 2 -o main ./*.go`（`CGO_ENABLED=0`、禁用网络与外部依赖）编译一次后复用 `fileId` 执行各用例，运行时设 `GOMAXPROCS=2`。
 * **Python 3**：直接用 `python3` 执行源码，不单独做 `py_compile`，首个用例出现 `SyntaxError / IndentationError / TabError` 判 `CE`。
+
+### 4.4 核心代码模式（`function` 模式）
+
+在默认 `stdin_stdout`（ACM）模式之外，题目版本可配置 `mode = "function"` 并在 `problem_version.drivers` 保存按语言索引的驱动代码（仅服务端读取，公开详情不返回）。试跑支持 `custom_input=true`（携带 `slug` 与 `stdin` 执行单次参数）。
+
+* **Python**：`CopyIn` 包含 `main.py`（固定脚手架）、`driver.py` 与 `solution.py`。脚手架先保存真实 `_real_stdout` 并将 `sys.stdout` 重定向到 `sys.stderr`，再预编译 `solution.py`（捕获 `SyntaxError` 以 `traceback.print_exc(limit=0)` 输出并 `sys.exit(2)`，确保 `isPythonSyntaxError` 稳定判 `CE`）；随后导入 `driver`，将可选的 `driver.PRELUDE`（如 `ListNode`）注入用户模块命名空间并执行 `driver.run(_mod, sys.stdin.read())`，最后把返回值写回 `_real_stdout`。
+* **Go**：`CopyIn` 包含 `leetgo_main.go`（固定脚手架）、`driver.go` 与 `solution.go`。用户代码若省略 `package` 声明，自动前置 `package main` 与 `//line solution.go:1` 保留原始报错行号。脚手架重定向 `os.Stdout` 到 `os.Stderr` 后调用 `leetgoRun(string(raw))`，出错输出到 `os.Stderr` 并 `os.Exit(1)`，成功将返回值写回真实 stdout。
+
+#### 题目与模板格式约束
+
+核心代码模式统一对齐 LeetCode 官方习惯，确保题解和用户代码可直接复用：
+
+| 维度 | 约定 |
+|---|---|
+| **Python 模板** | 统一使用 `class Solution:` + 驼峰方法名（如 `def twoSum(self, nums: list[int], target: int) -> list[int]:`） |
+| **Python Driver** | 每次执行通过 `mod.Solution().<method>(...)` 新建实例以隔离状态；需先校验 `Solution` 类与目标方法存在；自定义类型（如 `ListNode`、`TreeNode`）经 `PRELUDE = {"ListNode": ListNode}` 注入用户模块命名空间 |
+| **Go 模板** | 统一使用顶层驼峰函数（如 `func twoSum(nums []int, target int) []int`），不写 `package main`（由执行器自动前置 `package main` 与 `//line solution.go:1`） |
+| **Go Driver** | 声明 `package main`，实现 `func leetgoRun(raw string) (string, error)`，并在同包内定义 `ListNode` 等自定义结构体 |
+| **测试用例格式** | `test_case.input` 多参数按行存放 JSON 值；`test_case.expected` 存放紧凑 JSON（无多余空格，如 `"[0,1]"`）；顺序无关的返回值由 Driver 规范化排序后输出；指针结构（链表/树）由 Driver 做成环检测后再序列化 |
 
 ---
 

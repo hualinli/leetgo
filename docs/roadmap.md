@@ -129,6 +129,27 @@
 
 ---
 
+## M2.7：LeetCode 核心代码模式（`function` 模式）
+
+目标：在保留现有 `stdin_stdout`（ACM）模式完整兼容的前提下，新增面向核心代码刷题的 `function` 模式，用户只需补全目标函数即可试跑与正式提交。
+
+### Feature 清单
+
+1. **数据层与内部契约**：`problem_version` 新增 `drivers jsonb NOT NULL DEFAULT '{}'`（仅服务端持有，绝不通过公开 `Problem` 返回给浏览器），与 `contract_json->>'mode'`（`'stdin_stdout' | 'function'`）配合实现不可变版本快照。新增仅在 `core` 内部注册的 `InternalProblemService.GetProblemRunConfig` 供 `api` 试跑网关获取模式、样例与 `drivers`；`InternalSubmissionService.GetJudgeTask` 补充 `driver` 字段。
+2. **沙箱执行脚手架（`internal/judge` + `docker/go-judge`）**：
+   * **Python**：通过 `main.py` 脚手架重定向用户 `sys.stdout` 到 `sys.stderr`，先预编译 `solution.py` 将 `SyntaxError` 稳定映射为 `CE`，按需注入 `driver.PRELUDE`（如 `ListNode`）后调用 `driver.run(_mod, stdin)` 并输出返回值到真实 stdout。
+   * **Go**：镜像预热补充 `encoding/json` 并将编译命令扩展为 `go build -p 2 -o main ./*.go`；通过 `leetgo_main.go` 重定向 `os.Stdout` 到 `os.Stderr` 后调用 `leetgoRun(raw)`；用户代码省略 `package` 声明时自动前置 `package main` 与 `//line solution.go:1` 保留原始报错行号。
+3. **试跑与后台管理**：`RunSampleRequest` 新增 `custom_input` 支持携带题目 `driver` 运行自定义参数；`/admin` 支持创建 `function` 模式题目（必填 Python / Go 模板与 Driver）以及在新版本中更新 `templates` / `drivers`。
+4. **种子题与前端**：`db/seed/problems.sql` 保持原有 28 道 ACM 题不变，新增 2 道 `function` 示例题（`lc-two-sum` 与带 `ListNode` 链表的 `lc-reverse-linked-list`）；模板与用例统一遵循 LeetCode 规范（Python 使用 `class Solution:` + 驼峰方法名，Go 使用顶层驼峰 `func` 且不写 `package main`，用例输入/期望采用紧凑 JSON）；题目页展示模式标签并适配「自定义输入」试跑与失败用例重跑。
+
+### 验收标准
+
+* 原有 `stdin_stdout`（ACM）题目试跑、提交与后台管理回归不受影响；
+* `function` 模式下 Python / Go 的 `AC`、`WA`、`CE`（精确行号）、`RE`、调试输出隔离（`print` / `fmt.Println` 落到 `stderr` 不污染判定）以及自定义数据结构（`ListNode`）均通过真机 `go-judge` 回归验证；
+* 公开 `GET /v1/problems/{slug}` 不返回 `drivers`；`api` 试跑、`judge-worker` 正式判题和 `make test-pg` 全部通过。
+
+---
+
 ## M3：AI 特色能力闭环（独立 `agent` 服务）
 
 目标：围绕「**`go-judge` 确定性沙箱 × LLM Agent 可执行验证闭环**」，**先把一项能力做透并拿出评测数据**，再视时间扩展，详见 [`design/ai.md`](design/ai.md)。半成品的 AI 功能不进入主分支的对外介绍。

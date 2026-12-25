@@ -66,6 +66,17 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 
 ---
 
+## M2.7：LeetCode 核心代码模式（已完成）
+
+详见 [`roadmap.md`](roadmap.md#m27leetcode-核心代码模式function-模式)。
+
+* [x] 数据层与契约：`000016_problem_drivers` 迁移、`InternalProblemService.GetProblemRunConfig`、`GetJudgeTask.driver`、`custom_input` 与管理员模板/Driver 管理
+* [x] 沙箱执行器：`docker/go-judge` 预热 `encoding/json` 与多文件构建，`internal/judge` 支持 Python / Go `function` 脚手架与调试输出隔离
+* [x] 种子题与前端：新增 `lc-two-sum` 与 `lc-reverse-linked-list` 示例题，适配题目页与 `/admin` 后台
+* [x] 测试验证：`go test` / `-race`、前端检查、`make test-pg`、`make test-judge` 与种子脚本幂等验证
+
+---
+
 ## 发现的问题与待优化
 
 * [x] 注册发邮件时不检查账户是否存在就发，拿到验证码才显示可能用过或账户已经存在
