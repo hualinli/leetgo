@@ -11,6 +11,7 @@ import (
 	"github.com/hualinli/leetgo/internal/conf"
 	"log/slog"
 	"os"
+	"strings"
 )
 
 func newApp(gs *grpc.Server, hs *http.Server) *kratos.App {
@@ -37,6 +38,17 @@ func main() {
 	for name, target := range map[string]*string{"CORE_ADDR": &cfg.Auth.CoreAddr, "REDIS_ADDR": &cfg.Auth.RedisAddr, "RABBITMQ_URL": &cfg.Auth.RabbitmqUrl, "JWT_SECRET": &cfg.Auth.JwtSecret} {
 		if value, ok := os.LookupEnv(name); ok {
 			*target = value
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); raw != "" && cfg.Server != nil && cfg.Server.Http != nil {
+		var proxies []string
+		for _, entry := range strings.Split(raw, ",") {
+			if p := strings.TrimSpace(entry); p != "" {
+				proxies = append(proxies, p)
+			}
+		}
+		if len(proxies) > 0 {
+			cfg.Server.Http.TrustedProxies = proxies
 		}
 	}
 	app, cleanup, err := wireApp(cfg.Server, cfg.Auth)

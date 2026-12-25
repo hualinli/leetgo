@@ -465,4 +465,34 @@ func main() {
 			t.Fatalf("Go warm compile p95 = %v, want < 500ms", p95)
 		}
 	})
+
+	t.Run("AuthTokenEnforced", func(t *testing.T) {
+		token := os.Getenv("GO_JUDGE_TOKEN")
+		if token == "" {
+			t.Skip("GO_JUDGE_TOKEN not set; skipping auth token enforcement check")
+		}
+		addr := strings.TrimSpace(os.Getenv("LEETGO_TEST_GO_JUDGE"))
+		conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatalf("dial go-judge %q: %v", addr, err)
+		}
+		defer conn.Close()
+
+		pythonPath := strings.TrimSpace(os.Getenv("GO_JUDGE_PYTHON"))
+		if pythonPath == "" {
+			pythonPath = "/usr/bin/python3"
+		}
+		unauth := judge.NewRunner(conn, "", pythonPath)
+		_, err = unauth.Judge(t.Context(), judge.Request{
+			Language:    "python",
+			Source:      pyAC,
+			Cases:       sumCases[:1],
+			CPULimit:    time.Second,
+			MemoryLimit: 64 << 20,
+		})
+		if err == nil {
+			t.Fatal("expected unauthenticated go-judge request to fail when GO_JUDGE_TOKEN is set")
+		}
+		t.Logf("unauthenticated go-judge rejected as expected: %v", err)
+	})
 }

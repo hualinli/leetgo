@@ -1,4 +1,4 @@
-FROM criyle/go-judge AS executor
+FROM criyle/go-judge@sha256:f364e32903a4ed8fb8cfb7cc365a8513ac5e7edafa864c34eff94e0ff9e26874 AS executor
 FROM golang:1.27.3-trixie AS go-toolchain
 
 # Keep this seed read-only to code in the execution sandbox.

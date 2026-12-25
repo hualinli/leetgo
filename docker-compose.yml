@@ -23,7 +23,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: leetgo
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       # PostgreSQL 18 官方镜像的数据目录改到了 /var/lib/postgresql。
       - pgdata:/var/lib/postgresql
@@ -39,7 +39,7 @@ services:
       <<: *probe
       test: ["CMD", "redis-cli", "ping"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   rabbitmq:
     image: rabbitmq:4-management
@@ -48,8 +48,8 @@ services:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       timeout: 10s
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: leetgo
       RABBITMQ_DEFAULT_PASS: leetgo
@@ -64,7 +64,14 @@ services:
     shm_size: 256m
     ports:
       - "127.0.0.1:5051:5051"
-    command: ["-enable-grpc", "-grpc-addr=0.0.0.0:5051", "-no-fallback", "-parallelism=2", "-file-timeout=2m"]
+    command:
+      - "-enable-grpc"
+      - "-grpc-addr=0.0.0.0:5051"
+      - "-no-fallback"
+      - "-parallelism=2"
+      - "-file-timeout=2m"
+      - "-tmp-fs-param=size=64m,nr_inodes=4096"
+      - "-auth-token=${GO_JUDGE_TOKEN:-leetgo-dev-judge-token}"
 
   migrate:
     <<: *app
@@ -111,7 +118,9 @@ services:
       REDIS_ADDR: redis:6379
       RABBITMQ_URL: *broker
       GO_JUDGE_ADDR: go-judge:5051
+      GO_JUDGE_TOKEN: "${GO_JUDGE_TOKEN:-leetgo-dev-judge-token}"
       JWT_SECRET: "${JWT_SECRET:-}"
+      TRUSTED_PROXIES: "127.0.0.1/32,::1/128,172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:9000:9000"
@@ -130,13 +139,18 @@ services:
     environment:
       CORE_ADDR: core:9001
       GO_JUDGE_ADDR: go-judge:5051
+      GO_JUDGE_TOKEN: "${GO_JUDGE_TOKEN:-leetgo-dev-judge-token}"
       RABBITMQ_URL: *broker
       JUDGE_CONCURRENCY: "${JUDGE_CONCURRENCY:-2}"
+      HEALTH_ADDR: "127.0.0.1:8081"
     depends_on:
       core:
         condition: service_healthy
       go-judge:
         condition: service_healthy
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "./healthcheck", "-http", "http://127.0.0.1:8081/healthz"]
     stop_grace_period: 40s
 
   mail-worker:
@@ -144,9 +158,25 @@ services:
     command: ["./mail-worker"]
     environment:
       RABBITMQ_URL: *broker
+      HEALTH_ADDR: "127.0.0.1:8082"
     depends_on:
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "./healthcheck", "-http", "http://127.0.0.1:8082/healthz"]
+
+  web:
+    profiles: ["app"]
+    build: ./web
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
 
 volumes:
   pgdata:

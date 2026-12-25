@@ -45,6 +45,7 @@ test-pg:
 # regression tests against the compose go-judge sandbox
 test-judge:
 	LEETGO_TEST_GO_JUDGE=$${LEETGO_TEST_GO_JUDGE:-127.0.0.1:5051} \
+	GO_JUDGE_TOKEN=$${GO_JUDGE_TOKEN:-leetgo-dev-judge-token} \
 	  go test ./internal/judge -v -run TestGoJudgeRegression
 
 .PHONY: web-install
