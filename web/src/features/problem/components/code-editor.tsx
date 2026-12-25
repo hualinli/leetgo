@@ -1,8 +1,9 @@
-import { Check, Play, Send, Terminal } from 'lucide-react'
+import { Check, Play, RotateCcw, Send, Terminal } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../../components/ui/button'
 import { ApiError } from '../../../lib/http'
 import { authorizedRequest } from '../../auth/session'
+import { clearCodeDraft, loadCodeDraft, saveCodeDraft } from '../code-draft'
 import { isSubmissionPending, type SubmissionFailedCase, type SubmissionReceipt } from '../submission'
 import { describeSubmissionError } from '../submission-errors'
 import { RunOptions } from './run-options'
@@ -11,24 +12,59 @@ import { SourceEditor, type Language } from './source-editor'
 import { SubmissionStatusCard } from './submission-status'
 import { useSubmissionTracker } from './use-submission-tracker'
 
-export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, samples, signedIn, onLoginRequired, onSubmissionCreated, onSubmissionJudged }: {
+export type CodeRestoreRequest = {
+  token: number
+  language: Language
+  source: string
+}
+
+type SubmitCooldown = {
+  until: number
+  kind: 'duplicate' | 'rate_limit'
+  cause: ApiError
+}
+
+export function CodeEditor({
+  slug,
+  accountId,
+  defaultSource,
+  goSource,
+  sampleCount = 0,
+  samples,
+  signedIn,
+  restoreRequest,
+  onDirtyLanguagesChange,
+  onLoginRequired,
+  onSubmissionCreated,
+  onSubmissionJudged,
+}: {
   slug: string
+  accountId?: string
   defaultSource?: string
   goSource?: string
   sampleCount?: number
   samples?: SampleItem[]
   signedIn: boolean
+  restoreRequest?: CodeRestoreRequest | null
+  onDirtyLanguagesChange?: (dirty: Record<Language, boolean>) => void
   onLoginRequired: () => void
   onSubmissionCreated?: (receipt: SubmissionReceipt) => void
   onSubmissionJudged?: (receipt: SubmissionReceipt) => void
 }) {
+  const defaultPython = defaultSource?.trim() ? defaultSource : 'print(123)'
+  const defaultGo = goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n'
   const totalSamples = samples ? samples.length : sampleCount
   const hasSamples = totalSamples > 0
   const [sampleNumber, setSampleNumber] = useState(hasSamples ? 1 : 0)
   const [language, setLanguage] = useState<Language>('python')
   const [goMode, setGoMode] = useState<'free' | 'all'>('all')
-  const [python, setPython] = useState(defaultSource?.trim() ? defaultSource : 'print(123)')
-  const [go, setGo] = useState(goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n')
+  const [python, setPython] = useState(() => loadCodeDraft(accountId, slug, 'python') ?? defaultPython)
+  const [go, setGo] = useState(() => loadCodeDraft(accountId, slug, 'go') ?? defaultGo)
+  const [cleanSources, setCleanSources] = useState<Record<Language, string>>(() => ({
+    python: defaultPython,
+    go: defaultGo,
+  }))
+  const [sourceRevision, setSourceRevision] = useState(0)
   const source = language === 'go' ? go : python
   const [activePanel, setActivePanel] = useState<'run' | 'submit'>('run')
   const [customInput, setCustomInput] = useState('')
@@ -40,22 +76,132 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
   const [submitting, setSubmitting] = useState(false)
   const [latestSubmissions, setLatestSubmissions] = useState<Partial<Record<Language, SubmissionReceipt & { source: string }>>>({})
   const [submissionError, setSubmissionError] = useState('')
+  const [cooldowns, setCooldowns] = useState<Partial<Record<Language, SubmitCooldown>>>({})
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [statusErrorState, setStatusErrorState] = useState<{ id: string; message: string }>()
   const [streamGeneration, setStreamGeneration] = useState(0)
+  const [syncedAccountId, setSyncedAccountId] = useState(accountId)
+  const [appliedRestoreToken, setAppliedRestoreToken] = useState<number | null>(null)
   const activeSubmission = useRef(false)
+  const pythonDirty = python !== cleanSources.python
+  const goDirty = go !== cleanSources.go
   const receipt = latestSubmissions[language]
-  const alreadySubmitted = receipt?.source === source
+  const isSystemError = Boolean(receipt && (receipt.state === 'failed' || receipt.verdict === 'SE'))
+  const alreadySubmitted = receipt?.source === source && !isSystemError
+  const canRetrySystemError = isSystemError && receipt?.source === source
+  const activeCooldown = cooldowns[language]
+  const cooldownSeconds = activeCooldown ? Math.max(0, Math.ceil((activeCooldown.until - nowMs) / 1000)) : 0
+  const displayedSubmissionError = cooldownSeconds > 0 && activeCooldown
+    ? describeSubmissionError(activeCooldown.cause, cooldownSeconds)
+    : submissionError
   const pendingSubmissionId = receipt && isSubmissionPending(receipt.state) ? receipt.id : undefined
   const activeStatusError = statusErrorState && statusErrorState.id === receipt?.id ? statusErrorState.message : ''
   const canSend = Boolean(source.trim())
-  const canSubmit = canSend && !alreadySubmitted
+  const canSubmit = canSend && !alreadySubmitted && cooldownSeconds === 0
   const runSample = hasSamples && sampleNumber > 0
   const runAllSamples = hasSamples && goMode === 'all'
   const isFreeRun = !hasSamples || (language === 'go' ? goMode === 'free' : sampleNumber === 0)
   const runLabel = language === 'go'
     ? runAllSamples ? '试跑全部样例' : '试跑'
     : runSample ? '试跑样例' : '试跑'
-  const SubmitIcon = alreadySubmitted ? Check : Send
+  const SubmitIcon = alreadySubmitted ? Check : canRetrySystemError ? RotateCcw : Send
+  const submitLabel = submitting
+    ? '提交中…'
+    : cooldownSeconds > 0
+      ? `${cooldownSeconds}s 后重试`
+      : alreadySubmitted
+        ? '已提交'
+        : canRetrySystemError
+          ? '重新提交'
+          : '提交'
+
+  // 访客原地登录时，对未编辑的语言自动恢复该账号已有草稿；副作用迁移放在 effect 中。
+  if (syncedAccountId !== accountId) {
+    setSyncedAccountId(accountId)
+    if (syncedAccountId === undefined && accountId !== undefined) {
+      let refreshed = false
+      const guestPython = loadCodeDraft(undefined, slug, 'python')
+      if (python === defaultPython && guestPython === undefined) {
+        const savedPython = loadCodeDraft(accountId, slug, 'python')
+        if (savedPython !== undefined) {
+          setPython(savedPython)
+          refreshed = true
+        }
+      }
+      const guestGo = loadCodeDraft(undefined, slug, 'go')
+      if (go === defaultGo && guestGo === undefined) {
+        const savedGo = loadCodeDraft(accountId, slug, 'go')
+        if (savedGo !== undefined) {
+          setGo(savedGo)
+          refreshed = true
+        }
+      }
+      if (refreshed) setSourceRevision((n) => n + 1)
+    }
+  }
+
+  if (restoreRequest && restoreRequest.token !== appliedRestoreToken) {
+    setAppliedRestoreToken(restoreRequest.token)
+    const { language: nextLang, source: nextSource } = restoreRequest
+    setLanguage(nextLang)
+    if (nextLang === 'go') setGo(nextSource)
+    else setPython(nextSource)
+    setCleanSources((prev) => ({ ...prev, [nextLang]: nextSource }))
+    setSourceRevision((n) => n + 1)
+    setResult(undefined)
+    setError('')
+    setSubmissionError('')
+    setCooldowns((prev) => {
+      if (prev[nextLang]?.kind !== 'duplicate') return prev
+      const next = { ...prev }
+      delete next[nextLang]
+      return next
+    })
+  }
+
+  useEffect(() => {
+    onDirtyLanguagesChange?.({ python: pythonDirty, go: goDirty })
+  }, [goDirty, onDirtyLanguagesChange, pythonDirty])
+
+  useEffect(() => {
+    if (!accountId) return
+    const guestPython = loadCodeDraft(undefined, slug, 'python')
+    if (guestPython !== undefined) {
+      saveCodeDraft(accountId, slug, 'python', guestPython, defaultPython)
+      clearCodeDraft(undefined, slug, 'python')
+    }
+    const guestGo = loadCodeDraft(undefined, slug, 'go')
+    if (guestGo !== undefined) {
+      saveCodeDraft(accountId, slug, 'go', guestGo, defaultGo)
+      clearCodeDraft(undefined, slug, 'go')
+    }
+  }, [accountId, defaultGo, defaultPython, slug])
+
+  useEffect(() => {
+    if (!restoreRequest) return
+    const defaultForLang = restoreRequest.language === 'go' ? defaultGo : defaultPython
+    saveCodeDraft(accountId, slug, restoreRequest.language, restoreRequest.source, defaultForLang)
+  }, [accountId, defaultGo, defaultPython, restoreRequest, slug])
+
+  const hasActiveCooldown = Object.values(cooldowns).some((entry) => entry && entry.until > nowMs)
+  useEffect(() => {
+    if (!hasActiveCooldown) return
+    const timer = window.setInterval(() => {
+      const now = Date.now()
+      setNowMs(now)
+      setCooldowns((prev) => {
+        let changed = false
+        const next: Partial<Record<Language, SubmitCooldown>> = {}
+        for (const key of Object.keys(prev) as Language[]) {
+          const entry = prev[key]
+          if (entry && entry.until > now) next[key] = entry
+          else if (entry) changed = true
+        }
+        return changed ? next : prev
+      })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [hasActiveCooldown])
 
   useEffect(() => {
     const abortRun = () => activeRun.current?.abort()
@@ -190,14 +336,33 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
         ...previous,
         [language]: { ...response, source },
       }))
+      setCleanSources((prev) => ({ ...prev, [language]: source }))
+      setCooldowns((prev) => {
+        if (prev[language]?.kind !== 'duplicate') return prev
+        const next = { ...prev }
+        delete next[language]
+        return next
+      })
       setStatusErrorState(undefined)
       onSubmissionCreated?.(response)
       if (!isSubmissionPending(response.state) && response.state === 'judged') {
         onSubmissionJudged?.(response)
       }
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) onLoginRequired()
-      else setSubmissionError(describeSubmissionError(cause))
+      if (cause instanceof ApiError && cause.status === 401) {
+        onLoginRequired()
+      } else if (cause instanceof ApiError && cause.status === 429 && cause.retryAfterSeconds && cause.retryAfterSeconds > 0) {
+        const now = Date.now()
+        const kind = cause.reason === 'ERROR_REASON_SUBMISSION_DUPLICATE' ? 'duplicate' : 'rate_limit'
+        setNowMs(now)
+        setCooldowns((prev) => ({
+          ...prev,
+          [language]: { until: now + cause.retryAfterSeconds! * 1000, kind, cause },
+        }))
+        setSubmissionError('')
+      } else {
+        setSubmissionError(describeSubmissionError(cause))
+      }
     } finally {
       activeSubmission.current = false
       setSubmitting(false)
@@ -226,24 +391,32 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
               type="button"
               variant={alreadySubmitted ? 'secondary' : 'primary'}
               size="sm"
-              title={alreadySubmitted ? '已提交' : '提交（⌘/Ctrl+Shift+Enter）'}
+              title={alreadySubmitted ? '已提交' : cooldownSeconds > 0 ? `${cooldownSeconds} 秒后可重试` : `${submitLabel}（⌘/Ctrl+Shift+Enter）`}
               onClick={submit}
               loading={submitting}
               disabled={!canSubmit}
             >
               {!submitting && <SubmitIcon className="size-4" aria-hidden="true" />}
-              {submitting ? '提交中…' : alreadySubmitted ? '已提交' : '提交'}
+              {submitLabel}
             </Button>
           </div>
         </header>
         <SourceEditor
-          key={language}
+          key={`${language}:${sourceRevision}`}
           language={language}
           initialSource={source}
           readOnly={pending || submitting}
           onChange={(nextSource) => {
-            (language === 'go' ? setGo : setPython)(nextSource)
+            const defaultForLang = language === 'go' ? defaultGo : defaultPython
+            ;(language === 'go' ? setGo : setPython)(nextSource)
+            saveCodeDraft(accountId, slug, language, nextSource, defaultForLang)
             setSubmissionError('')
+            setCooldowns((prev) => {
+              if (prev[language]?.kind !== 'duplicate') return prev
+              const next = { ...prev }
+              delete next[language]
+              return next
+            })
           }}
           onRunShortcut={() => { void executeRun() }}
           onSubmitShortcut={() => { void submit() }}
@@ -294,15 +467,15 @@ export function CodeEditor({ slug, defaultSource, goSource, sampleCount = 0, sam
         <div className="space-y-3 px-4 py-4 sm:px-5">
           {activePanel === 'submit' ? (
             <>
-              {!submitting && !submissionError && !receipt && (
+              {!submitting && !displayedSubmissionError && !receipt && (
                 <p className="text-sm text-muted">试跑输出和提交状态会显示在这里。</p>
               )}
               {submitting && <p role="status" className="text-sm text-muted">正在提交…</p>}
-              {submissionError && <p role="alert" className="text-sm text-danger">{submissionError}</p>}
+              {displayedSubmissionError && <p role="alert" className="text-sm text-danger">{displayedSubmissionError}</p>}
               {receipt && (
                 <SubmissionStatusCard
                   receipt={receipt}
-                  alreadySubmitted={alreadySubmitted}
+                  alreadySubmitted={receipt.source === source}
                   statusError={activeStatusError}
                   onRetryStatus={() => {
                     setStatusErrorState(undefined)

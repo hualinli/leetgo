@@ -1,14 +1,15 @@
 import { ApiError, NetworkError } from '../../lib/http'
 
-export function describeSubmissionError(cause: unknown) {
+export function describeSubmissionError(cause: unknown, remainingSeconds?: number) {
+  const waitHint = remainingSeconds && remainingSeconds > 0 ? `请等待 ${remainingSeconds} 秒后重试。` : '请稍后再试。'
   if (cause instanceof NetworkError) return '连接中断，暂时无法确认提交结果。'
   if (cause instanceof ApiError) {
     if (cause.status === 404) return '提交失败，题目已下架或不存在。'
     if (cause.reason === 'ERROR_REASON_SUBMISSION_DUPLICATE') {
-      return '相同代码刚刚已提交，请稍后再试。'
+      return `相同代码刚刚已提交，${waitHint}`
     }
     if (cause.reason === 'ERROR_REASON_SUBMISSION_RATE_LIMITED' || cause.status === 429) {
-      return '提交过于频繁，请稍后再试。'
+      return `提交过于频繁，${waitHint}`
     }
     if (cause.reason === 'ERROR_REASON_SUBMISSION_INVALID_SOURCE') {
       return '提交失败，源码须包含有效内容，且最多 64 KiB。'

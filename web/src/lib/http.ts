@@ -3,12 +3,14 @@ export type ApiErrorPayload = {
   reason?: string
   message?: string
   metadata?: Record<string, string>
+  retryAfterSeconds?: number
 }
 
 export class ApiError extends Error {
   readonly status: number
   readonly code?: number
   readonly reason?: string
+  readonly retryAfterSeconds?: number
 
   constructor(status: number, payload: ApiErrorPayload = {}) {
     super(payload.message || `请求失败（HTTP ${status}）`)
@@ -16,6 +18,7 @@ export class ApiError extends Error {
     this.status = status
     this.code = payload.code
     this.reason = payload.reason
+    this.retryAfterSeconds = payload.retryAfterSeconds
   }
 }
 
@@ -85,10 +88,26 @@ export async function apiFetch(
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, await readErrorPayload(response))
+    const payload = await readErrorPayload(response)
+    const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    throw new ApiError(response.status, retryAfterSeconds ? { ...payload, retryAfterSeconds } : payload)
   }
 
   return response
+}
+
+function parseRetryAfterSeconds(header: string | null): number | undefined {
+  if (!header) return undefined
+  const trimmed = header.trim()
+  if (!trimmed) return undefined
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed)
+    return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : undefined
+  }
+  const timestamp = Date.parse(trimmed)
+  if (!Number.isFinite(timestamp)) return undefined
+  const diffSeconds = Math.ceil((timestamp - Date.now()) / 1000)
+  return diffSeconds > 0 ? diffSeconds : undefined
 }
 
 async function readErrorPayload(response: Response): Promise<ApiErrorPayload> {

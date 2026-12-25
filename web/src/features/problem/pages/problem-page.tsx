@@ -1,14 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { lazy, Suspense, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { AppHeader } from '../../../components/app-header'
 import { buttonVariants } from '../../../components/ui/button-variants'
 import { TabButton } from '../../../components/ui/tabs'
 import { cn } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
 import type { Problem } from '../api'
+import type { CodeRestoreRequest } from '../components/code-editor'
 import { ProblemMarkdown } from '../components/markdown'
 import { ProblemStatusBadge } from '../components/problem-status-badge'
+import type { Language } from '../components/source-editor'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
 import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
@@ -58,9 +60,30 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const navigate = useNavigate()
   const accountId = session.data?.id
   const [editorIdentity, setEditorIdentity] = useState({ accountId, revision: 0 })
+  const [dirtyLanguages, setDirtyLanguages] = useState<Record<Language, boolean>>({ python: false, go: false })
+  const [restoreRequest, setRestoreRequest] = useState<CodeRestoreRequest | null>(null)
+  const restoreCounterRef = useRef(0)
+  const [previousSlug, setPreviousSlug] = useState(problem.slug)
+  if (previousSlug !== problem.slug) {
+    setPreviousSlug(problem.slug)
+    setRestoreRequest(null)
+    setDirtyLanguages({ python: false, go: false })
+  }
   if (editorIdentity.accountId !== accountId) {
     // 保留访客登录时的草稿，切换离开已登录账号时清理其编辑状态。
-    setEditorIdentity({ accountId, revision: editorIdentity.revision + (editorIdentity.accountId ? 1 : 0) })
+    const switchedAccount = Boolean(editorIdentity.accountId)
+    setEditorIdentity({ accountId, revision: editorIdentity.revision + (switchedAccount ? 1 : 0) })
+    if (switchedAccount) {
+      setRestoreRequest(null)
+      setDirtyLanguages({ python: false, go: false })
+    }
+  }
+  const handleDirtyLanguagesChange = useCallback((next: Record<Language, boolean>) => {
+    setDirtyLanguages((prev) => (prev.python === next.python && prev.go === next.go ? prev : next))
+  }, [])
+  function handleRestoreSubmission(language: Language, source: string) {
+    restoreCounterRef.current += 1
+    setRestoreRequest({ token: restoreCounterRef.current, language, source })
   }
   const tabKey = `${problem.slug}:${accountId ?? ''}`
   const [selectedTabState, setSelectedTabState] = useState<{ key: string; tab: ProblemTab }>({
@@ -194,6 +217,8 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 key={tabKey}
                 slug={problem.slug}
                 accountId={accountId}
+                dirtyLanguages={dirtyLanguages}
+                onRestoreSubmission={handleRestoreSubmission}
                 onLoginRequired={openLogin}
               />
             </div>
@@ -245,11 +270,14 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             <CodeEditor
               key={`${problem.slug}/${editorIdentity.revision}`}
               slug={problem.slug}
+              accountId={accountId}
               defaultSource={problem.templates?.python}
               goSource={problem.templates?.go}
               sampleCount={sampleCount}
               samples={problem.mode === 'stdin_stdout' ? problem.samples : undefined}
               signedIn={Boolean(accountId)}
+              restoreRequest={restoreRequest}
+              onDirtyLanguagesChange={handleDirtyLanguagesChange}
               onLoginRequired={openLogin}
               onSubmissionCreated={() => {
                 void invalidateProblemSubmissions(queryClient)

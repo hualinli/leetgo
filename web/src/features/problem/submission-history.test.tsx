@@ -4,8 +4,9 @@ import {
   createMemoryHistory,
   createRouter,
 } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { EditorView } from 'codemirror'
 import { describe, expect, it, vi } from 'vitest'
 import { SESSION_STORAGE_KEY } from '../auth/session'
 import type { TokenPairResponse, UserProfileResponse } from '../auth/types'
@@ -283,5 +284,85 @@ describe('problem submission history UI', () => {
     const panel = screen.getByRole('tabpanel', { name: '提交记录' })
     expect(await within(panel).findByText('3/3 用例', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(within(panel).getByText('9 ms')).toBeInTheDocument()
+  })
+
+  it('restores historical submission directly when clean and prompts confirmation when dirty', async () => {
+    storeSession()
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      switch (String(input)) {
+        case '/v1/users/me':
+          return json(profile)
+        case '/v1/problems/sum-a':
+          return json(problemDetail)
+        case '/v1/users/me/problem-statuses?slugs=sum-a':
+          return json({ statuses: [] })
+        case '/v1/submissions?slug=sum-a':
+          return json({
+            submissions: [{
+              id: 'SUB_HIST_1',
+              slug: 'sum-a',
+              problemVersionId: 'VER1',
+              language: 'python',
+              state: 'judged',
+              verdict: 'WA',
+              createdAt: '2026-01-05T11:55:00Z',
+              passedCases: 0,
+              totalCases: 1,
+            }],
+            nextCursor: '',
+          })
+        case '/v1/submissions/SUB_HIST_1':
+          return json({
+            id: 'SUB_HIST_1',
+            slug: 'sum-a',
+            problemVersionId: 'VER1',
+            language: 'python',
+            state: 'judged',
+            verdict: 'WA',
+            source: 'print("from-history")',
+            createdAt: '2026-01-05T11:55:00Z',
+          })
+        default:
+          throw new Error(`unexpected request: ${input}`)
+      }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp('/problems/sum-a')
+    const user = userEvent.setup()
+
+    expect(await screen.findByRole('heading', { name: '两数之和' })).toBeInTheDocument()
+    const initialBox = await screen.findByRole('textbox', { name: 'Python 源码' })
+    const initialView = EditorView.findFromDOM(initialBox)
+    if (!initialView) throw new Error('找不到编辑器实例')
+    expect(initialView.state.doc.toString()).toBe('print(3)')
+
+    await user.click(screen.getByRole('tab', { name: '提交记录' }))
+    const panel = await screen.findByRole('tabpanel', { name: '提交记录' })
+    await user.click(await within(panel).findByText('解答错误'))
+    await user.click(await within(panel).findByRole('button', { name: '载入编辑器' }))
+
+    const restoredBox = await screen.findByRole('textbox', { name: 'Python 源码' })
+    const restoredView = EditorView.findFromDOM(restoredBox)
+    if (!restoredView) throw new Error('找不到恢复后的编辑器实例')
+    expect(restoredView.state.doc.toString()).toBe('print("from-history")')
+
+    // 编辑产生未保存修改后再次点击载入，应提示确认；取消后保留原稿。
+    act(() => {
+      restoredView.dispatch({ changes: { from: 0, to: restoredView.state.doc.length, insert: 'print("local-edit")' } })
+    })
+    await user.click(within(panel).getByRole('button', { name: '载入编辑器' }))
+    const dialog = await within(panel).findByRole('alertdialog', { name: '确认覆盖当前代码' })
+    await user.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(restoredView.state.doc.toString()).toBe('print("local-edit")')
+
+    // 确认覆盖后写入历史源码。
+    await user.click(within(panel).getByRole('button', { name: '载入编辑器' }))
+    const confirmDialog = await within(panel).findByRole('alertdialog', { name: '确认覆盖当前代码' })
+    await user.click(within(confirmDialog).getByRole('button', { name: '确认覆盖' }))
+    const overwrittenBox = await screen.findByRole('textbox', { name: 'Python 源码' })
+    const overwrittenView = EditorView.findFromDOM(overwrittenBox)
+    if (!overwrittenView) throw new Error('找不到覆盖后的编辑器实例')
+    expect(overwrittenView.state.doc.toString()).toBe('print("from-history")')
   })
 })

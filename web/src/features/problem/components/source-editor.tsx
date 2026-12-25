@@ -1,7 +1,8 @@
+import { indentLess, indentMore } from '@codemirror/commands'
 import { go } from '@codemirror/lang-go'
 import { python } from '@codemirror/lang-python'
-import { indentUnit } from '@codemirror/language'
-import { Compartment, EditorState, Prec } from '@codemirror/state'
+import { getIndentUnit, indentUnit } from '@codemirror/language'
+import { Compartment, countColumn, EditorSelection, EditorState, Prec, type StateCommand } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { basicSetup, EditorView } from 'codemirror'
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
@@ -44,6 +45,38 @@ type SourceEditorProps = {
   onSubmitShortcut?: () => void
 }
 
+function isLineIndentSelection(state: EditorState): boolean {
+  return state.selection.ranges.some((range) => {
+    if (range.empty) return false
+    const startLine = state.doc.lineAt(range.from)
+    const endLine = state.doc.lineAt(range.to)
+    return startLine.number !== endLine.number || (range.from === startLine.from && range.to === startLine.to)
+  })
+}
+
+const tabIndentOrInsert: StateCommand = ({ state, dispatch }) => {
+  if (state.readOnly) return false
+  if (isLineIndentSelection(state)) return indentMore({ state, dispatch })
+  const unit = state.facet(indentUnit)
+  const step = getIndentUnit(state)
+  dispatch(state.update(
+    state.changeByRange((range) => {
+      let insert = '\t'
+      if (unit !== '\t') {
+        const line = state.doc.lineAt(range.from)
+        const col = countColumn(line.text, state.tabSize, range.from - line.from)
+        insert = ' '.repeat(step - (col % step))
+      }
+      return {
+        changes: { from: range.from, to: range.to, insert },
+        range: EditorSelection.cursor(range.from + insert.length),
+      }
+    }),
+    { scrollIntoView: true, userEvent: 'input' },
+  ))
+  return true
+}
+
 export function SourceEditor({
   initialSource,
   language,
@@ -73,6 +106,7 @@ export function SourceEditor({
         EditorState.tabSize.of(4),
         EditorView.contentAttributes.of({ 'aria-label': label }),
         editability.of([]),
+        keymap.of([{ key: 'Tab', run: tabIndentOrInsert, shift: indentLess }]),
         Prec.highest(
           keymap.of([
             {

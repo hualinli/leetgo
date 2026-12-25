@@ -630,3 +630,155 @@ it('runs with Mod-Enter and submits with Mod-Shift-Enter inside the editor', asy
     body: { slug: 'first-occurrence', language: 'python', source: 'print(123)' },
   })
 })
+
+it('persists code drafts per account and problem, isolating different accounts', async () => {
+  const { unmount } = render(<CodeEditor {...signedIn} accountId="user-a" slug="two-sum" defaultSource="print(0)" />)
+  replaceSource(pythonEditor(), 'print("saved-by-a")')
+  unmount()
+
+  const remountA = render(<CodeEditor {...signedIn} accountId="user-a" slug="two-sum" defaultSource="print(0)" />)
+  expect(pythonEditor().state.doc.toString()).toBe('print("saved-by-a")')
+  remountA.unmount()
+
+  render(<CodeEditor {...signedIn} accountId="user-b" slug="two-sum" defaultSource="print(0)" />)
+  expect(pythonEditor().state.doc.toString()).toBe('print(0)')
+})
+
+it('blocks duplicate submission while queued and allows exact resubmit after SE', async () => {
+  mockDisconnectedStream()
+  let resolveSE!: (value: unknown) => void
+  const sePromise = new Promise((resolve) => { resolveSE = resolve })
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockResolvedValueOnce({ id: 'sub-se-1', state: 'queued' })
+    .mockImplementationOnce(() => sePromise)
+    .mockResolvedValueOnce({ id: 'sub-se-2', state: 'queued' })
+
+  vi.useFakeTimers()
+  try {
+    render(<CodeEditor {...signedIn} accountId="user-se" slug="range-sum-queries" defaultSource="print(42)" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+    expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
+
+    await act(async () => {
+      resolveSE({ id: 'sub-se-1', state: 'failed', verdict: 'SE' })
+      await sePromise
+    })
+    expect(within(screen.getByRole('status', { name: '提交状态' })).getByText('已提交 · 系统错误')).toBeInTheDocument()
+    expect(pythonEditor().state.doc.toString()).toBe('print(42)')
+    const retryBtn = screen.getByRole('button', { name: '重新提交' })
+    expect(retryBtn).toBeEnabled()
+
+    await act(async () => { fireEvent.click(retryBtn) })
+    expect(request).toHaveBeenNthCalledWith(3, '/v1/submissions', {
+      method: 'POST',
+      body: { slug: 'range-sum-queries', language: 'python', source: 'print(42)' },
+    })
+    expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('shows Retry-After countdown on 429 duplicate error and re-enables submit when expired', async () => {
+  vi.useFakeTimers()
+  try {
+    const request = vi.mocked(authorizedRequest).mockClear()
+    request.mockRejectedValueOnce(new ApiError(429, {
+      reason: 'ERROR_REASON_SUBMISSION_DUPLICATE',
+      retryAfterSeconds: 3,
+    }))
+    render(<CodeEditor {...signedIn} accountId="user-cd" slug="range-sum-queries" defaultSource="print(7)" />)
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+    expect(screen.getByRole('alert')).toHaveTextContent('相同代码刚刚已提交，请等待 3 秒后重试。')
+    expect(screen.getByRole('button', { name: '3s 后重试' })).toBeDisabled()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.getByRole('alert')).toHaveTextContent('请等待 2 秒后重试。')
+    expect(screen.getByRole('button', { name: '2s 后重试' })).toBeDisabled()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    expect(screen.getByRole('button', { name: '提交' })).toBeEnabled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('inserts Tab at cursor or indents full/multi-line selections with Tab and outdents with Shift-Tab', async () => {
+  render(
+    <CodeEditor
+      {...signedIn}
+      slug="tab-indent-test"
+      defaultSource={'a = 1\nb = 2'}
+      goSource={'package main\n\nfunc main() {\n\ta := 1\n}'}
+    />,
+  )
+
+  const pressTab = (target: HTMLElement, shiftKey = false) => {
+    const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+    act(() => { target.dispatchEvent(event) })
+    expect(event.defaultPrevented).toBe(true)
+  }
+
+  const pyEditor = pythonEditor()
+  // 行首按 Tab 插入 4 个空格，Shift-Tab 取消缩进。
+  act(() => {
+    pyEditor.focus()
+    pyEditor.dispatch({ selection: { anchor: 0 } })
+  })
+  pressTab(pyEditor.contentDOM)
+  expect(pyEditor.state.doc.toString()).toBe('    a = 1\nb = 2')
+  pressTab(pyEditor.contentDOM, true)
+  expect(pyEditor.state.doc.toString()).toBe('a = 1\nb = 2')
+
+  // 行尾（第 5 列）按 Tab 在光标处补齐到第 8 列，不再改动行首。
+  act(() => { pyEditor.dispatch({ selection: { anchor: 5 } }) })
+  pressTab(pyEditor.contentDOM)
+  expect(pyEditor.state.doc.toString()).toBe('a = 1   \nb = 2')
+  expect(pyEditor.state.selection.main.head).toBe(8)
+
+  // 2 空格后按 Tab 补齐到第 4 列。
+  replaceSource(pyEditor, '  x')
+  act(() => { pyEditor.dispatch({ selection: { anchor: 2 } }) })
+  pressTab(pyEditor.contentDOM)
+  expect(pyEditor.state.doc.toString()).toBe('    x')
+  expect(pyEditor.state.selection.main.head).toBe(4)
+
+  // 单行内局部选中按 Tab 替换选区为对齐空格。
+  replaceSource(pyEditor, 'a = 1')
+  act(() => { pyEditor.dispatch({ selection: { anchor: 2, head: 3 } }) })
+  pressTab(pyEditor.contentDOM)
+  expect(pyEditor.state.doc.toString()).toBe('a    1')
+  expect(pyEditor.state.selection.main.head).toBe(4)
+
+  // 多行选区按 Tab / Shift-Tab 整块缩进与取消缩进。
+  replaceSource(pyEditor, 'a = 1\nb = 2')
+  act(() => { pyEditor.dispatch({ selection: { anchor: 0, head: pyEditor.state.doc.length } }) })
+  pressTab(pyEditor.contentDOM)
+  expect(pyEditor.state.doc.toString()).toBe('    a = 1\n    b = 2')
+  pressTab(pyEditor.contentDOM, true)
+  expect(pyEditor.state.doc.toString()).toBe('a = 1\nb = 2')
+
+  // Go 模式下行首和行尾按 Tab 均在光标处插入 \t，Shift-Tab 取消行首缩进。
+  await userEvent.setup().click(radioOption('语言', 'Go'))
+  const goContent = screen.getByRole('textbox', { name: 'Go 源码' })
+  const goEditor = EditorView.findFromDOM(goContent)
+  if (!goEditor) throw new Error('找不到 Go 编辑器')
+  const braceLine = goEditor.state.doc.line(5)
+  act(() => {
+    goEditor.focus()
+    goEditor.dispatch({ selection: { anchor: braceLine.from } })
+  })
+  pressTab(goEditor.contentDOM)
+  expect(goEditor.state.doc.toString()).toBe('package main\n\nfunc main() {\n\ta := 1\n\t}')
+  pressTab(goEditor.contentDOM, true)
+  expect(goEditor.state.doc.toString()).toBe('package main\n\nfunc main() {\n\ta := 1\n}')
+
+  const codeLine = goEditor.state.doc.line(4)
+  act(() => { goEditor.dispatch({ selection: { anchor: codeLine.to } }) })
+  pressTab(goEditor.contentDOM)
+  expect(goEditor.state.doc.toString()).toBe('package main\n\nfunc main() {\n\ta := 1\t\n}')
+  pressTab(goEditor.contentDOM, true)
+  expect(goEditor.state.doc.toString()).toBe('package main\n\nfunc main() {\na := 1\t\n}')
+})

@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, ChevronRight, Copy } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, Copy, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '../../../components/ui/button'
@@ -10,15 +10,20 @@ import {
   verdictTone,
 } from '../submission'
 import { useProblemSubmissions, useSubmissionDetail } from '../submission-queries'
+import type { Language } from './source-editor'
 import { SubmissionDiagnostics } from './submission-status'
 
 export function SubmissionHistoryPanel({
   slug,
   accountId,
+  dirtyLanguages,
+  onRestoreSubmission,
   onLoginRequired,
 }: {
   slug: string
   accountId?: string
+  dirtyLanguages?: Record<Language, boolean>
+  onRestoreSubmission?: (language: Language, source: string) => void
   onLoginRequired: () => void
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -40,6 +45,8 @@ export function SubmissionHistoryPanel({
       <SubmissionDetailView
         submissionId={selectedId}
         accountId={accountId}
+        dirtyLanguages={dirtyLanguages}
+        onRestoreSubmission={onRestoreSubmission}
         onBack={() => setSelectedId(null)}
       />
     )
@@ -133,14 +140,19 @@ export function SubmissionHistoryPanel({
 function SubmissionDetailView({
   submissionId,
   accountId,
+  dirtyLanguages,
+  onRestoreSubmission,
   onBack,
 }: {
   submissionId: string
   accountId: string
+  dirtyLanguages?: Record<Language, boolean>
+  onRestoreSubmission?: (language: Language, source: string) => void
   onBack: () => void
 }) {
   const detailQuery = useSubmissionDetail(submissionId, accountId)
   const [copied, setCopied] = useState(false)
+  const [pendingRestore, setPendingRestore] = useState<{ language: Language; source: string } | null>(null)
 
   useEffect(() => {
     if (!copied) return
@@ -156,6 +168,20 @@ function SubmissionDetailView({
     } catch {
       toast.error('复制失败，请手动选择代码')
     }
+  }
+
+  function applyRestore(language: Language, source: string) {
+    onRestoreSubmission?.(language, source)
+    setPendingRestore(null)
+    toast.success('已载入编辑器')
+  }
+
+  function requestRestore(language: Language, source: string) {
+    if (dirtyLanguages?.[language]) {
+      setPendingRestore({ language, source })
+      return
+    }
+    applyRestore(language, source)
   }
 
   return (
@@ -214,18 +240,65 @@ function SubmissionDetailView({
           <SubmissionDiagnostics receipt={detailQuery.data} />
 
           <section aria-label="提交代码" className="space-y-2 border-t border-line pt-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-medium text-ink">提交代码</h2>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => { void copySource(detailQuery.data?.source ?? '') }}
-              >
-                {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
-                {copied ? '已复制' : '复制代码'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onRestoreSubmission && (detailQuery.data.language === 'python' || detailQuery.data.language === 'go') && detailQuery.data.source && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      const lang = detailQuery.data?.language
+                      if (lang === 'python' || lang === 'go') {
+                        requestRestore(lang, detailQuery.data?.source ?? '')
+                      }
+                    }}
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    载入编辑器
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => { void copySource(detailQuery.data?.source ?? '') }}
+                >
+                  {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+                  {copied ? '已复制' : '复制代码'}
+                </Button>
+              </div>
             </div>
+            {pendingRestore && (
+              <div
+                role="alertdialog"
+                aria-label="确认覆盖当前代码"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning"
+              >
+                <p>
+                  当前 {submissionLanguageLabels[pendingRestore.language] ?? pendingRestore.language} 编辑器有未保存修改，载入后将覆盖现有内容。
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setPendingRestore(null)}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => applyRestore(pendingRestore.language, pendingRestore.source)}
+                  >
+                    确认覆盖
+                  </Button>
+                </div>
+              </div>
+            )}
             <pre className="max-h-96 overflow-auto rounded-xl border border-line bg-canvas p-3.5 font-mono text-xs leading-6 text-ink">
               <code>{detailQuery.data.source ?? ''}</code>
             </pre>
