@@ -52,6 +52,14 @@ func (d *Dispatcher) DispatchSubmissionJob(ctx context.Context, id string) {
 	}
 }
 
+// Wake 非阻塞地唤醒后台补投循环（例如巡检发现未发布任务滞后时调用）。
+func (d *Dispatcher) Wake() {
+	select {
+	case d.retry <- struct{}{}:
+	default:
+	}
+}
+
 // Wait 等待服务停止接收请求前已开始的投递完成。
 func (d *Dispatcher) Wait() { d.inFlight.Wait() }
 

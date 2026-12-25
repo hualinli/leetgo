@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/data/sqlc"
@@ -15,6 +16,54 @@ type submissionJobRepo struct {
 
 func NewSubmissionJobRepo(data *Data) biz.SubmissionJobRepo {
 	return &submissionJobRepo{data: data}
+}
+
+type submissionReconcileRepo struct {
+	data *Data
+}
+
+func NewSubmissionReconcileRepo(data *Data) biz.SubmissionReconcileRepo {
+	return &submissionReconcileRepo{data: data}
+}
+
+func (r *submissionReconcileRepo) SummarizeStaleQueued(ctx context.Context, cutoff time.Time) (biz.StaleQueuedSummary, error) {
+	row, err := r.data.queries.SummarizeStaleQueuedSubmissions(ctx, cutoff)
+	if err != nil {
+		return biz.StaleQueuedSummary{}, err
+	}
+	summary := biz.StaleQueuedSummary{
+		UnpublishedCount: row.UnpublishedCount,
+		PublishedCount:   row.PublishedCount,
+	}
+	if row.UnpublishedCount > 0 {
+		t := row.OldestUnpublishedAt
+		summary.OldestUnpublishedAt = &t
+	}
+	if row.PublishedCount > 0 {
+		t := row.OldestPublishedAt
+		summary.OldestPublishedAt = &t
+	}
+	return summary, nil
+}
+
+func (r *submissionReconcileRepo) ListStalePublishedQueued(ctx context.Context, cutoff time.Time, maxRows int32) ([]biz.StaleQueuedSubmission, error) {
+	rows, err := r.data.queries.ListStalePublishedQueuedSubmissions(ctx, sqlc.ListStalePublishedQueuedSubmissionsParams{
+		Cutoff:  cutoff,
+		MaxRows: maxRows,
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]biz.StaleQueuedSubmission, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, biz.StaleQueuedSubmission{
+			SubmissionID: row.SubmissionID,
+			JobID:        row.JobID,
+			CreatedAt:    row.CreatedAt,
+			PublishedAt:  row.PublishedAt.Time,
+		})
+	}
+	return items, nil
 }
 
 func (r *submissionJobRepo) PublishNextSubmissionJob(ctx context.Context, publish func(context.Context, string) error) (bool, error) {

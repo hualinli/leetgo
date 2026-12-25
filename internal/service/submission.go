@@ -19,8 +19,9 @@ import (
 const maxStatusFilterSlugs = 100
 
 var (
-	submissionIDPattern     = regexp.MustCompile(`^[A-Z2-7]{26}$`)
-	problemVersionIDPattern = regexp.MustCompile(`^[0-9A-Z]{26}$`)
+	submissionIDPattern        = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+	problemVersionIDPattern    = regexp.MustCompile(`^[0-9A-Z]{26}$`)
+	submissionRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
 
 type SubmissionService struct {
@@ -323,7 +324,11 @@ func convertSubmission(req *v1.CreateOwnedSubmissionRequest) (biz.Submission, er
 	if len(source) > 64<<10 || !validProblemText(source) {
 		return biz.Submission{}, biz.ErrSubmissionInvalidSource
 	}
-	return biz.Submission{Slug: slug, Language: language, Source: source}, nil
+	requestID := req.GetRequestId()
+	if requestID != "" && !submissionRequestIDPattern.MatchString(requestID) {
+		return biz.Submission{}, biz.ErrSubmissionInvalidRequestID
+	}
+	return biz.Submission{Slug: slug, Language: language, Source: source, RequestID: requestID}, nil
 }
 
 func convertProblemStatusSlugs(raw []string) ([]string, error) {

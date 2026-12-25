@@ -35,6 +35,8 @@ const (
 	ErrorReason_ERROR_REASON_SUBMISSION_RATE_LIMITED         ErrorReason = 8
 	ErrorReason_ERROR_REASON_SUBMISSION_DUPLICATE            ErrorReason = 9
 	ErrorReason_ERROR_REASON_SUBMISSION_LIMIT_UNAVAILABLE    ErrorReason = 10
+	ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID   ErrorReason = 11
+	ErrorReason_ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT  ErrorReason = 12
 )
 
 // Enum value maps for ErrorReason.
@@ -51,6 +53,8 @@ var (
 		8:  "ERROR_REASON_SUBMISSION_RATE_LIMITED",
 		9:  "ERROR_REASON_SUBMISSION_DUPLICATE",
 		10: "ERROR_REASON_SUBMISSION_LIMIT_UNAVAILABLE",
+		11: "ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID",
+		12: "ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED":                     0,
@@ -64,6 +68,8 @@ var (
 		"ERROR_REASON_SUBMISSION_RATE_LIMITED":         8,
 		"ERROR_REASON_SUBMISSION_DUPLICATE":            9,
 		"ERROR_REASON_SUBMISSION_LIMIT_UNAVAILABLE":    10,
+		"ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID":   11,
+		"ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT":  12,
 	}
 )
 
@@ -98,7 +104,7 @@ var File_submission_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_submission_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	" submission/v1/error_reason.proto\x12\rsubmission.v1*\xdc\x03\n" +
+	" submission/v1/error_reason.proto\x12\rsubmission.v1*\xbd\x04\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!ERROR_REASON_SUBMISSION_NOT_FOUND\x10\x01\x12&\n" +
@@ -111,7 +117,9 @@ const file_submission_v1_error_reason_proto_rawDesc = "" +
 	"$ERROR_REASON_SUBMISSION_RATE_LIMITED\x10\b\x12%\n" +
 	"!ERROR_REASON_SUBMISSION_DUPLICATE\x10\t\x12-\n" +
 	")ERROR_REASON_SUBMISSION_LIMIT_UNAVAILABLE\x10\n" +
-	"B1Z/github.com/hualinli/leetgo/api/submission/v1;v1b\x06proto3"
+	"\x12.\n" +
+	"*ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID\x10\v\x12/\n" +
+	"+ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT\x10\fB1Z/github.com/hualinli/leetgo/api/submission/v1;v1b\x06proto3"
 
 var (
 	file_submission_v1_error_reason_proto_rawDescOnce sync.Once

@@ -43,6 +43,8 @@ message CreateSubmissionRequest {
   string language = 2;
   // 源码最多 65536 字节。
   string source = 3;
+  // 可选的客户端幂等键（1~64 位字母、数字、下划线或连字符）。
+  string request_id = 4;
 }
 
 message GetSubmissionRequest {
@@ -103,6 +105,7 @@ message CreateOwnedSubmissionRequest {
   string slug = 2;
   string language = 3;
   string source = 4;
+  string request_id = 5;
 }
 
 message GetOwnedSubmissionRequest {

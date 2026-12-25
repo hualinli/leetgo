@@ -36,12 +36,17 @@ type storedFailedCase struct {
 
 func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID, submission biz.Submission) (*biz.Submission, string, error) {
 	jobID := newRecordID()
+	var requestID pgtype.Text
+	if submission.RequestID != "" {
+		requestID = pgtype.Text{String: submission.RequestID, Valid: true}
+	}
 	var row sqlc.Submission
 	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
 		queries := r.data.queries.WithTx(tx)
 		var err error
 		row, err = queries.InsertSubmission(ctx, sqlc.InsertSubmissionParams{
-			ID: newRecordID(), UserID: userID, Slug: submission.Slug, Lang: submission.Language, Code: submission.Source,
+			ID: newRecordID(), UserID: userID, Slug: submission.Slug, Lang: submission.Language,
+			Code: submission.Source, RequestID: requestID,
 		})
 		if err != nil {
 			return err
@@ -52,6 +57,23 @@ func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID,
 		return nil, "", biz.ErrProblemNotFound
 	}
 	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "submission_user_request_id_key" && submission.RequestID != "" {
+		existing, lookupErr := r.data.queries.GetOwnedSubmissionByRequestID(ctx, sqlc.GetOwnedSubmissionByRequestIDParams{
+			UserID:    userID,
+			RequestID: requestID,
+		})
+		if lookupErr != nil {
+			return nil, "", lookupErr
+		}
+		if existing.Slug != submission.Slug || existing.Submission.Lang != submission.Language || existing.Submission.Code != submission.Source {
+			return nil, "", biz.ErrSubmissionRequestIDConflict
+		}
+		converted, convErr := submissionToBiz(existing.Submission, existing.Slug)
+		if convErr != nil {
+			return nil, "", convErr
+		}
+		return converted, "", nil
+	}
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "submission_user_id_fkey" {
 		return nil, "", biz.ErrUserNotFound
 	}

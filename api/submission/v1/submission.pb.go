@@ -30,7 +30,9 @@ type CreateSubmissionRequest struct {
 	// 支持 go 和 python。
 	Language string `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
 	// 源码最多 65536 字节。
-	Source        string `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Source string `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	// 可选的客户端幂等键（1~64 位字母、数字、下划线或连字符）。
+	RequestId     string `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -82,6 +84,13 @@ func (x *CreateSubmissionRequest) GetLanguage() string {
 func (x *CreateSubmissionRequest) GetSource() string {
 	if x != nil {
 		return x.Source
+	}
+	return ""
+}
+
+func (x *CreateSubmissionRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
 	}
 	return ""
 }
@@ -340,6 +349,7 @@ type CreateOwnedSubmissionRequest struct {
 	Slug          string                 `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
 	Language      string                 `protobuf:"bytes,3,opt,name=language,proto3" json:"language,omitempty"`
 	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	RequestId     string                 `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -398,6 +408,13 @@ func (x *CreateOwnedSubmissionRequest) GetLanguage() string {
 func (x *CreateOwnedSubmissionRequest) GetSource() string {
 	if x != nil {
 		return x.Source
+	}
+	return ""
+}
+
+func (x *CreateOwnedSubmissionRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
 	}
 	return ""
 }
@@ -1616,11 +1633,13 @@ var File_submission_v1_submission_proto protoreflect.FileDescriptor
 
 const file_submission_v1_submission_proto_rawDesc = "" +
 	"\n" +
-	"\x1esubmission/v1/submission.proto\x12\rsubmission.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18problem/v1/problem.proto\"a\n" +
+	"\x1esubmission/v1/submission.proto\x12\rsubmission.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18problem/v1/problem.proto\"\x80\x01\n" +
 	"\x17CreateSubmissionRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x16\n" +
-	"\x06source\x18\x03 \x01(\tR\x06source\"&\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\"&\n" +
 	"\x14GetSubmissionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"J\n" +
 	"\x1aListProblemStatusesRequest\x12\x16\n" +
@@ -1634,12 +1653,14 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\x17ListSubmissionsResponse\x12B\n" +
 	"\vsubmissions\x18\x01 \x03(\v2 .submission.v1.SubmissionSummaryR\vsubmissions\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"\x7f\n" +
+	"nextCursor\"\x9e\x01\n" +
 	"\x1cCreateOwnedSubmissionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x1a\n" +
 	"\blanguage\x18\x03 \x01(\tR\blanguage\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\"D\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x05 \x01(\tR\trequestId\"D\n" +
 	"\x19GetOwnedSubmissionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"h\n" +

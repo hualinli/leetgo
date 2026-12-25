@@ -18,12 +18,13 @@ import (
 	"github.com/hualinli/leetgo/internal/submission/queue"
 )
 
-func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher) (*kratos.App, func()) {
+func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher, reconciler *queue.Reconciler) (*kratos.App, func()) {
 	var stop context.CancelFunc
 	var wg sync.WaitGroup
 	app := kratos.New(kratos.Name("leetgo.core"), kratos.Server(gs), kratos.BeforeStart(func(ctx context.Context) error {
 		ctx, stop = context.WithCancel(ctx)
 		wg.Go(func() { dispatcher.Run(ctx) })
+		wg.Go(func() { reconciler.Run(ctx) })
 		return nil
 	}))
 	return app, func() {

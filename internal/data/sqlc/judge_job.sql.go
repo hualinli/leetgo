@@ -7,6 +7,9 @@ package sqlc
 
 import (
 	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const insertJudgeJob = `-- name: InsertJudgeJob :exec
@@ -21,6 +24,57 @@ type InsertJudgeJobParams struct {
 func (q *Queries) InsertJudgeJob(ctx context.Context, arg InsertJudgeJobParams) error {
 	_, err := q.db.Exec(ctx, insertJudgeJob, arg.ID, arg.SubmissionID)
 	return err
+}
+
+const listStalePublishedQueuedSubmissions = `-- name: ListStalePublishedQueuedSubmissions :many
+SELECT s.id AS submission_id,
+       j.id AS job_id,
+       s.created_at,
+       j.published_at
+FROM submission s
+JOIN judge_job j ON j.submission_id = s.id
+WHERE s.state = 'queued'
+  AND j.published_at IS NOT NULL
+  AND j.published_at <= $1::timestamptz
+ORDER BY j.published_at ASC, j.id ASC
+LIMIT $2::integer
+`
+
+type ListStalePublishedQueuedSubmissionsParams struct {
+	Cutoff  time.Time `db:"cutoff" json:"cutoff"`
+	MaxRows int32     `db:"max_rows" json:"max_rows"`
+}
+
+type ListStalePublishedQueuedSubmissionsRow struct {
+	SubmissionID string             `db:"submission_id" json:"submission_id"`
+	JobID        string             `db:"job_id" json:"job_id"`
+	CreatedAt    time.Time          `db:"created_at" json:"created_at"`
+	PublishedAt  pgtype.Timestamptz `db:"published_at" json:"published_at"`
+}
+
+func (q *Queries) ListStalePublishedQueuedSubmissions(ctx context.Context, arg ListStalePublishedQueuedSubmissionsParams) ([]ListStalePublishedQueuedSubmissionsRow, error) {
+	rows, err := q.db.Query(ctx, listStalePublishedQueuedSubmissions, arg.Cutoff, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStalePublishedQueuedSubmissionsRow
+	for rows.Next() {
+		var i ListStalePublishedQueuedSubmissionsRow
+		if err := rows.Scan(
+			&i.SubmissionID,
+			&i.JobID,
+			&i.CreatedAt,
+			&i.PublishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockUnpublishedJudgeJob = `-- name: LockUnpublishedJudgeJob :one
@@ -60,4 +114,33 @@ UPDATE judge_job SET published_at = clock_timestamp() WHERE id = $1
 func (q *Queries) MarkJudgeJobPublished(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, markJudgeJobPublished, id)
 	return err
+}
+
+const summarizeStaleQueuedSubmissions = `-- name: SummarizeStaleQueuedSubmissions :one
+SELECT count(*) FILTER (WHERE j.published_at IS NULL AND s.created_at <= $1::timestamptz)::bigint AS unpublished_count,
+       COALESCE(min(s.created_at) FILTER (WHERE j.published_at IS NULL AND s.created_at <= $1::timestamptz), 'epoch'::timestamptz)::timestamptz AS oldest_unpublished_at,
+       count(*) FILTER (WHERE j.published_at IS NOT NULL AND j.published_at <= $1::timestamptz)::bigint AS published_count,
+       COALESCE(min(j.published_at) FILTER (WHERE j.published_at IS NOT NULL AND j.published_at <= $1::timestamptz), 'epoch'::timestamptz)::timestamptz AS oldest_published_at
+FROM submission s
+JOIN judge_job j ON j.submission_id = s.id
+WHERE s.state = 'queued'
+`
+
+type SummarizeStaleQueuedSubmissionsRow struct {
+	UnpublishedCount    int64     `db:"unpublished_count" json:"unpublished_count"`
+	OldestUnpublishedAt time.Time `db:"oldest_unpublished_at" json:"oldest_unpublished_at"`
+	PublishedCount      int64     `db:"published_count" json:"published_count"`
+	OldestPublishedAt   time.Time `db:"oldest_published_at" json:"oldest_published_at"`
+}
+
+func (q *Queries) SummarizeStaleQueuedSubmissions(ctx context.Context, cutoff time.Time) (SummarizeStaleQueuedSubmissionsRow, error) {
+	row := q.db.QueryRow(ctx, summarizeStaleQueuedSubmissions, cutoff)
+	var i SummarizeStaleQueuedSubmissionsRow
+	err := row.Scan(
+		&i.UnpublishedCount,
+		&i.OldestUnpublishedAt,
+		&i.PublishedCount,
+		&i.OldestPublishedAt,
+	)
+	return i, err
 }

@@ -1043,3 +1043,145 @@ func TestSubmissionListPaginationPostgres(t *testing.T) {
 		}
 	}
 }
+
+func TestSubmissionIdempotencyAndStaleReconcilePostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	source, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	m, err := migrate.NewWithSourceInstance("iofs", source, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.Migrate(16); err != nil {
+		t.Fatal(err)
+	}
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	ctx := t.Context()
+
+	// 验证 v17 迁移 16 -> 17 -> 16 -> 17 往返。
+	for _, version := range []uint{17, 16, 17} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatalf("migrate to v%d: %v", version, err)
+		}
+		var hasCol, hasUnique, hasQueuedIdx bool
+		if err := data.pool.QueryRow(ctx, `SELECT
+			EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'submission' AND column_name = 'request_id'),
+			to_regclass('submission_user_request_id_key') IS NOT NULL,
+			to_regclass('submission_queued_created_at_idx') IS NOT NULL`).Scan(&hasCol, &hasUnique, &hasQueuedIdx); err != nil {
+			t.Fatal(err)
+		}
+		want := version == 17
+		if hasCol != want || hasUnique != want || hasQueuedIdx != want {
+			t.Fatalf("v%d schema state = (%t, %t, %t), want %t", version, hasCol, hasUnique, hasQueuedIdx, want)
+		}
+	}
+
+	users := NewUserRepo(data)
+	u1, err := users.CreateUser(ctx, &biz.User{Email: "idem-u1@example.com", Nickname: "u1", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u2, err := users.CreateUser(ctx, &biz.User{Email: "idem-u2@example.com", Nickname: "u2", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := NewProblemRepo(data)
+	if _, err := problems.CreatePublished(ctx, biz.Problem{
+		Slug: "idem-sum", Title: "幂等测试", Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
+		TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	subRepo := NewSubmissionRepo(data)
+	base := biz.Submission{Slug: "idem-sum", Language: "python", Source: "print(1)", RequestID: "req-idem-001"}
+
+	// 并发提交同一 (user_id, request_id)：均成功返回同一 submission_id，且仅创建一个 judge_job。
+	const workers = 6
+	type res struct {
+		sub   *biz.Submission
+		jobID string
+		err   error
+	}
+	out := make(chan res, workers)
+	start := make(chan struct{})
+	for range workers {
+		go func() {
+			<-start
+			sub, jobID, err := subRepo.CreateSubmission(ctx, u1.ID, base)
+			out <- res{sub: sub, jobID: jobID, err: err}
+		}()
+	}
+	close(start)
+
+	var firstID string
+	newJobs := 0
+	for range workers {
+		r := <-out
+		if r.err != nil {
+			t.Fatalf("concurrent idempotent create err = %v", r.err)
+		}
+		if firstID == "" {
+			firstID = r.sub.ID
+		} else if r.sub.ID != firstID {
+			t.Fatalf("got different submission id %q, want %q", r.sub.ID, firstID)
+		}
+		if r.jobID != "" {
+			newJobs++
+		}
+	}
+	if newJobs != 1 {
+		t.Fatalf("new judge jobs dispatched = %d, want 1", newJobs)
+	}
+	var dbSubs, dbJobs int
+	if err := data.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM submission WHERE user_id = $1), (SELECT count(*) FROM judge_job)`, u1.ID).Scan(&dbSubs, &dbJobs); err != nil || dbSubs != 1 || dbJobs != 1 {
+		t.Fatalf("db rows = (%d subs, %d jobs), err = %v", dbSubs, dbJobs, err)
+	}
+
+	// 同 request_id 不同源码应返回 409 Conflict。
+	diff := base
+	diff.Source = "print(2)"
+	if _, _, err := subRepo.CreateSubmission(ctx, u1.ID, diff); !errors.Is(err, biz.ErrSubmissionRequestIDConflict) {
+		t.Fatalf("conflict create err = %v, want ErrSubmissionRequestIDConflict", err)
+	}
+
+	// 不同用户使用相同 request_id 应独立创建。
+	u2Sub, u2Job, err := subRepo.CreateSubmission(ctx, u2.ID, base)
+	if err != nil || u2Sub.ID == firstID || u2Job == "" {
+		t.Fatalf("u2 same request_id = (%+v, %q, %v)", u2Sub, u2Job, err)
+	}
+
+	// 验证长时间 queued 巡检统计与样本排序。
+	recRepo := NewSubmissionReconcileRepo(data)
+	now := time.Now().UTC()
+	cutoff := now.Add(-2 * time.Minute)
+	// 空（未超阈值）时不应报错且返回 0。
+	empty, err := recRepo.SummarizeStaleQueued(ctx, cutoff)
+	if err != nil || empty.UnpublishedCount != 0 || empty.PublishedCount != 0 || empty.OldestUnpublishedAt != nil || empty.OldestPublishedAt != nil {
+		t.Fatalf("empty reconcile summary = %+v, %v", empty, err)
+	}
+
+	// u1: 未发布且超 5 分钟；u2: 已发布且超 10 分钟。
+	if _, err := data.pool.Exec(ctx, `UPDATE submission SET created_at = $2 WHERE id = $1`, firstID, now.Add(-5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.pool.Exec(ctx, `UPDATE judge_job SET published_at = $2 WHERE id = $1`, u2Job, now.Add(-10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := recRepo.SummarizeStaleQueued(ctx, cutoff)
+	if err != nil || summary.UnpublishedCount != 1 || summary.PublishedCount != 1 || summary.OldestUnpublishedAt == nil || summary.OldestPublishedAt == nil {
+		t.Fatalf("reconcile summary = %+v, %v", summary, err)
+	}
+	samples, err := recRepo.ListStalePublishedQueued(ctx, cutoff, 10)
+	if err != nil || len(samples) != 1 || samples[0].SubmissionID != u2Sub.ID || samples[0].JobID != u2Job {
+		t.Fatalf("stale published samples = %+v, %v", samples, err)
+	}
+}

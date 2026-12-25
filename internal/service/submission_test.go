@@ -42,6 +42,12 @@ type fakeSubmissionRepo struct {
 	lastListSlug     string
 	lastListBefore   *biz.SubmissionCursor
 	lastListLimit    int32
+	created          []biz.Submission
+}
+
+func (r *fakeSubmissionRepo) CreateSubmission(_ context.Context, _ uuid.UUID, s biz.Submission) (*biz.Submission, string, error) {
+	r.created = append(r.created, s)
+	return &biz.Submission{ID: validRecordID, Slug: s.Slug, Language: s.Language, Source: s.Source, State: "queued", CreatedAt: time.Now().UTC()}, "", nil
 }
 
 func (r *fakeSubmissionRepo) GetOwnedSubmission(context.Context, uuid.UUID, string) (*biz.Submission, error) {
@@ -480,5 +486,32 @@ func TestListOwnedSubmissions(t *testing.T) {
 	}
 	if len(resp2.GetSubmissions()) != 1 || resp2.GetNextCursor() != "" {
 		t.Fatalf("page2 len=%d nextCursor=%q", len(resp2.GetSubmissions()), resp2.GetNextCursor())
+	}
+}
+
+func TestCreateSubmissionRequestIDValidation(t *testing.T) {
+	repo := &fakeSubmissionRepo{}
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
+	userID := uuid.NewString()
+
+	for _, bad := range []string{"has space", "bad/id", "中文", string(make([]byte, 65))} {
+		_, err := svc.CreateOwnedSubmission(t.Context(), &v1.CreateOwnedSubmissionRequest{
+			UserId: userID, Slug: "two-sum", Language: "python", Source: "print(1)", RequestId: bad,
+		})
+		if !errors.IsBadRequest(err) || errors.Reason(err) != v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID.String() {
+			t.Fatalf("bad request_id %q -> %v, want INVALID_REQUEST_ID", bad, err)
+		}
+	}
+	if len(repo.created) != 0 {
+		t.Fatalf("repo should not be called on invalid request_id, got %d", len(repo.created))
+	}
+
+	if _, err := svc.CreateOwnedSubmission(t.Context(), &v1.CreateOwnedSubmissionRequest{
+		UserId: userID, Slug: "two-sum", Language: "python", Source: "print(1)", RequestId: "req_123-abc",
+	}); err != nil {
+		t.Fatalf("valid request_id failed: %v", err)
+	}
+	if len(repo.created) != 1 || repo.created[0].RequestID != "req_123-abc" {
+		t.Fatalf("unexpected created submissions: %+v", repo.created)
 	}
 }

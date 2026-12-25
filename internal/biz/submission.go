@@ -18,6 +18,8 @@ var (
 	ErrSubmissionInvalidResult       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT.String(), "invalid judge result")
 	ErrSubmissionInvalidStatus       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_STATUS.String(), "status must be attempted or solved")
 	ErrSubmissionInvalidCursor       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_CURSOR.String(), "invalid submission cursor")
+	ErrSubmissionInvalidRequestID    = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID.String(), "invalid submission request ID")
+	ErrSubmissionRequestIDConflict   = errors.Conflict(v1.ErrorReason_ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT.String(), "request ID was already used for a different submission")
 )
 
 type UserProblemStatus struct {
@@ -65,6 +67,7 @@ type Submission struct {
 	ProblemVersionID string
 	Language         string
 	Source           string
+	RequestID        string
 	State            string
 	Verdict          string
 	CreatedAt        time.Time
@@ -83,6 +86,7 @@ type JudgeTask struct {
 	ProblemVersionID string
 	Language         string
 	Source           string
+	RequestID        string
 	State            string
 	Mode             string
 	TimeLimitMS      int32
@@ -124,6 +128,25 @@ type SubmissionJobRepo interface {
 	PublishNextSubmissionJob(context.Context, func(context.Context, string) error) (bool, error)
 }
 
+type StaleQueuedSummary struct {
+	UnpublishedCount    int64
+	OldestUnpublishedAt *time.Time
+	PublishedCount      int64
+	OldestPublishedAt   *time.Time
+}
+
+type StaleQueuedSubmission struct {
+	SubmissionID string
+	JobID        string
+	CreatedAt    time.Time
+	PublishedAt  time.Time
+}
+
+type SubmissionReconcileRepo interface {
+	SummarizeStaleQueued(context.Context, time.Time) (StaleQueuedSummary, error)
+	ListStalePublishedQueued(context.Context, time.Time, int32) ([]StaleQueuedSubmission, error)
+}
+
 type SubmissionJobDispatcher interface {
 	DispatchSubmissionJob(context.Context, string)
 }
@@ -147,7 +170,9 @@ func (uc *SubmissionUsecase) CreateSubmission(ctx context.Context, userID uuid.U
 	if err != nil {
 		return nil, err
 	}
-	uc.dispatcher.DispatchSubmissionJob(ctx, jobID)
+	if jobID != "" {
+		uc.dispatcher.DispatchSubmissionJob(ctx, jobID)
+	}
 	return created, nil
 }
 

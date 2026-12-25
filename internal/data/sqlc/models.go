@@ -60,6 +60,7 @@ type Submission struct {
 	CompileOutput    pgtype.Text        `db:"compile_output" json:"compile_output"`
 	FailedCase       []byte             `db:"failed_case" json:"failed_case"`
 	JudgedAt         pgtype.Timestamptz `db:"judged_at" json:"judged_at"`
+	RequestID        pgtype.Text        `db:"request_id" json:"request_id"`
 }
 
 type TestCase struct {

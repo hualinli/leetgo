@@ -56,6 +56,66 @@ func (p *Publisher) Close() {
 	}
 }
 
+// QueueSnapshot 描述 RabbitMQ 判题主队列与死信队列的被动快照。
+type QueueSnapshot struct {
+	SubmitMessages  int
+	SubmitConsumers int
+	DeadMessages    int
+}
+
+// InspectQueues 使用独立短连接被动查询判题队列深度与消费者数量，不干扰发布会话。
+func (p *Publisher) InspectQueues(ctx context.Context) (QueueSnapshot, error) {
+	url := p.sessions[0].url
+	if url == "" {
+		return QueueSnapshot{}, errors.New("rabbitmq URL required")
+	}
+	var socket net.Conn
+	var stop func() bool
+	conn, err := amqp.DialConfig(url, amqp.Config{
+		Heartbeat: 10 * time.Second,
+		Dial: func(network, addr string) (net.Conn, error) {
+			var dialer net.Dialer
+			opened, err := dialer.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			socket = opened
+			stop = context.AfterFunc(ctx, func() { _ = opened.Close() })
+			return opened, nil
+		},
+	})
+	if stop != nil {
+		defer stop()
+	}
+	if err != nil {
+		if socket != nil {
+			_ = socket.Close()
+		}
+		return QueueSnapshot{}, err
+	}
+	defer func() { _ = conn.CloseDeadline(time.Now().Add(time.Second)) }()
+
+	ch, err := conn.Channel()
+	if err != nil {
+		return QueueSnapshot{}, err
+	}
+	defer func() { _ = ch.Close() }()
+
+	submitQ, err := ch.QueueDeclarePassive(SubmitQueue, true, false, false, false, nil)
+	if err != nil {
+		return QueueSnapshot{}, err
+	}
+	deadQ, err := ch.QueueDeclarePassive(DeadLetterQueue, true, false, false, false, nil)
+	if err != nil {
+		return QueueSnapshot{}, err
+	}
+	return QueueSnapshot{
+		SubmitMessages:  submitQ.Messages,
+		SubmitConsumers: submitQ.Consumers,
+		DeadMessages:    deadQ.Messages,
+	}, nil
+}
+
 // 将提交任务发布到队列中。
 func (p *publishSession) publish(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {

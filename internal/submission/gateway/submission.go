@@ -17,7 +17,10 @@ import (
 
 const maxSubmissionSourceBytes = 64 << 10
 
-var problemSlugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+var (
+	problemSlugPattern         = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	submissionRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+)
 
 type Submissions struct {
 	v1.UnimplementedSubmissionServiceServer
@@ -40,7 +43,7 @@ func (g *Submissions) CreateSubmission(ctx context.Context, req *v1.CreateSubmis
 	}
 	var lease SubmitLease
 	if g.guard != nil {
-		lease, err = g.guard.Acquire(ctx, userID, req.GetSlug(), req.GetLanguage(), req.GetSource())
+		lease, err = g.guard.Acquire(ctx, userID, req.GetSlug(), req.GetLanguage(), req.GetSource(), req.GetRequestId())
 		if err != nil {
 			log.Warn("check submission guard", "err", err)
 			return nil, kerrors.ServiceUnavailable(v1.ErrorReason_ERROR_REASON_SUBMISSION_LIMIT_UNAVAILABLE.String(), "submission rate limit unavailable")
@@ -55,13 +58,18 @@ func (g *Submissions) CreateSubmission(ctx context.Context, req *v1.CreateSubmis
 		}
 	}
 	created, err := g.client.CreateOwnedSubmission(ctx, &v1.CreateOwnedSubmissionRequest{
-		UserId: userID, Slug: req.GetSlug(), Language: req.GetLanguage(), Source: req.GetSource(),
+		UserId: userID, Slug: req.GetSlug(), Language: req.GetLanguage(), Source: req.GetSource(), RequestId: req.GetRequestId(),
 	})
 	if err != nil {
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
 		if releaseErr := lease.ReleaseDebounce(releaseCtx); releaseErr != nil {
 			log.Warn("release submission debounce after create failure", "err", releaseErr)
+		}
+		if ke := kerrors.FromError(err); ke != nil && ke.Code >= 400 && ke.Code < 500 && ke.Code != 409 {
+			if releaseErr := lease.ReleaseRequestID(releaseCtx); releaseErr != nil {
+				log.Warn("release submission request ID after create rejection", "err", releaseErr)
+			}
 		}
 		return nil, err
 	}
@@ -131,6 +139,9 @@ func validateCreateSubmission(req *v1.CreateSubmissionRequest) error {
 	source := req.GetSource()
 	if len(source) > maxSubmissionSourceBytes || strings.TrimSpace(source) == "" || strings.ContainsRune(source, 0) {
 		return kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String(), "invalid submission source")
+	}
+	if requestID := req.GetRequestId(); requestID != "" && !submissionRequestIDPattern.MatchString(requestID) {
+		return kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID.String(), "invalid submission request ID")
 	}
 	return nil
 }

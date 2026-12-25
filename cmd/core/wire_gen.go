@@ -43,7 +43,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data) (*kratos.App, func(),
 	submissionUsecase := biz.NewSubmissionUsecase(submissionRepo, dispatcher, redis)
 	submissionService := service.NewSubmissionService(submissionUsecase)
 	grpcServer := server.NewCoreServer(confServer, userService, problemService, submissionService)
-	app, cleanup4 := newApp(grpcServer, dispatcher)
+	submissionReconcileRepo := data.NewSubmissionReconcileRepo(dataData)
+	reconciler := newSubmissionReconciler(submissionReconcileRepo, publisher, dispatcher)
+	app, cleanup4 := newApp(grpcServer, dispatcher, reconciler)
 	return app, func() {
 		cleanup4()
 		cleanup3()

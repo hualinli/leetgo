@@ -1,9 +1,16 @@
 -- name: InsertSubmission :one
-INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, code)
-SELECT sqlc.arg(id), sqlc.arg(user_id), p.id, p.current_version_id, sqlc.arg(lang), sqlc.arg(code)
+INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, code, request_id)
+SELECT sqlc.arg(id), sqlc.arg(user_id), p.id, p.current_version_id, sqlc.arg(lang), sqlc.arg(code),
+       sqlc.narg(request_id)::varchar(64)
 FROM problem p
 WHERE p.slug = sqlc.arg(slug) AND p.status = 'published'
 RETURNING *;
+
+-- name: GetOwnedSubmissionByRequestID :one
+SELECT sqlc.embed(s), p.slug
+FROM submission s
+JOIN problem p ON p.id = s.problem_id
+WHERE s.user_id = $1 AND s.request_id = $2;
 
 -- name: GetOwnedSubmission :one
 SELECT sqlc.embed(s), p.slug

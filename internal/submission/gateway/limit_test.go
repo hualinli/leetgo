@@ -83,6 +83,7 @@ func TestSubmissionsCreateGuard(t *testing.T) {
 		{"empty source", &v1.CreateSubmissionRequest{Slug: "sum", Language: "python", Source: "   \n"}, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String()},
 		{"null byte in source", &v1.CreateSubmissionRequest{Slug: "sum", Language: "python", Source: "print(\x00)"}, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String()},
 		{"oversized source", &v1.CreateSubmissionRequest{Slug: "sum", Language: "python", Source: strings.Repeat("a", maxSubmissionSourceBytes+1)}, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String()},
+		{"invalid request id", &v1.CreateSubmissionRequest{Slug: "sum", Language: "python", Source: "print(1)", RequestId: "bad id"}, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID.String()},
 	}
 	for _, tc := range invalidReqs {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,13 +132,17 @@ func TestSubmissionsCreateGuard(t *testing.T) {
 		t.Fatalf("unavailable guard = %v, clientCalls=%d", err, client.createCalls)
 	}
 
-	// 5. 下游 CreateOwnedSubmission 失败时应自动释放防抖占位。
-	released := 0
+	// 5. 下游 CreateOwnedSubmission 返回 404 时应释放防抖占位和 request_id 占位。
+	released, releasedReq := 0, 0
 	guard = &stubSubmitGuard{
 		lease: SubmitLease{
 			Rejected: RejectNone,
 			release: func(context.Context) error {
 				released++
+				return nil
+			},
+			releaseReq: func(context.Context) error {
+				releasedReq++
 				return nil
 			},
 		},
@@ -147,18 +152,28 @@ func TestSubmissionsCreateGuard(t *testing.T) {
 	gw = NewSubmissions(client, auth, guard)
 	ctx, _ = newAuthContext()
 	_, err = gw.CreateSubmission(ctx, validReq)
-	if !errors.Is(err, downstreamErr) || released != 1 || client.createCalls != 1 {
-		t.Fatalf("downstream fail: err=%v, released=%d, calls=%d", err, released, client.createCalls)
+	if !errors.Is(err, downstreamErr) || released != 1 || releasedReq != 1 || client.createCalls != 1 {
+		t.Fatalf("downstream 404: err=%v, released=%d, releasedReq=%d, calls=%d", err, released, releasedReq, client.createCalls)
 	}
 
-	// 6. 下游成功时不释放防抖占位。
-	released = 0
+	// 5b. 下游返回 503 时释放防抖占位，但保留 request_id 占位以便重试直接穿透到 core 幂等查询。
+	released, releasedReq = 0, 0
+	client = &stubInternalSubmissionClient{err: kerrors.ServiceUnavailable("UNAVAILABLE", "temp down")}
+	gw = NewSubmissions(client, auth, guard)
+	ctx, _ = newAuthContext()
+	_, err = gw.CreateSubmission(ctx, validReq)
+	if err == nil || released != 1 || releasedReq != 0 {
+		t.Fatalf("downstream 503: err=%v, released=%d, releasedReq=%d", err, released, releasedReq)
+	}
+
+	// 6. 下游成功时不释放防抖占位也不释放 request_id 占位。
+	released, releasedReq = 0, 0
 	client = &stubInternalSubmissionClient{resp: &v1.Submission{Id: "SUBMISSION0000000000000001"}}
 	gw = NewSubmissions(client, auth, guard)
 	ctx, _ = newAuthContext()
 	got, err := gw.CreateSubmission(ctx, validReq)
-	if err != nil || got.GetId() != "SUBMISSION0000000000000001" || released != 0 || client.createCalls != 1 {
-		t.Fatalf("downstream success: got=%v, err=%v, released=%d", got, err, released)
+	if err != nil || got.GetId() != "SUBMISSION0000000000000001" || released != 0 || releasedReq != 0 || client.createCalls != 1 {
+		t.Fatalf("downstream success: got=%v, err=%v, released=%d, releasedReq=%d", got, err, released, releasedReq)
 	}
 }
 
@@ -199,14 +214,21 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	})
 
 	// 1. 首次提交放行。
-	lease1, err := limiter.Acquire(ctx, userID, slug, "python", src1)
+	lease1, err := limiter.Acquire(ctx, userID, slug, "python", src1, "req-1")
 	if err != nil || lease1.Rejected != RejectNone {
 		t.Fatalf("first acquire = %+v, %v", lease1, err)
 	}
+	t.Cleanup(func() { cleanupKeys("judge:submit-req:" + userID + ":req-1") })
 
-	// 2. 相同源码（含 CRLF/行尾空白变体）触发防抖拒绝，且不消耗限流配额（配额此时仍仅用了 1/3）。
+	// 1b. 相同 request_id 重试穿透防抖且不消耗限流配额（配额此时仍仅用了 1/3）。
+	retryLease, err := limiter.Acquire(ctx, userID, slug, "python", src1Variant, "req-1")
+	if err != nil || retryLease.Rejected != RejectNone {
+		t.Fatalf("same request_id retry = %+v, %v", retryLease, err)
+	}
+
+	// 2. 相同源码（含 CRLF/行尾空白变体）但换新 request_id 仍触发防抖拒绝，且不消耗限流配额。
 	for range 3 {
-		dupLease, err := limiter.Acquire(ctx, userID, slug, "python", src1Variant)
+		dupLease, err := limiter.Acquire(ctx, userID, slug, "python", src1Variant, "req-dup")
 		if err != nil || dupLease.Rejected != RejectDuplicate || dupLease.RetryAfter <= 0 {
 			t.Fatalf("duplicate acquire = %+v, %v", dupLease, err)
 		}
@@ -214,14 +236,19 @@ func TestSubmitLimiterRedis(t *testing.T) {
 
 	// 3. 接着再提交两段不同代码应均能通过，把配额推到 3/3；第 4 段不同代码应触发限流 429。
 	for _, src := range []string{src2, src3} {
-		lease, err := limiter.Acquire(ctx, userID, slug, "python", src)
+		lease, err := limiter.Acquire(ctx, userID, slug, "python", src, "")
 		if err != nil || lease.Rejected != RejectNone {
 			t.Fatalf("acquire(%q) = %+v, %v", src, lease, err)
 		}
 	}
-	rateLease, err := limiter.Acquire(ctx, userID, slug, "python", src4)
+	rateLease, err := limiter.Acquire(ctx, userID, slug, "python", src4, "")
 	if err != nil || rateLease.Rejected != RejectRateLimited || rateLease.RetryAfter <= 0 {
 		t.Fatalf("rate limited acquire = %+v, %v", rateLease, err)
+	}
+	// 即使配额已满，已有 request_id 的重试仍应放行到 core。
+	retryAfterLimit, err := limiter.Acquire(ctx, userID, slug, "python", src1, "req-1")
+	if err != nil || retryAfterLimit.Rejected != RejectNone {
+		t.Fatalf("same request_id after rate limit = %+v, %v", retryAfterLimit, err)
 	}
 
 	// 4. 验证 Compare-And-Delete：旧 lease1 的释放不能误删后来写入的防抖占位。
@@ -229,12 +256,12 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	// 先确保防抖已过期、rateWindow 也让它自然刷新。
 	time.Sleep(650 * time.Millisecond)
 
-	oldLease, err := limiter.Acquire(ctx, userID, slug, "python", src1)
+	oldLease, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
 	if err != nil || oldLease.Rejected != RejectNone {
 		t.Fatalf("re-acquire src1 = %+v, %v", oldLease, err)
 	}
 	time.Sleep(250 * time.Millisecond) // src1 防抖过期
-	newLease, err := limiter.Acquire(ctx, userID, slug, "python", src1)
+	newLease, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
 	if err != nil || newLease.Rejected != RejectNone {
 		t.Fatalf("acquire new src1 = %+v, %v", newLease, err)
 	}
@@ -242,7 +269,7 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	if err := oldLease.ReleaseDebounce(ctx); err != nil {
 		t.Fatalf("release stale lease: %v", err)
 	}
-	stillDebounced, err := limiter.Acquire(ctx, userID, slug, "python", src1)
+	stillDebounced, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
 	if err != nil || stillDebounced.Rejected != RejectDuplicate {
 		t.Fatalf("stale release cleared new debounce: %+v, %v", stillDebounced, err)
 	}
@@ -250,7 +277,7 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	if err := newLease.ReleaseDebounce(ctx); err != nil {
 		t.Fatalf("release active lease: %v", err)
 	}
-	afterRelease, err := limiter.Acquire(ctx, userID, slug, "python", src1)
+	afterRelease, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
 	if err != nil || afterRelease.Rejected != RejectNone {
 		t.Fatalf("acquire after active release = %+v, %v", afterRelease, err)
 	}
@@ -270,7 +297,7 @@ func TestSubmitLimiterRedis(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			lease, err := limiter.Acquire(ctx, concurrentUser, slug, "go", src1)
+			lease, err := limiter.Acquire(ctx, concurrentUser, slug, "go", src1, "")
 			if err != nil {
 				t.Errorf("concurrent acquire error: %v", err)
 				return
@@ -304,7 +331,7 @@ type stubSubmitGuard struct {
 	err   error
 }
 
-func (g *stubSubmitGuard) Acquire(context.Context, string, string, string, string) (SubmitLease, error) {
+func (g *stubSubmitGuard) Acquire(context.Context, string, string, string, string, string) (SubmitLease, error) {
 	g.calls++
 	if g.err != nil {
 		return SubmitLease{}, g.err
