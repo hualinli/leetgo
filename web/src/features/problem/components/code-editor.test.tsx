@@ -782,3 +782,63 @@ it('inserts Tab at cursor or indents full/multi-line selections with Tab and out
   pressTab(goEditor.contentDOM, true)
   expect(goEditor.state.doc.toString()).toBe('package main\n\nfunc main() {\na := 1\t\n}')
 })
+
+it('uses customInput with slug in function mode for custom runs and failed case reruns', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '[0,1]' })
+    .mockResolvedValueOnce({
+      id: 'sub-fn-wa',
+      state: 'judged',
+      verdict: 'WA',
+      passedCases: 0,
+      totalCases: 2,
+      failedCase: { kind: 'sample', ordinal: 1, input: '[3,2,4]\n6', expected: '[1,2]', actual: '[0,1]' },
+    })
+    .mockResolvedValueOnce({ verdict: 'OK', stdout: '[1,2]' })
+
+  render(
+    <CodeEditor
+      {...signedIn}
+      slug="lc-two-sum"
+      mode="function"
+      defaultSource={'class Solution:\n    def twoSum(self, nums, target): return [0, 1]'}
+      goSource="func twoSum(nums []int, target int) []int { return nil }"
+      samples={[{ input: '[2,7,11,15]\n9', expectedOutput: '[0,1]' }]}
+    />,
+  )
+
+  const user = userEvent.setup()
+  await user.click(radioOption('试跑方式', '自定义输入'))
+  const stdinBox = screen.getByLabelText('自定义输入')
+  expect(stdinBox).toHaveAttribute('placeholder', '输入测试参数（格式同样例输入）')
+  fireEvent.change(stdinBox, { target: { value: '[2,7]\n9' } })
+  await user.click(screen.getByRole('button', { name: '试跑' }))
+
+  expect(request).toHaveBeenNthCalledWith(1, '/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: {
+      source: 'class Solution:\n    def twoSum(self, nums, target): return [0, 1]',
+      language: 'python',
+      slug: 'lc-two-sum',
+      customInput: true,
+      stdin: '[2,7]\n9',
+    },
+  })
+  expect(await screen.findByText('[0,1]')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: '提交' }))
+  await user.click(await screen.findByRole('button', { name: '用此输入重跑' }))
+  expect(request).toHaveBeenNthCalledWith(3, '/v1/runs', {
+    signal: expect.any(AbortSignal),
+    method: 'POST',
+    body: {
+      source: 'class Solution:\n    def twoSum(self, nums, target): return [0, 1]',
+      language: 'python',
+      slug: 'lc-two-sum',
+      customInput: true,
+      stdin: '[3,2,4]\n6',
+    },
+  })
+})

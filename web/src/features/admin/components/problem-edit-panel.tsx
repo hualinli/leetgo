@@ -2,11 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Button } from '../../../components/ui/button'
-import { FormAlert } from '../../../components/ui/field'
+import { Field, FormAlert } from '../../../components/ui/field'
 import { ApiError } from '../../../lib/http'
 import { authorizedRequest } from '../../auth/session'
 import type { Problem } from '../../problem/api'
-import { ProblemStatementField, ProblemTestCasesFields } from './problem-content-fields'
+import { ProblemStatementField, ProblemTestCasesFields, problemTextControl } from './problem-content-fields'
 import { problemContentSchema, type ProblemContent } from '../problem-draft'
 import {
   adminProblemPath,
@@ -24,8 +24,16 @@ type AdminProblemCase = {
 type AdminProblem = Problem & {
   hiddenCases?: AdminProblemCase[]
   edgeCases?: AdminProblemCase[]
+  drivers?: Record<string, string>
   version?: number
   status?: AdminProblemStatus
+}
+
+type ProblemEditValues = ProblemContent & {
+  pythonTemplate: string
+  goTemplate: string
+  pythonDriver: string
+  goDriver: string
 }
 
 type ProblemEditCallbacks = {
@@ -70,37 +78,52 @@ export function ProblemEditPanel({ slug, ...callbacks }: ProblemEditCallbacks & 
 }
 
 function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCallbacks & { problem: AdminProblem }) {
-  const [initial] = useState<ProblemContent>(() => ({
+  const isFunctionMode = problem.mode === 'function'
+  const [initial] = useState<ProblemEditValues>(() => ({
     statementMd: problem.statementMd,
     samples: normalizeCases(problem.samples),
     hiddenCases: normalizeCases(problem.hiddenCases),
     edgeCases: normalizeCases(problem.edgeCases),
+    pythonTemplate: problem.templates?.python ?? '',
+    goTemplate: problem.templates?.go ?? '',
+    pythonDriver: problem.drivers?.python ?? '',
+    goDriver: problem.drivers?.go ?? '',
   }))
   const [error, setFormError] = useState<string>()
   const {
     control, handleSubmit, register, setError,
     formState: { errors, isSubmitting },
-  } = useForm<ProblemContent>({ defaultValues: initial })
+  } = useForm<ProblemEditValues>({ defaultValues: initial })
   const samplesArray = useFieldArray({ control, name: 'samples' })
   const hiddenArray = useFieldArray({ control, name: 'hiddenCases' })
   const edgeArray = useFieldArray({ control, name: 'edgeCases' })
   const watched = useWatch({ control })
 
-  const currentValues: ProblemContent = {
+  const currentValues: ProblemEditValues = {
     statementMd: watched.statementMd ?? initial.statementMd,
     samples: normalizeCases(watched.samples ?? initial.samples),
     hiddenCases: normalizeCases(watched.hiddenCases ?? initial.hiddenCases),
     edgeCases: normalizeCases(watched.edgeCases ?? initial.edgeCases),
+    pythonTemplate: watched.pythonTemplate ?? initial.pythonTemplate,
+    goTemplate: watched.goTemplate ?? initial.goTemplate,
+    pythonDriver: watched.pythonDriver ?? initial.pythonDriver,
+    goDriver: watched.goDriver ?? initial.goDriver,
   }
-  const hasChanges = Object.keys(problemContentPatch(currentValues, initial)).length > 0
+  const hasChanges = Object.keys(problemEditPatch(currentValues, initial, isFunctionMode)).length > 0
 
   const submit = handleSubmit(async (values) => {
     setFormError(undefined)
-    const patch = problemContentPatch(values, initial)
+    const patch = problemEditPatch(values, initial, isFunctionMode)
     const paths = Object.keys(patch)
     if (!paths.length) return
 
-    const validated = patchSchema.safeParse(patch)
+    const contentPatch: Partial<ProblemContent> = {}
+    if (patch.statementMd !== undefined) contentPatch.statementMd = patch.statementMd
+    if (patch.samples !== undefined) contentPatch.samples = patch.samples
+    if (patch.hiddenCases !== undefined) contentPatch.hiddenCases = patch.hiddenCases
+    if (patch.edgeCases !== undefined) contentPatch.edgeCases = patch.edgeCases
+
+    const validated = patchSchema.safeParse(contentPatch)
     if (!validated.success) {
       for (const issue of validated.error.issues) {
         const field = issue.path[0]
@@ -110,12 +133,42 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
       }
       return
     }
+    if (isFunctionMode) {
+      let missing = false
+      if (patch.templates !== undefined) {
+        if (!values.pythonTemplate.trim()) {
+          setError('pythonTemplate', { type: 'validate', message: '核心代码模式需要填写 Python 起始模板。' })
+          missing = true
+        }
+        if (!values.goTemplate.trim()) {
+          setError('goTemplate', { type: 'validate', message: '核心代码模式需要填写 Go 起始模板。' })
+          missing = true
+        }
+      }
+      if (patch.drivers !== undefined) {
+        if (!values.pythonDriver.trim()) {
+          setError('pythonDriver', { type: 'validate', message: '核心代码模式需要填写 Python Driver。' })
+          missing = true
+        }
+        if (!values.goDriver.trim()) {
+          setError('goDriver', { type: 'validate', message: '核心代码模式需要填写 Go Driver。' })
+          missing = true
+        }
+      }
+      if (missing) return
+    }
 
     try {
       requireCurrentProblemSession(userId)
+      const body: Record<string, unknown> = {
+        ...validated.data,
+        ...(patch.templates !== undefined && { templates: patch.templates }),
+        ...(patch.drivers !== undefined && { drivers: patch.drivers }),
+        updateMask: paths.join(','),
+      }
       const updated = await authorizedRequest<PublishedProblem>(adminProblemPath(problem.slug), {
         method: 'PATCH',
-        body: { ...validated.data, updateMask: paths.join(',') },
+        body,
       })
       if (updated?.slug !== problem.slug || !updated.no) throw new Error('服务器未返回更新后的题目。')
       onUpdated({ ...updated, status: problem.status })
@@ -136,6 +189,9 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
                 v{problem.version}
               </span>
             )}
+            <span className="rounded-full bg-elevated px-2 py-0.5 text-xs font-medium text-ink">
+              {isFunctionMode ? '核心代码' : '标准输入输出'}
+            </span>
             {problem.status === 'PROBLEM_STATUS_ARCHIVED' && (
               <span className="rounded-full bg-elevated px-2 py-0.5 text-xs font-medium text-muted">
                 已下架
@@ -180,6 +236,59 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
               edgeCases: errors.edgeCases?.message,
             }}
           />
+          <details open={isFunctionMode} className="rounded-xl border border-line bg-panel p-5 sm:p-6">
+            <summary className="cursor-pointer font-semibold">
+              {isFunctionMode ? '起始代码模板与服务端 Driver' : '起始代码模板（可选）'}
+            </summary>
+            <div className="mt-4 space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Python 模板" htmlFor="edit-problem-python-template" error={errors.pythonTemplate?.message}>
+                  <textarea
+                    id="edit-problem-python-template"
+                    {...register('pythonTemplate')}
+                    rows={6}
+                    className={`${problemTextControl} font-mono`}
+                    spellCheck={false}
+                    aria-invalid={!!errors.pythonTemplate}
+                  />
+                </Field>
+                <Field label="Go 模板" htmlFor="edit-problem-go-template" error={errors.goTemplate?.message}>
+                  <textarea
+                    id="edit-problem-go-template"
+                    {...register('goTemplate')}
+                    rows={6}
+                    className={`${problemTextControl} font-mono`}
+                    spellCheck={false}
+                    aria-invalid={!!errors.goTemplate}
+                  />
+                </Field>
+              </div>
+              {isFunctionMode && (
+                <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+                  <Field label="Python Driver" htmlFor="edit-problem-python-driver" error={errors.pythonDriver?.message}>
+                    <textarea
+                      id="edit-problem-python-driver"
+                      {...register('pythonDriver')}
+                      rows={8}
+                      className={`${problemTextControl} font-mono`}
+                      spellCheck={false}
+                      aria-invalid={!!errors.pythonDriver}
+                    />
+                  </Field>
+                  <Field label="Go Driver" htmlFor="edit-problem-go-driver" error={errors.goDriver?.message}>
+                    <textarea
+                      id="edit-problem-go-driver"
+                      {...register('goDriver')}
+                      rows={8}
+                      className={`${problemTextControl} font-mono`}
+                      spellCheck={false}
+                      aria-invalid={!!errors.goDriver}
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
+          </details>
         </fieldset>
         <div className="sticky bottom-0 mt-3 flex justify-end border-t border-line bg-canvas py-4">
           <Button type="submit" size="lg" disabled={!hasChanges} loading={isSubmitting}>保存新版本</Button>
@@ -214,11 +323,28 @@ function casesEqual(
   ))
 }
 
-function problemContentPatch(values: ProblemContent, initial: ProblemContent): Partial<ProblemContent> {
-  const patch: Partial<ProblemContent> = {}
+type ProblemEditPatch = Partial<ProblemContent> & {
+  templates?: Record<string, string>
+  drivers?: Record<string, string>
+}
+
+function problemEditPatch(values: ProblemEditValues, initial: ProblemEditValues, isFunctionMode: boolean): ProblemEditPatch {
+  const patch: ProblemEditPatch = {}
   if (values.statementMd !== initial.statementMd) patch.statementMd = values.statementMd
   if (!casesEqual(values.samples, initial.samples)) patch.samples = values.samples
   if (!casesEqual(values.hiddenCases, initial.hiddenCases)) patch.hiddenCases = values.hiddenCases
   if (!casesEqual(values.edgeCases, initial.edgeCases)) patch.edgeCases = values.edgeCases
+  if (values.pythonTemplate !== initial.pythonTemplate || values.goTemplate !== initial.goTemplate) {
+    patch.templates = {
+      ...(values.pythonTemplate.trim() && { python: values.pythonTemplate }),
+      ...(values.goTemplate.trim() && { go: values.goTemplate }),
+    }
+  }
+  if (isFunctionMode && (values.pythonDriver !== initial.pythonDriver || values.goDriver !== initial.goDriver)) {
+    patch.drivers = {
+      python: values.pythonDriver,
+      go: values.goDriver,
+    }
+  }
   return patch
 }

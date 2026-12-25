@@ -93,7 +93,9 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const activeTab: ProblemTab = selectedTabState.key === tabKey ? selectedTabState.tab : 'statement'
   const statusQuery = useProblemStatus(problem.slug, accountId)
   const problemStatus = accountId ? statusQuery.data : undefined
-  const sampleCount = problem.mode === 'stdin_stdout' ? (problem.samples?.length ?? 0) : 0
+  const hasProblemSamples = problem.mode === 'stdin_stdout' || problem.mode === 'function'
+  const sampleCount = hasProblemSamples ? (problem.samples?.length ?? 0) : 0
+  const modeLabel = problem.mode === 'function' ? '核心代码' : '标准输入输出'
   const [split, setSplit] = useState(readStoredSplit)
   const [dragging, setDragging] = useState(false)
   const splitContainerRef = useRef<HTMLDivElement>(null)
@@ -186,6 +188,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             </div>
             <dl className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
               <div className="flex gap-2"><dt>题号</dt><dd>{problem.no}</dd></div>
+              <div className="flex gap-2"><dt>模式</dt><dd>{modeLabel}</dd></div>
               <div className="flex gap-2"><dt>难度</dt><dd className="text-accent">{difficultyLabels[problem.difficulty]}</dd></div>
               <div className="flex gap-2"><dt>时间限制</dt><dd>{problem.timeLimitMs} ms</dd></div>
               <div className="flex gap-2"><dt>内存限制</dt><dd>{problem.memoryLimitKb} KB</dd></div>
@@ -270,11 +273,12 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             <CodeEditor
               key={`${problem.slug}/${editorIdentity.revision}`}
               slug={problem.slug}
+              mode={problem.mode}
               accountId={accountId}
               defaultSource={problem.templates?.python}
               goSource={problem.templates?.go}
               sampleCount={sampleCount}
-              samples={problem.mode === 'stdin_stdout' ? problem.samples : undefined}
+              samples={hasProblemSamples ? problem.samples : undefined}
               signedIn={Boolean(accountId)}
               restoreRequest={restoreRequest}
               onDirtyLanguagesChange={handleDirtyLanguagesChange}

@@ -26,6 +26,7 @@ type SubmitCooldown = {
 
 export function CodeEditor({
   slug,
+  mode,
   accountId,
   defaultSource,
   goSource,
@@ -39,6 +40,7 @@ export function CodeEditor({
   onSubmissionJudged,
 }: {
   slug: string
+  mode?: string
   accountId?: string
   defaultSource?: string
   goSource?: string
@@ -51,6 +53,7 @@ export function CodeEditor({
   onSubmissionCreated?: (receipt: SubmissionReceipt) => void
   onSubmissionJudged?: (receipt: SubmissionReceipt) => void
 }) {
+  const isFunctionMode = mode === 'function'
   const defaultPython = defaultSource?.trim() ? defaultSource : 'print(123)'
   const defaultGo = goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n'
   const totalSamples = samples ? samples.length : sampleCount
@@ -255,14 +258,18 @@ export function CodeEditor({
     const body = language === 'go'
       ? isGoSamples
         ? { source, language, slug }
-        : stdin !== ''
-          ? { source, language, stdin }
-          : { source, language }
+        : isFunctionMode
+          ? { source, language, slug, customInput: true, ...(stdin !== '' ? { stdin } : {}) }
+          : stdin !== ''
+            ? { source, language, stdin }
+            : { source, language }
       : isPythonSample
         ? { source, slug, sampleNumber }
-        : stdin !== ''
-          ? { source, stdin }
-          : { source }
+        : isFunctionMode
+          ? { source, language, slug, customInput: true, ...(stdin !== '' ? { stdin } : {}) }
+          : stdin !== ''
+            ? { source, stdin }
+            : { source }
     setActivePanel('run')
     setPending(true)
     setResult(undefined)
@@ -423,6 +430,7 @@ export function CodeEditor({
         />
         <RunOptions
           language={language}
+          isFunctionMode={isFunctionMode}
           sampleNumber={sampleNumber}
           goMode={goMode}
           hasSamples={hasSamples}

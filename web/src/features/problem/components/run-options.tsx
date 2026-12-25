@@ -3,6 +3,7 @@ import type { Language } from './source-editor'
 
 type RunOptionsProps = {
   language: Language
+  isFunctionMode?: boolean
   sampleNumber: number
   goMode: 'free' | 'all'
   hasSamples: boolean
@@ -77,6 +78,7 @@ const goModeOptions: readonly { value: 'free' | 'all'; label: string }[] = [
 
 export function RunOptions({
   language,
+  isFunctionMode = false,
   sampleNumber,
   goMode,
   hasSamples,
@@ -91,13 +93,17 @@ export function RunOptions({
   onGoModeChange,
   onCustomInputChange,
 }: RunOptionsProps) {
+  const customModeLabel = isFunctionMode ? '自定义输入' : '自由运行'
   const pythonSampleOptions: { value: number; label: string }[] = [
-    { value: 0, label: '自由运行' },
+    { value: 0, label: customModeLabel },
     ...Array.from({ length: totalSamples }, (_, index) => ({
       value: index + 1,
       label: `样例 ${index + 1}`,
     })),
   ]
+  const resolvedGoModeOptions: readonly { value: 'free' | 'all'; label: string }[] = isFunctionMode
+    ? [{ value: 'free', label: '自定义输入' }, goModeOptions[1]]
+    : goModeOptions
 
   return (
     <>
@@ -122,7 +128,7 @@ export function RunOptions({
           <SegmentedRadioGroup
             label="试跑方式"
             value={goMode}
-            options={goModeOptions}
+            options={resolvedGoModeOptions}
             disabled={pending}
             onChange={onGoModeChange}
           />
@@ -141,7 +147,7 @@ export function RunOptions({
             onChange={(event) => {
               onCustomInputChange(event.target.value)
             }}
-            placeholder="留空则传入空标准输入"
+            placeholder={isFunctionMode ? '输入测试参数（格式同样例输入）' : '留空则传入空标准输入'}
             spellCheck={false}
             className="mt-1.5 w-full rounded-lg border border-line-strong bg-panel px-3 py-2 font-mono text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-50"
           />

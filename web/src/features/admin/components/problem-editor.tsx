@@ -46,6 +46,7 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
   const hiddenArray = useFieldArray({ control, name: 'hiddenCases' })
   const edgeArray = useFieldArray({ control, name: 'edgeCases' })
   const draft = useWatch({ control })
+  const isFunctionMode = (draft.mode ?? initialDraft?.mode ?? 'stdin_stdout') === 'function'
   const wasDirty = useRef(false)
 
   useEffect(() => {
@@ -121,7 +122,13 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
                 ))}
               </select>
             </Field>
-            <Field label="标签" htmlFor="problem-tags" hint="可选，多个标签用逗号分隔。">
+            <Field label="判题模式" htmlFor="problem-mode">
+              <select id="problem-mode" {...register('mode')} className={problemTextControl}>
+                <option value="stdin_stdout">标准输入输出（ACM）</option>
+                <option value="function">核心代码（LeetCode）</option>
+              </select>
+            </Field>
+            <Field label="标签" htmlFor="problem-tags" hint="可选，多个标签用逗号分隔。" className="sm:col-span-2">
               <Input id="problem-tags" {...register('tags')} aria-describedby="problem-tags-hint" />
             </Field>
             <Field label="时间限制（ms）" htmlFor="problem-time" error={errors.timeLimitMs?.message}>
@@ -159,17 +166,78 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
             }}
           />
 
-          <details className="rounded-xl border border-line bg-panel p-5 sm:p-6">
-            <summary className="cursor-pointer font-semibold">起始代码模板（可选）</summary>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Field label="Python 模板" htmlFor="problem-python">
-                <textarea id="problem-python" {...register('pythonTemplate')} rows={6} className={`${problemTextControl} font-mono`} spellCheck={false} />
-              </Field>
-              <Field label="Go 模板" htmlFor="problem-go">
-                <textarea id="problem-go" {...register('goTemplate')} rows={6} className={`${problemTextControl} font-mono`} spellCheck={false} />
-              </Field>
-            </div>
-          </details>
+          {isFunctionMode ? (
+            <>
+              <section aria-labelledby="problem-templates-title" className="space-y-4 rounded-xl border border-line bg-panel p-5 sm:p-6">
+                <div>
+                  <h3 id="problem-templates-title" className="font-semibold">起始代码模板（必填）</h3>
+                  <p className="mt-1 text-xs text-muted">展示给做题用户的骨架：Python 统一使用 <code>class Solution:</code> + 驼峰方法名；Go 统一使用顶层驼峰 <code>func</code>（无需写 <code>package main</code>）。</p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Python 模板" htmlFor="problem-python" error={errors.pythonTemplate?.message}>
+                    <textarea
+                      id="problem-python"
+                      {...register('pythonTemplate')}
+                      rows={6}
+                      className={`${problemTextControl} font-mono`}
+                      spellCheck={false}
+                      aria-invalid={!!errors.pythonTemplate}
+                    />
+                  </Field>
+                  <Field label="Go 模板" htmlFor="problem-go" error={errors.goTemplate?.message}>
+                    <textarea
+                      id="problem-go"
+                      {...register('goTemplate')}
+                      rows={6}
+                      className={`${problemTextControl} font-mono`}
+                      spellCheck={false}
+                      aria-invalid={!!errors.goTemplate}
+                    />
+                  </Field>
+                </div>
+              </section>
+              <section aria-labelledby="problem-drivers-title" className="space-y-4 rounded-xl border border-line bg-panel p-5 sm:p-6">
+                <div>
+                  <h3 id="problem-drivers-title" className="font-semibold">服务端 Driver（必填）</h3>
+                  <p className="mt-1 text-xs text-muted">仅保存在服务端，不向浏览器下发。Python 须定义 <code>run(mod, raw_input)</code>（可选 <code>PRELUDE</code>）；Go 须实现 <code>package main</code> 下的 <code>func leetgoRun(raw string) (string, error)</code>。</p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Python Driver" htmlFor="problem-python-driver" error={errors.pythonDriver?.message}>
+                    <textarea
+                      id="problem-python-driver"
+                      {...register('pythonDriver')}
+                      rows={8}
+                      className={`${problemTextControl} font-mono`}
+                      spellCheck={false}
+                      aria-invalid={!!errors.pythonDriver}
+                    />
+                  </Field>
+                  <Field label="Go Driver" htmlFor="problem-go-driver" error={errors.goDriver?.message}>
+                    <textarea
+                      id="problem-go-driver"
+                      {...register('goDriver')}
+                      rows={8}
+                      className={`${problemTextControl} font-mono`}
+                      spellCheck={false}
+                      aria-invalid={!!errors.goDriver}
+                    />
+                  </Field>
+                </div>
+              </section>
+            </>
+          ) : (
+            <details className="rounded-xl border border-line bg-panel p-5 sm:p-6">
+              <summary className="cursor-pointer font-semibold">起始代码模板（可选）</summary>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <Field label="Python 模板" htmlFor="problem-python">
+                  <textarea id="problem-python" {...register('pythonTemplate')} rows={6} className={`${problemTextControl} font-mono`} spellCheck={false} />
+                </Field>
+                <Field label="Go 模板" htmlFor="problem-go">
+                  <textarea id="problem-go" {...register('goTemplate')} rows={6} className={`${problemTextControl} font-mono`} spellCheck={false} />
+                </Field>
+              </div>
+            </details>
+          )}
         </fieldset>
 
         <div className="sticky bottom-0 mt-3 flex items-center justify-end border-t border-line bg-canvas py-4">

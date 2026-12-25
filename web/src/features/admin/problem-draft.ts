@@ -6,6 +6,11 @@ export const problemDifficulties = [
   'DIFFICULTY_HARD',
 ] as const
 
+export const problemModes = [
+  'stdin_stdout',
+  'function',
+] as const
+
 const testCaseSchema = z.object({ input: z.string(), expectedOutput: z.string() })
 
 const contentDraftSchema = z.object({
@@ -18,12 +23,15 @@ const contentDraftSchema = z.object({
 const draftSchema = contentDraftSchema.extend({
   title: z.string(),
   slug: z.string(),
+  mode: z.enum(problemModes),
   difficulty: z.enum(problemDifficulties),
   tags: z.string(),
   timeLimitMs: z.string(),
   memoryLimitKb: z.string(),
   pythonTemplate: z.string(),
   goTemplate: z.string(),
+  pythonDriver: z.string(),
+  goDriver: z.string(),
 })
 
 const limit = z.string().refine(
@@ -45,6 +53,19 @@ export const publishProblemSchema = draftSchema.extend({
     .max(64, 'Slug 最多 64 个字符。'),
   timeLimitMs: limit,
   memoryLimitKb: limit,
+}).superRefine((data, ctx) => {
+  if (data.mode !== 'function') return
+  const required: [keyof typeof data, string][] = [
+    ['pythonTemplate', '核心代码模式需要填写 Python 起始模板。'],
+    ['goTemplate', '核心代码模式需要填写 Go 起始模板。'],
+    ['pythonDriver', '核心代码模式需要填写 Python Driver。'],
+    ['goDriver', '核心代码模式需要填写 Go Driver。'],
+  ]
+  for (const [field, message] of required) {
+    if (typeof data[field] !== 'string' || data[field].trim() === '') {
+      ctx.addIssue({ code: 'custom', path: [field], message })
+    }
+  }
 })
 
 export type ProblemDraft = z.infer<typeof draftSchema>
@@ -53,6 +74,7 @@ export type ProblemContent = z.infer<typeof problemContentSchema>
 export const newProblemDraft: ProblemDraft = {
   title: '',
   slug: '',
+  mode: 'stdin_stdout',
   difficulty: 'DIFFICULTY_EASY',
   tags: '',
   statementMd: '',
@@ -63,9 +85,17 @@ export const newProblemDraft: ProblemDraft = {
   edgeCases: [],
   pythonTemplate: '',
   goTemplate: '',
+  pythonDriver: '',
+  goDriver: '',
 }
 
-export function toCreateProblemRequest({ pythonTemplate, goTemplate, ...draft }: ProblemDraft) {
+export function toCreateProblemRequest({
+  pythonTemplate,
+  goTemplate,
+  pythonDriver,
+  goDriver,
+  ...draft
+}: ProblemDraft) {
   return {
     ...draft,
     tags: draft.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
@@ -75,6 +105,12 @@ export function toCreateProblemRequest({ pythonTemplate, goTemplate, ...draft }:
       ...(pythonTemplate.trim() && { python: pythonTemplate }),
       ...(goTemplate.trim() && { go: goTemplate }),
     },
+    ...(draft.mode === 'function' && {
+      drivers: {
+        python: pythonDriver,
+        go: goDriver,
+      },
+    }),
   }
 }
 
@@ -89,7 +125,14 @@ export function loadProblemDraft(userId: string | undefined): ProblemDraft | und
     if (!raw) return
     const parsed: unknown = JSON.parse(raw)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return draftSchema.safeParse({ hiddenCases: [], edgeCases: [], ...parsed }).data
+      return draftSchema.safeParse({
+        mode: 'stdin_stdout',
+        pythonDriver: '',
+        goDriver: '',
+        hiddenCases: [],
+        edgeCases: [],
+        ...parsed,
+      }).data
     }
   } catch {
     // 浏览器禁用存储或草稿损坏时，从空表单开始。
