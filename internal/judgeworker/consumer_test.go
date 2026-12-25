@@ -233,6 +233,7 @@ func TestConsumeRetryAndDeadLetterRabbitMQ(t *testing.T) {
 	exec := &failingExecutor{}
 	proc := NewProcessor(v1.NewInternalSubmissionServiceClient(grpcConn), exec, nil)
 
+	var everReady, currentReady atomic.Bool
 	consumeCtx, consumeCancel := context.WithCancel(t.Context())
 	defer consumeCancel()
 	errCh := make(chan error, 1)
@@ -241,6 +242,12 @@ func TestConsumeRetryAndDeadLetterRabbitMQ(t *testing.T) {
 			Concurrency:   1,
 			RetryDelay:    20 * time.Millisecond,
 			MaxRetryDelay: 50 * time.Millisecond,
+			OnReady: func(ready bool) {
+				currentReady.Store(ready)
+				if ready {
+					everReady.Store(true)
+				}
+			},
 		})
 	}()
 
@@ -316,5 +323,8 @@ func TestConsumeRetryAndDeadLetterRabbitMQ(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for Consume to exit after cancel")
+	}
+	if !everReady.Load() || currentReady.Load() {
+		t.Fatalf("unexpected ready state: everReady=%v currentReady=%v", everReady.Load(), currentReady.Load())
 	}
 }

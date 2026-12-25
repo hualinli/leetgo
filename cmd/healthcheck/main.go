@@ -16,35 +16,44 @@ import (
 
 func main() {
 	addr := flag.String("grpc", "", "gRPC health address")
-	url := flag.String("http", "", "optional HTTP health URL")
+	url := flag.String("http", "", "HTTP health URL")
 	flag.Parse()
-	if *addr == "" {
-		log.Fatal("-grpc is required")
+	if *addr == "" && *url == "" {
+		log.Fatal("-grpc or -http is required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	conn, err := grpc.NewClient(*addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer conn.Close()
-	if err := checkGRPC(ctx, conn); err != nil {
-		log.Fatal(err)
+	if *addr != "" {
+		conn, err := grpc.NewClient(*addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer conn.Close()
+		if err := checkGRPC(ctx, conn); err != nil {
+			log.Fatal(err)
+		}
 	}
 	if *url != "" {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, *url, nil)
-		if err != nil {
+		if err := checkHTTP(ctx, http.DefaultClient, *url); err != nil {
 			log.Fatal(err)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			log.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			log.Fatal(resp.Status)
 		}
 	}
+}
+
+func checkHTTP(ctx context.Context, client *http.Client, url string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP status: %s", resp.Status)
+	}
+	return nil
 }
 
 func checkGRPC(ctx context.Context, conn grpc.ClientConnInterface) error {

@@ -153,6 +153,11 @@ func (s SimulatedSender) Send(ctx context.Context, message Message) error {
 
 // Consume reconnects after broker or channel failures with bounded backoff.
 func Consume(ctx context.Context, url string, sender Sender) error {
+	return ConsumeWithStatus(ctx, url, sender, nil)
+}
+
+// ConsumeWithStatus behaves like Consume and reports consumer readiness transitions.
+func ConsumeWithStatus(ctx context.Context, url string, sender Sender, onReady func(bool)) error {
 	if url == "" || sender == nil {
 		return errors.New("email queue URL and sender required")
 	}
@@ -161,7 +166,7 @@ func Consume(ctx context.Context, url string, sender Sender) error {
 	}
 	delay := 250 * time.Millisecond
 	for {
-		progress, err := consumeConnection(ctx, url, sender)
+		progress, err := consumeConnection(ctx, url, sender, onReady)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -182,7 +187,7 @@ func Consume(ctx context.Context, url string, sender Sender) error {
 		delay = min(delay*2, 10*time.Second)
 	}
 }
-func consumeConnection(ctx context.Context, url string, sender Sender) (bool, error) {
+func consumeConnection(ctx context.Context, url string, sender Sender, onReady func(bool)) (bool, error) {
 	conn, err := dial(url)
 	if err != nil {
 		return false, err
@@ -202,6 +207,10 @@ func consumeConnection(ctx context.Context, url string, sender Sender) (bool, er
 	deliveries, err := ch.Consume(Queue, "", false, false, false, false, nil)
 	if err != nil {
 		return false, err
+	}
+	if onReady != nil {
+		onReady(true)
+		defer onReady(false)
 	}
 	progress := false
 	for {

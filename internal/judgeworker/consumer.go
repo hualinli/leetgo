@@ -18,12 +18,13 @@ const (
 	deadConsumerTag = "leetgo-judge-dead-worker"
 )
 
-// ConsumerOptions 控制并发度、重试退避窗口与停机宽限时间。
+// ConsumerOptions 控制并发度、重试退避窗口、就绪回调与停机宽限时间。
 type ConsumerOptions struct {
 	Concurrency   int
 	RetryDelay    time.Duration
 	MaxRetryDelay time.Duration
 	ShutdownGrace time.Duration
+	OnReady       func(bool)
 }
 
 func (o ConsumerOptions) withDefaults() ConsumerOptions {
@@ -111,6 +112,14 @@ func consumeConnection(ctx context.Context, url string, proc *Processor, opts Co
 	if err != nil {
 		return false, err
 	}
+
+	setReady := func(ready bool) {
+		if opts.OnReady != nil {
+			opts.OnReady(ready)
+		}
+	}
+	setReady(true)
+	defer setReady(false)
 
 	connCtx, connCancel := context.WithCancel(ctx)
 	defer connCancel()

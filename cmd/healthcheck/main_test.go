@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -34,5 +36,23 @@ func TestCheckGRPC(t *testing.T) {
 	h.Shutdown()
 	if err := checkGRPC(ctx, conn); err == nil {
 		t.Fatal("NOT_SERVING should fail the probe")
+	}
+}
+
+func TestCheckHTTP(t *testing.T) {
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer okSrv.Close()
+	if err := checkHTTP(t.Context(), okSrv.Client(), okSrv.URL); err != nil {
+		t.Fatalf("expected 200 to pass, got %v", err)
+	}
+
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer failSrv.Close()
+	if err := checkHTTP(t.Context(), failSrv.Client(), failSrv.URL); err == nil {
+		t.Fatal("expected 503 to fail the probe")
 	}
 }
