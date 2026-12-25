@@ -238,7 +238,7 @@ it('preserves edited source when submission is rejected and allows another attem
   expect(await screen.findByText('submission-43')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(request).toHaveBeenLastCalledWith('/v1/submissions', {
-    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(42)' },
+    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(42)', requestId: expect.any(String) },
   })
 })
 
@@ -275,7 +275,7 @@ it('submits unchanged source only once per language and enables submission after
   expect(await screen.findByText('python-edited')).toBeInTheDocument()
   expect(request).toHaveBeenCalledTimes(3)
   expect(request).toHaveBeenLastCalledWith('/v1/submissions', {
-    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(456)' },
+    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(456)', requestId: expect.any(String) },
   })
 })
 
@@ -295,7 +295,7 @@ it('offers Python completions and submits the completed source', async () => {
 
   expect(await screen.findByText('completed')).toBeInTheDocument()
   expect(request).toHaveBeenCalledWith('/v1/submissions', {
-    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'if True:\n    print' },
+    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'if True:\n    print', requestId: expect.any(String) },
   })
 })
 
@@ -627,7 +627,7 @@ it('runs with Mod-Enter and submits with Mod-Shift-Enter inside the editor', asy
   expect(await screen.findByText('sub-shortcut')).toBeInTheDocument()
   expect(request).toHaveBeenNthCalledWith(2, '/v1/submissions', {
     method: 'POST',
-    body: { slug: 'first-occurrence', language: 'python', source: 'print(123)' },
+    body: { slug: 'first-occurrence', language: 'python', source: 'print(123)', requestId: expect.any(String) },
   })
 })
 
@@ -672,7 +672,7 @@ it('blocks duplicate submission while queued and allows exact resubmit after SE'
     await act(async () => { fireEvent.click(retryBtn) })
     expect(request).toHaveBeenNthCalledWith(3, '/v1/submissions', {
       method: 'POST',
-      body: { slug: 'range-sum-queries', language: 'python', source: 'print(42)' },
+      body: { slug: 'range-sum-queries', language: 'python', source: 'print(42)', requestId: expect.any(String) },
     })
     expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
   } finally {
@@ -841,4 +841,39 @@ it('uses customInput with slug in function mode for custom runs and failed case 
       stdin: '[3,2,4]\n6',
     },
   })
+})
+
+it('reuses requestId on network retry and rotates it on code edit or SE resubmit', async () => {
+  const request = vi.mocked(authorizedRequest).mockClear()
+  request
+    .mockRejectedValueOnce(new NetworkError('offline'))
+    .mockResolvedValueOnce({ id: 'sub-se-1', state: 'failed', verdict: 'SE' })
+    .mockResolvedValueOnce({ id: 'sub-ok-2', state: 'judged', verdict: 'AC' })
+    .mockResolvedValueOnce({ id: 'sub-ok-3', state: 'judged', verdict: 'AC' })
+
+  render(<CodeEditor {...signedIn} slug="range-sum-queries" defaultSource="print(1)" />)
+  const submitButton = () => screen.getByRole('button', { name: /^(提交|重新提交)$/ })
+
+  // 第 1 次：网络错误；第 2 次重试须复用同一个 requestId。
+  await act(async () => { fireEvent.click(submitButton()) })
+  expect(screen.getByRole('alert')).toHaveTextContent('将复用同一次请求标识')
+  await act(async () => { fireEvent.click(submitButton()) })
+
+  const firstBody = request.mock.calls[0]?.[1]?.body as { requestId: string }
+  const retryBody = request.mock.calls[1]?.[1]?.body as { requestId: string }
+  expect(firstBody.requestId).toBeTruthy()
+  expect(retryBody.requestId).toBe(firstBody.requestId)
+
+  // SE 后主动点「重新提交」必须使用新的 requestId。
+  await act(async () => { fireEvent.click(submitButton()) })
+  const seRetryBody = request.mock.calls[2]?.[1]?.body as { requestId: string }
+  expect(seRetryBody.requestId).toBeTruthy()
+  expect(seRetryBody.requestId).not.toBe(firstBody.requestId)
+
+  // 修改代码后提交使用新的 requestId。
+  replaceSource(pythonEditor(), 'print(2)')
+  await act(async () => { fireEvent.click(submitButton()) })
+  const editedBody = request.mock.calls[3]?.[1]?.body as { requestId: string }
+  expect(editedBody.requestId).toBeTruthy()
+  expect(editedBody.requestId).not.toBe(seRetryBody.requestId)
 })

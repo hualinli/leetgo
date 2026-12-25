@@ -1,7 +1,7 @@
 import { Check, Play, RotateCcw, Send, Terminal } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../../components/ui/button'
-import { ApiError } from '../../../lib/http'
+import { ApiError, NetworkError } from '../../../lib/http'
 import { authorizedRequest } from '../../auth/session'
 import { clearCodeDraft, loadCodeDraft, saveCodeDraft } from '../code-draft'
 import { isSubmissionPending, type SubmissionFailedCase, type SubmissionReceipt } from '../submission'
@@ -22,6 +22,20 @@ type SubmitCooldown = {
   until: number
   kind: 'duplicate' | 'rate_limit'
   cause: ApiError
+}
+
+function generateRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
+
+type PendingRequest = {
+  id: string
+  accountId?: string
+  slug: string
+  source: string
 }
 
 export function CodeEditor({
@@ -86,6 +100,7 @@ export function CodeEditor({
   const [syncedAccountId, setSyncedAccountId] = useState(accountId)
   const [appliedRestoreToken, setAppliedRestoreToken] = useState<number | null>(null)
   const activeSubmission = useRef(false)
+  const pendingRequests = useRef<Partial<Record<Language, PendingRequest>>>({})
   const pythonDirty = python !== cleanSources.python
   const goDirty = go !== cleanSources.go
   const receipt = latestSubmissions[language]
@@ -330,15 +345,24 @@ export function CodeEditor({
     activeSubmission.current = true
     setSubmitting(true)
     setSubmissionError('')
+    const pendingReq = pendingRequests.current[language]
+    const requestId = pendingReq
+      && pendingReq.accountId === accountId
+      && pendingReq.slug === slug
+      && pendingReq.source === source
+      ? pendingReq.id
+      : generateRequestId()
+    pendingRequests.current[language] = { id: requestId, accountId, slug, source }
     try {
       const response = await authorizedRequest<SubmissionReceipt>('/v1/submissions', {
         method: 'POST',
-        body: { slug, language, source },
+        body: { slug, language, source, requestId },
       })
       if (!response?.id) {
         setSubmissionError('服务未返回提交编号，暂时无法确认提交结果。')
         return
       }
+      delete pendingRequests.current[language]
       setLatestSubmissions((previous) => ({
         ...previous,
         [language]: { ...response, source },
@@ -356,6 +380,10 @@ export function CodeEditor({
         onSubmissionJudged?.(response)
       }
     } catch (cause) {
+      const retryable = cause instanceof NetworkError || (cause instanceof ApiError && cause.status >= 500)
+      if (!retryable) {
+        delete pendingRequests.current[language]
+      }
       if (cause instanceof ApiError && cause.status === 401) {
         onLoginRequired()
       } else if (cause instanceof ApiError && cause.status === 429 && cause.retryAfterSeconds && cause.retryAfterSeconds > 0) {
