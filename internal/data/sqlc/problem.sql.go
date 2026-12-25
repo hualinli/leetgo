@@ -47,7 +47,7 @@ func (q *Queries) CopyProblemVersionCases(ctx context.Context, arg CopyProblemVe
 }
 
 const getAdminProblem = `-- name: GetAdminProblem :one
-SELECT p.slug, p.title, p.difficulty, p.no, p.status, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
+SELECT p.slug, p.title, p.difficulty, p.no, p.status, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates, v.drivers,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
@@ -85,6 +85,7 @@ type GetAdminProblemRow struct {
 	TimeLimitMs   int32       `db:"time_limit_ms" json:"time_limit_ms"`
 	MemoryLimitKb int32       `db:"memory_limit_kb" json:"memory_limit_kb"`
 	Templates     []byte      `db:"templates" json:"templates"`
+	Drivers       []byte      `db:"drivers" json:"drivers"`
 	Mode          string      `db:"mode" json:"mode"`
 	Samples       []byte      `db:"samples" json:"samples"`
 	HiddenCases   []byte      `db:"hidden_cases" json:"hidden_cases"`
@@ -105,6 +106,7 @@ func (q *Queries) GetAdminProblem(ctx context.Context, slug string) (GetAdminPro
 		&i.TimeLimitMs,
 		&i.MemoryLimitKb,
 		&i.Templates,
+		&i.Drivers,
 		&i.Mode,
 		&i.Samples,
 		&i.HiddenCases,
@@ -158,6 +160,19 @@ func (q *Queries) GetEditableProblem(ctx context.Context, slug string) (GetEdita
 	return i, err
 }
 
+const getProblemVersionMode = `-- name: GetProblemVersionMode :one
+SELECT COALESCE(contract_json->>'mode', '')::text AS mode
+FROM problem_version
+WHERE id = $1
+`
+
+func (q *Queries) GetProblemVersionMode(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getProblemVersionMode, id)
+	var mode string
+	err := row.Scan(&mode)
+	return mode, err
+}
+
 const getPublishedProblem = `-- name: GetPublishedProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
@@ -203,11 +218,46 @@ func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPubl
 	return i, err
 }
 
+const getPublishedProblemRunConfig = `-- name: GetPublishedProblemRunConfig :one
+SELECT v.time_limit_ms, v.memory_limit_kb, v.drivers,
+       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
+                            ORDER BY c.ordinal)
+           FROM test_case c
+           WHERE c.problem_version_id = v.id AND c.kind = 'sample'
+       ), '[]'::jsonb)::jsonb AS samples
+FROM problem p
+JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status = 'published'
+`
+
+type GetPublishedProblemRunConfigRow struct {
+	TimeLimitMs   int32  `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb int32  `db:"memory_limit_kb" json:"memory_limit_kb"`
+	Drivers       []byte `db:"drivers" json:"drivers"`
+	Mode          string `db:"mode" json:"mode"`
+	Samples       []byte `db:"samples" json:"samples"`
+}
+
+func (q *Queries) GetPublishedProblemRunConfig(ctx context.Context, slug string) (GetPublishedProblemRunConfigRow, error) {
+	row := q.db.QueryRow(ctx, getPublishedProblemRunConfig, slug)
+	var i GetPublishedProblemRunConfigRow
+	err := row.Scan(
+		&i.TimeLimitMs,
+		&i.MemoryLimitKb,
+		&i.Drivers,
+		&i.Mode,
+		&i.Samples,
+	)
+	return i, err
+}
+
 const insertFirstProblemVersion = `-- name: InsertFirstProblemVersion :exec
-INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
+INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates, drivers)
 VALUES ($1, $2, 1, $3,
         jsonb_build_object('mode', $4::text), $5,
-        $6, $7)
+        $6, $7, $8)
 `
 
 type InsertFirstProblemVersionParams struct {
@@ -218,6 +268,7 @@ type InsertFirstProblemVersionParams struct {
 	TimeLimitMs   int32  `db:"time_limit_ms" json:"time_limit_ms"`
 	MemoryLimitKb int32  `db:"memory_limit_kb" json:"memory_limit_kb"`
 	Templates     []byte `db:"templates" json:"templates"`
+	Drivers       []byte `db:"drivers" json:"drivers"`
 }
 
 func (q *Queries) InsertFirstProblemVersion(ctx context.Context, arg InsertFirstProblemVersionParams) error {
@@ -229,28 +280,39 @@ func (q *Queries) InsertFirstProblemVersion(ctx context.Context, arg InsertFirst
 		arg.TimeLimitMs,
 		arg.MemoryLimitKb,
 		arg.Templates,
+		arg.Drivers,
 	)
 	return err
 }
 
 const insertNextProblemVersion = `-- name: InsertNextProblemVersion :exec
-INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
+INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates, drivers)
 SELECT $1, src.problem_id,
        (SELECT max(ver) + 1 FROM problem_version WHERE problem_id = src.problem_id),
        COALESCE($2::text, src.statement_md),
-       src.contract_json, src.time_limit_ms, src.memory_limit_kb, src.templates
+       src.contract_json, src.time_limit_ms, src.memory_limit_kb,
+       COALESCE($3::jsonb, src.templates),
+       COALESCE($4::jsonb, src.drivers)
 FROM problem_version src
-WHERE src.id = $3
+WHERE src.id = $5
 `
 
 type InsertNextProblemVersionParams struct {
 	ID          string      `db:"id" json:"id"`
 	StatementMd pgtype.Text `db:"statement_md" json:"statement_md"`
+	Templates   []byte      `db:"templates" json:"templates"`
+	Drivers     []byte      `db:"drivers" json:"drivers"`
 	PreviousID  string      `db:"previous_id" json:"previous_id"`
 }
 
 func (q *Queries) InsertNextProblemVersion(ctx context.Context, arg InsertNextProblemVersionParams) error {
-	_, err := q.db.Exec(ctx, insertNextProblemVersion, arg.ID, arg.StatementMd, arg.PreviousID)
+	_, err := q.db.Exec(ctx, insertNextProblemVersion,
+		arg.ID,
+		arg.StatementMd,
+		arg.Templates,
+		arg.Drivers,
+		arg.PreviousID,
+	)
 	return err
 }
 

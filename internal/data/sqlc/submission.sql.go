@@ -99,7 +99,8 @@ SELECT j.id AS job_id,
        s.state,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        v.time_limit_ms,
-       v.memory_limit_kb
+       v.memory_limit_kb,
+       COALESCE(v.drivers->>s.lang, '')::text AS driver
 FROM judge_job j
 JOIN submission s ON s.id = j.submission_id
 JOIN problem_version v ON v.id = s.problem_version_id
@@ -116,6 +117,7 @@ type GetJudgeTaskRow struct {
 	Mode             string `db:"mode" json:"mode"`
 	TimeLimitMs      int32  `db:"time_limit_ms" json:"time_limit_ms"`
 	MemoryLimitKb    int32  `db:"memory_limit_kb" json:"memory_limit_kb"`
+	Driver           string `db:"driver" json:"driver"`
 }
 
 func (q *Queries) GetJudgeTask(ctx context.Context, id string) (GetJudgeTaskRow, error) {
@@ -131,6 +133,7 @@ func (q *Queries) GetJudgeTask(ctx context.Context, id string) (GetJudgeTaskRow,
 		&i.Mode,
 		&i.TimeLimitMs,
 		&i.MemoryLimitKb,
+		&i.Driver,
 	)
 	return i, err
 }

@@ -424,6 +424,113 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	InternalProblemService_GetProblemRunConfig_FullMethodName = "/problem.v1.InternalProblemService/GetProblemRunConfig"
+)
+
+// InternalProblemServiceClient is the client API for InternalProblemService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// 只在 core 的内部 gRPC 端口注册，向 api 试跑网关提供含服务端 driver 的运行配置。
+type InternalProblemServiceClient interface {
+	GetProblemRunConfig(ctx context.Context, in *GetProblemRunConfigRequest, opts ...grpc.CallOption) (*GetProblemRunConfigResponse, error)
+}
+
+type internalProblemServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewInternalProblemServiceClient(cc grpc.ClientConnInterface) InternalProblemServiceClient {
+	return &internalProblemServiceClient{cc}
+}
+
+func (c *internalProblemServiceClient) GetProblemRunConfig(ctx context.Context, in *GetProblemRunConfigRequest, opts ...grpc.CallOption) (*GetProblemRunConfigResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetProblemRunConfigResponse)
+	err := c.cc.Invoke(ctx, InternalProblemService_GetProblemRunConfig_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// InternalProblemServiceServer is the server API for InternalProblemService service.
+// All implementations must embed UnimplementedInternalProblemServiceServer
+// for forward compatibility.
+//
+// 只在 core 的内部 gRPC 端口注册，向 api 试跑网关提供含服务端 driver 的运行配置。
+type InternalProblemServiceServer interface {
+	GetProblemRunConfig(context.Context, *GetProblemRunConfigRequest) (*GetProblemRunConfigResponse, error)
+	mustEmbedUnimplementedInternalProblemServiceServer()
+}
+
+// UnimplementedInternalProblemServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedInternalProblemServiceServer struct{}
+
+func (UnimplementedInternalProblemServiceServer) GetProblemRunConfig(context.Context, *GetProblemRunConfigRequest) (*GetProblemRunConfigResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetProblemRunConfig not implemented")
+}
+func (UnimplementedInternalProblemServiceServer) mustEmbedUnimplementedInternalProblemServiceServer() {
+}
+func (UnimplementedInternalProblemServiceServer) testEmbeddedByValue() {}
+
+// UnsafeInternalProblemServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to InternalProblemServiceServer will
+// result in compilation errors.
+type UnsafeInternalProblemServiceServer interface {
+	mustEmbedUnimplementedInternalProblemServiceServer()
+}
+
+func RegisterInternalProblemServiceServer(s grpc.ServiceRegistrar, srv InternalProblemServiceServer) {
+	// If the following call panics, it indicates UnimplementedInternalProblemServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&InternalProblemService_ServiceDesc, srv)
+}
+
+func _InternalProblemService_GetProblemRunConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetProblemRunConfigRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProblemServiceServer).GetProblemRunConfig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProblemService_GetProblemRunConfig_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProblemServiceServer).GetProblemRunConfig(ctx, req.(*GetProblemRunConfigRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// InternalProblemService_ServiceDesc is the grpc.ServiceDesc for InternalProblemService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var InternalProblemService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "problem.v1.InternalProblemService",
+	HandlerType: (*InternalProblemServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetProblemRunConfig",
+			Handler:    _InternalProblemService_GetProblemRunConfig_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "problem/v1/problem.proto",
+}
+
+const (
 	RunService_RunSample_FullMethodName = "/problem.v1.RunService/RunSample"
 )
 

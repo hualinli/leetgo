@@ -38,6 +38,10 @@ func newProblemClient(conn *grpc.ClientConn) problemv1.ProblemServiceClient {
 	return problemv1.NewProblemServiceClient(conn)
 }
 
+func newInternalProblemClient(conn *grpc.ClientConn) problemv1.InternalProblemServiceClient {
+	return problemv1.NewInternalProblemServiceClient(conn)
+}
+
 func newSubmissionClient(conn *grpc.ClientConn) submissionv1.InternalSubmissionServiceClient {
 	return submissionv1.NewInternalSubmissionServiceClient(conn)
 }

@@ -297,6 +297,9 @@ func TestJudgeSchemaMigrationsPostgres(t *testing.T) {
 	if err := m.Migrate(13); err != nil {
 		t.Fatalf("re-upgrade 12 -> 13: %v", err)
 	}
+	if err := m.Up(); err != nil {
+		t.Fatalf("migrate to latest before running seed SQL: %v", err)
+	}
 
 	// 验证 db/seed/problems.sql 重复执行幂等，且包含 6 sample / 3 hidden / 6 edge。
 	seedSQL, err := os.ReadFile(filepath.Join("..", "..", "db", "seed", "problems.sql"))
@@ -548,7 +551,6 @@ func TestUserProblemStatusMigrationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	problems := NewProblemRepo(data)
 	for _, item := range []struct {
 		slug, title string
 	}{
@@ -556,10 +558,15 @@ func TestUserProblemStatusMigrationPostgres(t *testing.T) {
 		{"mig-prob-b", "迁移题 B"},
 		{"mig-prob-c", "迁移题 C"},
 	} {
-		if _, err := problems.CreatePublished(ctx, biz.Problem{
-			Slug: item.slug, Title: item.title, Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
-			TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
-		}, nil); err != nil {
+		// 使用 v13 表结构直接写入历史测试题（此时尚未新增 drivers 列）。
+		pid, vid := newRecordID(), newRecordID()
+		if _, err := data.pool.Exec(ctx, `INSERT INTO problem (id, slug, title, difficulty, tags, status) VALUES ($1, $2, $3, 1, '[]'::jsonb, 'staging')`, pid, item.slug, item.title); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := data.pool.Exec(ctx, `INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates) VALUES ($1, $2, 1, '题面', '{"mode":"stdin_stdout"}'::jsonb, 1000, 65536, '{}'::jsonb)`, vid, pid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := data.pool.Exec(ctx, `UPDATE problem SET current_version_id = $2, status = 'published' WHERE id = $1`, pid, vid); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -893,6 +900,9 @@ func TestSubmissionListPaginationPostgres(t *testing.T) {
 		if err := data.pool.QueryRow(ctx, `SELECT to_regclass('submission_user_problem_created_idx') IS NOT NULL`).Scan(&exists); err != nil || exists != (version == 15) {
 			t.Fatalf("v%d index exists = %t, err = %v", version, exists, err)
 		}
+	}
+	if err := m.Up(); err != nil {
+		t.Fatalf("migrate to latest before creating problems: %v", err)
 	}
 
 	users := NewUserRepo(data)

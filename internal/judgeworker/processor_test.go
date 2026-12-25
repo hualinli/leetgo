@@ -130,6 +130,41 @@ func TestProcessorRejectsMalformedAndMissingJobs(t *testing.T) {
 	}
 }
 
+func TestProcessorFunctionModeTask(t *testing.T) {
+	const wantDriver = "def run(m, s): return '1'"
+	exec := &stubExecutor{
+		fn: func(_ context.Context, req judge.Request) (judge.Report, error) {
+			if req.Driver != wantDriver {
+				t.Errorf("driver = %q, want %q", req.Driver, wantDriver)
+			}
+			return judge.Report{Verdict: "AC", PassedCases: 1, TotalCases: 1}, nil
+		},
+	}
+	client := &stubSubmissionClient{
+		getTask: func(context.Context, *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
+			task := defaultQueuedTask("01K00000000000000000000129")
+			task.Mode = "function"
+			task.Driver = wantDriver
+			return task, nil
+		},
+		listCases: func(context.Context, *v1.ListProblemVersionTestCasesRequest) (*v1.ListProblemVersionTestCasesResponse, error) {
+			return &v1.ListProblemVersionTestCasesResponse{
+				TestCases: []*v1.JudgeTestCase{{Kind: "sample", Ordinal: 1, Input: "[2,7]\n9", Expected: "[0,1]"}},
+			}, nil
+		},
+		reportRes: func(context.Context, *v1.ReportJudgeResultRequest) (*v1.ReportJudgeResultResponse, error) {
+			return &v1.ReportJudgeResultResponse{Applied: true}, nil
+		},
+	}
+	proc := judgeworker.NewProcessor(client, exec, nil)
+	if got := proc.ProcessMessage(t.Context(), mustJobBody(t, testJobID)); got != judgeworker.OutcomeAck {
+		t.Fatalf("function mode task -> %v, want Ack", got)
+	}
+	if exec.calls != 1 || exec.last.Driver != wantDriver || client.lastReport.GetVerdict() != "AC" {
+		t.Fatalf("exec calls=%d driver=%q verdict=%q", exec.calls, exec.last.Driver, client.lastReport.GetVerdict())
+	}
+}
+
 func TestProcessorSkipsTerminalJobAndSystemErrorsInvalidTasks(t *testing.T) {
 	exec := &stubExecutor{}
 	client := &stubSubmissionClient{

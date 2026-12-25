@@ -155,6 +155,7 @@ func (r *submissionRepo) GetJudgeTask(ctx context.Context, jobID string) (*biz.J
 		Mode:             row.Mode,
 		TimeLimitMS:      row.TimeLimitMs,
 		MemoryLimitKB:    row.MemoryLimitKb,
+		Driver:           row.Driver,
 	}, nil
 }
 

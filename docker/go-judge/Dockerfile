@@ -3,7 +3,7 @@ FROM golang:1.27.3-trixie AS go-toolchain
 
 # Keep this seed read-only to code in the execution sandbox.
 RUN CGO_ENABLED=0 GOENV=off GO111MODULE=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \
-    GOCACHE=/go-cache-seed go build -p 2 bufio fmt io math sort strconv strings \
+    GOCACHE=/go-cache-seed go build -p 2 bufio encoding/json fmt io math sort strconv strings \
     && chmod -R a+rX /go-cache-seed
 
 FROM debian:stable-slim

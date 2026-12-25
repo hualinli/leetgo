@@ -614,6 +614,11 @@ components:
                 status:
                     type: integer
                     format: enum
+                drivers:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 按语言索引的服务端驱动代码（仅管理员可见）。
         problem.v1.AdminProblemSummary:
             type: object
             properties:
@@ -677,6 +682,14 @@ components:
                     items:
                         $ref: '#/components/schemas/problem.v1.Sample'
                     description: 可选的边界测试用例，按请求顺序保存。
+                mode:
+                    type: string
+                    description: 判题模式：stdin_stdout（默认）或 function。
+                drivers:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 服务端驱动代码，仅在 mode=function 时必填（须包含 python 和 go）。
         problem.v1.ListAdminProblemsResponse:
             type: object
             properties:
@@ -783,7 +796,10 @@ components:
                          Go 且不传 slug 时，使用 stdin 运行一次。
                 stdin:
                     type: string
-                    description: 自由运行（不传 slug 和 sample_number）时的可选自定义标准输入，最多 64 KiB。
+                    description: 自由运行（不传 slug 和 sample_number）或 custom_input=true 时的自定义输入，最多 64 KiB。
+                customInput:
+                    type: boolean
+                    description: 为 true 时携带 slug 和 stdin（要求 sample_number=0）使用题目当前版本的 driver 运行一次。
         problem.v1.RunSampleResult:
             type: object
             properties:
@@ -824,7 +840,7 @@ components:
                     description: 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
                 updateMask:
                     type: string
-                    description: 必填，仅支持 statement_md、samples、hidden_cases 和 edge_cases。
+                    description: 必填，支持 statement_md、samples、hidden_cases、edge_cases、templates 和 drivers。
                     format: field-mask
                 hiddenCases:
                     type: array
@@ -836,6 +852,16 @@ components:
                     items:
                         $ref: '#/components/schemas/problem.v1.Sample'
                     description: 选中此字段时按请求顺序替换整组边界用例，允许传空列表清空。
+                templates:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 选中此字段时替换起始代码模板（function 模式下须同时包含 python 和 go）。
+                drivers:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 选中此字段时替换服务端驱动代码（仅 function 模式支持，且须同时包含 python 和 go）。
         submission.v1.CreateSubmissionRequest:
             type: object
             properties:

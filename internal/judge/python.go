@@ -50,25 +50,75 @@ type Result struct {
 	Memory  int64
 }
 
+const pythonFunctionHarness = `import importlib.util
+import sys
+import traceback
+
+_real_stdout = sys.stdout
+sys.stdout = sys.stderr
+
+with open("solution.py", "r", encoding="utf-8") as _f:
+    _src = _f.read()
+try:
+    _code = compile(_src, "solution.py", "exec")
+except SyntaxError:
+    traceback.print_exc(limit=0)
+    sys.exit(2)
+
+_drv_spec = importlib.util.spec_from_file_location("driver", "driver.py")
+_driver = importlib.util.module_from_spec(_drv_spec)
+sys.modules["driver"] = _driver
+_drv_spec.loader.exec_module(_driver)
+
+_spec = importlib.util.spec_from_file_location("solution", "solution.py")
+_mod = importlib.util.module_from_spec(_spec)
+sys.modules["solution"] = _mod
+_prelude = getattr(_driver, "PRELUDE", None)
+if isinstance(_prelude, dict):
+    _mod.__dict__.update(_prelude)
+exec(_code, _mod.__dict__)
+_result = _driver.run(_mod, sys.stdin.read())
+sys.stdout = _real_stdout
+if _result is not None:
+    _real_stdout.write(str(_result))
+_real_stdout.flush()
+`
+
 func (p *Runner) Run(ctx context.Context, source, input, expected string, cpu time.Duration, memory int64) (Result, error) {
-	result, err := p.Execute(ctx, source, input, cpu, memory)
+	return p.RunWithDriver(ctx, source, "", input, expected, cpu, memory)
+}
+
+func (p *Runner) RunWithDriver(ctx context.Context, source, driver, input, expected string, cpu time.Duration, memory int64) (Result, error) {
+	result, err := p.ExecuteWithDriver(ctx, source, driver, input, cpu, memory)
 	return compareOutput(result, expected), err
 }
 
 func (p *Runner) Execute(ctx context.Context, source, input string, cpu time.Duration, memory int64) (Result, error) {
+	return p.ExecuteWithDriver(ctx, source, "", input, cpu, memory)
+}
+
+func (p *Runner) ExecuteWithDriver(ctx context.Context, source, driver, input string, cpu time.Duration, memory int64) (Result, error) {
 	if !p.tryAcquireSlot() {
 		return Result{}, ErrBusy
 	}
 	defer p.releaseSlot()
 
-	result, _, err := p.runPythonOnce(ctx, source, input, cpu, memory)
+	result, _, err := p.runPythonOnce(ctx, source, driver, input, cpu, memory)
 	return result, err
 }
 
-func (p *Runner) runPythonOnce(ctx context.Context, source, input string, cpu time.Duration, memory int64) (Result, judgepb.Result_Status, error) {
+func (p *Runner) runPythonOnce(ctx context.Context, source, driver, input string, cpu time.Duration, memory int64) (Result, judgepb.Result_Status, error) {
 	clock, rpcTimeout := runTimeLimits(cpu)
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
+	copyIn := map[string]*judgepb.File{"main.py": memoryFile(source)}
+	if driver != "" {
+		copyIn = map[string]*judgepb.File{
+			"main.py":     memoryFile(pythonFunctionHarness),
+			"driver.py":   memoryFile(driver),
+			"solution.py": memoryFile(source),
+		}
+	}
 	cmd := &judgepb.Command{
 		Args: []string{p.path, "-I", "-B", "main.py"},
 		Env:  []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"},
@@ -77,7 +127,7 @@ func (p *Runner) runPythonOnce(ctx context.Context, source, input string, cpu ti
 			outputCollector("stdout"),
 			outputCollector("stderr"),
 		},
-		CopyIn:         map[string]*judgepb.File{"main.py": memoryFile(source)},
+		CopyIn:         copyIn,
 		CpuTimeLimit:   uint64(cpu),
 		ClockTimeLimit: uint64(clock),
 		MemoryLimit:    uint64(memory),

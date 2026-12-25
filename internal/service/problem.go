@@ -13,10 +13,13 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+const maxProblemDriverBytes = 64 << 10
+
 var problemSlugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type ProblemService struct {
 	v1.UnimplementedProblemServiceServer
+	v1.UnimplementedInternalProblemServiceServer
 	usecase *biz.ProblemUsecase
 }
 
@@ -41,6 +44,24 @@ func (s *ProblemService) GetProblem(ctx context.Context, req *v1.GetProblemReque
 	}, nil
 }
 
+func (s *ProblemService) GetProblemRunConfig(ctx context.Context, req *v1.GetProblemRunConfigRequest) (*v1.GetProblemRunConfigResponse, error) {
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	cfg, err := s.usecase.GetPublishedRunConfig(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetProblemRunConfigResponse{
+		Mode:          cfg.Mode,
+		TimeLimitMs:   cfg.TimeLimitMS,
+		MemoryLimitKb: cfg.MemoryLimitKB,
+		Samples:       problemSamplesToProto(cfg.Samples),
+		Drivers:       cfg.Drivers,
+	}, nil
+}
+
 func (s *ProblemService) GetAdminProblem(ctx context.Context, req *v1.GetAdminProblemRequest) (*v1.AdminProblem, error) {
 	slug := req.GetSlug()
 	if !validProblemSlug(slug) {
@@ -59,6 +80,7 @@ func (s *ProblemService) GetAdminProblem(ctx context.Context, req *v1.GetAdminPr
 		EdgeCases:   problemSamplesToProto(problem.EdgeCases),
 		Version:     problem.Version,
 		Status:      problemStatusToProto(problem.Status),
+		Drivers:     problem.Drivers,
 	}, nil
 }
 
@@ -212,12 +234,31 @@ func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error)
 		}
 		tags = append(tags, tag)
 	}
-	templates := make(map[string]string, len(req.GetTemplates()))
-	for language, template := range req.GetTemplates() {
-		if (language != "go" && language != "python") || !validProblemText(template) {
-			return biz.Problem{}, nil, biz.ErrProblemInvalidContent("templates must contain code in Go or Python")
+	mode := req.GetMode()
+	if mode == "" {
+		mode = "stdin_stdout"
+	}
+	if mode != "stdin_stdout" && mode != "function" {
+		return biz.Problem{}, nil, biz.ErrProblemInvalidContent("mode must be stdin_stdout or function")
+	}
+	templates, err := convertProblemCodeMap(req.GetTemplates(), "templates", 0)
+	if err != nil {
+		return biz.Problem{}, nil, err
+	}
+	drivers, err := convertProblemCodeMap(req.GetDrivers(), "drivers", maxProblemDriverBytes)
+	if err != nil {
+		return biz.Problem{}, nil, err
+	}
+	if mode == "stdin_stdout" && len(drivers) > 0 {
+		return biz.Problem{}, nil, biz.ErrProblemInvalidContent("drivers are only supported for function mode problems")
+	}
+	if mode == "function" {
+		if templates["python"] == "" || templates["go"] == "" {
+			return biz.Problem{}, nil, biz.ErrProblemInvalidContent("function mode problems require python and go templates")
 		}
-		templates[language] = template
+		if drivers["python"] == "" || drivers["go"] == "" {
+			return biz.Problem{}, nil, biz.ErrProblemInvalidContent("function mode problems require python and go drivers")
+		}
 	}
 	samples, err := convertProblemCases(req.GetSamples(), true)
 	if err != nil {
@@ -233,8 +274,8 @@ func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error)
 	}
 	return biz.Problem{
 		Slug: req.GetSlug(), Title: title, Difficulty: int16(difficulty), StatementMD: req.GetStatementMd(),
-		Mode: "stdin_stdout", TimeLimitMS: req.GetTimeLimitMs(), MemoryLimitKB: req.GetMemoryLimitKb(),
-		Samples: samples, Templates: templates, HiddenCases: hiddenCases, EdgeCases: edgeCases,
+		Mode: mode, TimeLimitMS: req.GetTimeLimitMs(), MemoryLimitKB: req.GetMemoryLimitKb(),
+		Samples: samples, Templates: templates, Drivers: drivers, HiddenCases: hiddenCases, EdgeCases: edgeCases,
 	}, tags, nil
 }
 
@@ -246,9 +287,9 @@ func convertProblemUpdate(req *v1.UpdateProblemRequest) (biz.ProblemUpdate, erro
 	}
 	for _, path := range paths {
 		switch path {
-		case "statement_md", "samples", "hidden_cases", "edge_cases":
+		case "statement_md", "samples", "hidden_cases", "edge_cases", "templates", "drivers":
 		default:
-			return biz.ProblemUpdate{}, biz.ErrProblemInvalidContent("only statement_md, samples, hidden_cases and edge_cases can be updated")
+			return biz.ProblemUpdate{}, biz.ErrProblemInvalidContent("only statement_md, samples, hidden_cases, edge_cases, templates and drivers can be updated")
 		}
 	}
 	patch := &v1.UpdateProblemRequest{}
@@ -281,7 +322,35 @@ func convertProblemUpdate(req *v1.UpdateProblemRequest) (biz.ProblemUpdate, erro
 		}
 		update.EdgeCases = &edgeCases
 	}
+	if slices.Contains(paths, "templates") {
+		templates, err := convertProblemCodeMap(patch.GetTemplates(), "templates", 0)
+		if err != nil {
+			return biz.ProblemUpdate{}, err
+		}
+		update.Templates = templates
+	}
+	if slices.Contains(paths, "drivers") {
+		drivers, err := convertProblemCodeMap(patch.GetDrivers(), "drivers", maxProblemDriverBytes)
+		if err != nil {
+			return biz.ProblemUpdate{}, err
+		}
+		update.Drivers = drivers
+	}
 	return update, nil
+}
+
+func convertProblemCodeMap(raw map[string]string, field string, maxBytes int) (map[string]string, error) {
+	result := make(map[string]string, len(raw))
+	for language, code := range raw {
+		if (language != "go" && language != "python") || !validProblemText(code) {
+			return nil, biz.ErrProblemInvalidContent(field + " must contain code in Go or Python")
+		}
+		if maxBytes > 0 && len(code) > maxBytes {
+			return nil, biz.ErrProblemInvalidContent(field + " entry must not exceed 65536 bytes")
+		}
+		result[language] = code
+	}
+	return result, nil
 }
 
 func convertProblemCases(cases []*v1.Sample, required bool) ([]biz.ProblemSample, error) {

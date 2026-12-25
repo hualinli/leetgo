@@ -946,6 +946,8 @@ type GetJudgeTaskResponse struct {
 	Mode          string `protobuf:"bytes,7,opt,name=mode,proto3" json:"mode,omitempty"`
 	TimeLimitMs   int32  `protobuf:"varint,8,opt,name=time_limit_ms,json=timeLimitMs,proto3" json:"time_limit_ms,omitempty"`
 	MemoryLimitKb int32  `protobuf:"varint,9,opt,name=memory_limit_kb,json=memoryLimitKb,proto3" json:"memory_limit_kb,omitempty"`
+	// function 模式下当前提交语言对应的服务端驱动代码。
+	Driver        string `protobuf:"bytes,10,opt,name=driver,proto3" json:"driver,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1041,6 +1043,13 @@ func (x *GetJudgeTaskResponse) GetMemoryLimitKb() int32 {
 		return x.MemoryLimitKb
 	}
 	return 0
+}
+
+func (x *GetJudgeTaskResponse) GetDriver() string {
+	if x != nil {
+		return x.Driver
+	}
+	return ""
 }
 
 type ListProblemVersionTestCasesRequest struct {
@@ -1680,7 +1689,7 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\r_passed_casesB\x0e\n" +
 	"\f_total_cases\",\n" +
 	"\x13GetJudgeTaskRequest\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xaa\x02\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\xc2\x02\n" +
 	"\x14GetJudgeTaskResponse\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12#\n" +
 	"\rsubmission_id\x18\x02 \x01(\tR\fsubmissionId\x12,\n" +
@@ -1690,7 +1699,9 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x12\x12\n" +
 	"\x04mode\x18\a \x01(\tR\x04mode\x12\"\n" +
 	"\rtime_limit_ms\x18\b \x01(\x05R\vtimeLimitMs\x12&\n" +
-	"\x0fmemory_limit_kb\x18\t \x01(\x05R\rmemoryLimitKb\"R\n" +
+	"\x0fmemory_limit_kb\x18\t \x01(\x05R\rmemoryLimitKb\x12\x16\n" +
+	"\x06driver\x18\n" +
+	" \x01(\tR\x06driver\"R\n" +
 	"\"ListProblemVersionTestCasesRequest\x12,\n" +
 	"\x12problem_version_id\x18\x01 \x01(\tR\x10problemVersionId\"b\n" +
 	"#ListProblemVersionTestCasesResponse\x12;\n" +

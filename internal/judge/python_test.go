@@ -94,3 +94,30 @@ func TestPythonExecGRPC(t *testing.T) {
 		})
 	}
 }
+
+func TestPythonExecWithDriverUsesMultiFileCopyIn(t *testing.T) {
+	var seen map[string][]byte
+	runner := NewRunner(fakeExecutor(func(_ context.Context, _ string, req, reply any) error {
+		cmd := req.(*judgepb.Request).GetCmd()[0]
+		seen = make(map[string][]byte, len(cmd.GetCopyIn()))
+		for k, f := range cmd.GetCopyIn() {
+			seen[k] = f.GetMemory().GetContent()
+		}
+		reply.(*judgepb.Response).Results = []*judgepb.Result{{
+			Status: judgepb.Result_STATUS_ACCEPTED,
+			Files:  map[string][]byte{"stdout": []byte("[0,1]")},
+		}}
+		return nil
+	}), "", "/usr/bin/python3")
+
+	got, err := runner.RunWithDriver(t.Context(), "def two_sum(): pass", "def run(m, s): return '[0,1]'", "[2,7]\n9", "[0,1]", time.Second, 64<<20)
+	if err != nil || got.Verdict != "AC" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if string(seen["driver.py"]) != "def run(m, s): return '[0,1]'" || string(seen["solution.py"]) != "def two_sum(): pass" {
+		t.Fatalf("unexpected copyIn: %v", seen)
+	}
+	if len(seen["main.py"]) == 0 {
+		t.Fatal("missing main.py harness in copyIn")
+	}
+}

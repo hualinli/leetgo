@@ -162,3 +162,76 @@ func TestRunGoKeepsFinishedSamplesWhenExecutionFails(t *testing.T) {
 		t.Fatalf("build = %+v, samples = %+v, error = %v", build, results, err)
 	}
 }
+
+func TestPrepareGoFunctionSource(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "missing package prepends main and line directive",
+			src:  "func solve() int {\n\treturn 1\n}\n",
+			want: "package main\n//line solution.go:1\nfunc solve() int {\n\treturn 1\n}\n",
+		},
+		{
+			name: "existing package kept unchanged",
+			src:  "package main\n\nfunc solve() int { return 1 }\n",
+			want: "package main\n\nfunc solve() int { return 1 }\n",
+		},
+		{
+			name: "leading comments before package kept unchanged",
+			src:  "// comment\n/* block\ncomment */\npackage main\nfunc solve() {}\n",
+			want: "// comment\n/* block\ncomment */\npackage main\nfunc solve() {}\n",
+		},
+		{
+			name: "identifier starting with package still gets header",
+			src:  "var packageName = 1\n",
+			want: "package main\n//line solution.go:1\nvar packageName = 1\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := prepareGoFunctionSource(tc.src); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunGoWithDriverUsesMultiFileCopyIn(t *testing.T) {
+	var seen map[string][]byte
+	runner := NewRunner(fakeExecutor(func(_ context.Context, method string, req, reply any) error {
+		if method == "/pb.Executor/FileDelete" {
+			return nil
+		}
+		cmd := req.(*judgepb.Request).GetCmd()[0]
+		if len(cmd.GetCopyOutCached()) > 0 {
+			seen = make(map[string][]byte, len(cmd.GetCopyIn()))
+			for k, f := range cmd.GetCopyIn() {
+				seen[k] = f.GetMemory().GetContent()
+			}
+			reply.(*judgepb.Response).Results = []*judgepb.Result{{
+				Status: judgepb.Result_STATUS_ACCEPTED, FileIds: map[string]string{"main": "fn-id"},
+			}}
+			return nil
+		}
+		reply.(*judgepb.Response).Results = []*judgepb.Result{{
+			Status: judgepb.Result_STATUS_ACCEPTED, Files: map[string][]byte{"stdout": []byte("42")},
+		}}
+		return nil
+	}), "", "/usr/bin/python3")
+
+	build, results, _, err := runner.RunGoWithDriver(t.Context(), "func ans() int { return 42 }", "package main\nfunc leetgoRun(string) (string, error) { return \"42\", nil }", []Sample{{Expected: "42"}}, time.Second, 64<<20)
+	if err != nil || build.Verdict != "OK" || len(results) != 1 || results[0].Verdict != "AC" {
+		t.Fatalf("build = %+v, results = %+v, err = %v", build, results, err)
+	}
+	if _, ok := seen["main.go"]; ok {
+		t.Fatalf("function mode should not include main.go: %v", seen)
+	}
+	for _, name := range []string{"leetgo_main.go", "driver.go", "solution.go"} {
+		if len(seen[name]) == 0 {
+			t.Fatalf("missing %s in copyIn", name)
+		}
+	}
+}

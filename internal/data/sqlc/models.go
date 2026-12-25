@@ -40,6 +40,7 @@ type ProblemVersion struct {
 	MemoryLimitKb int32     `db:"memory_limit_kb" json:"memory_limit_kb"`
 	CreatedAt     time.Time `db:"created_at" json:"created_at"`
 	Templates     []byte    `db:"templates" json:"templates"`
+	Drivers       []byte    `db:"drivers" json:"drivers"`
 }
 
 type Submission struct {

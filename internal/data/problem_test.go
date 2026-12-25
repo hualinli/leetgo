@@ -371,3 +371,80 @@ func TestUpdateRejectsOversizedCombinedProblemCasesPostgres(t *testing.T) {
 		t.Fatalf("current version changed after rejected update: %v", err)
 	}
 }
+
+func TestFunctionModeProblemPostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	ctx := t.Context()
+	repo := NewProblemRepo(data)
+
+	// 创建 ACM 题目用于验证禁止更新 drivers。
+	acm := biz.Problem{
+		Slug: "acm-only", Title: "ACM 题", Difficulty: 1, StatementMD: "ACM",
+		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536,
+		Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+	}
+	if _, err := repo.CreatePublished(ctx, acm, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.UpdatePublished(ctx, acm.Slug, biz.ProblemUpdate{
+		Drivers: map[string]string{"python": "def run(m, s): return ''", "go": "package main"},
+	}); !errors.Is(err, biz.ErrProblemInvalidContent("")) {
+		t.Fatalf("updating drivers on ACM problem = %v, want invalid content", err)
+	}
+
+	fn := biz.Problem{
+		Slug: "fn-two-sum", Title: "两数之和", Difficulty: 1, StatementMD: "核心代码题",
+		Mode: "function", TimeLimitMS: 2000, MemoryLimitKB: 65536,
+		Templates: map[string]string{"python": "def two_sum(): pass", "go": "func twoSum() []int { return nil }"},
+		Drivers:   map[string]string{"python": "def run(m, s): return '[0,1]'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"[0,1]\", nil }"},
+		Samples:   []biz.ProblemSample{{Input: "[2,7]\n9", ExpectedOutput: "[0,1]"}},
+	}
+	if _, err := repo.CreatePublished(ctx, fn, []string{"数组"}); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := repo.GetPublishedRunConfig(ctx, fn.Slug)
+	if err != nil || cfg.Mode != "function" || !reflect.DeepEqual(cfg.Drivers, fn.Drivers) || len(cfg.Samples) != 1 {
+		t.Fatalf("run config = %+v, %v", cfg, err)
+	}
+	admin, err := repo.GetAdmin(ctx, fn.Slug)
+	if err != nil || !reflect.DeepEqual(admin.Drivers, fn.Drivers) || !reflect.DeepEqual(admin.Templates, fn.Templates) {
+		t.Fatalf("admin = %+v, %v", admin, err)
+	}
+
+	// 更新 templates 和 drivers 应递增版本并保留新值。
+	newDrivers := map[string]string{"python": "def run(m, s): return '[1,2]'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"[1,2]\", nil }"}
+	if _, err := repo.UpdatePublished(ctx, fn.Slug, biz.ProblemUpdate{Drivers: newDrivers}); err != nil {
+		t.Fatal(err)
+	}
+	adminV2, err := repo.GetAdmin(ctx, fn.Slug)
+	if err != nil || adminV2.Version != 2 || !reflect.DeepEqual(adminV2.Drivers, newDrivers) || !reflect.DeepEqual(adminV2.Templates, fn.Templates) {
+		t.Fatalf("admin v2 = %+v, %v", adminV2, err)
+	}
+
+	// function 模式缺少一种语言 driver 时应拒绝更新。
+	if _, err := repo.UpdatePublished(ctx, fn.Slug, biz.ProblemUpdate{Drivers: map[string]string{"python": "only py"}}); !errors.Is(err, biz.ErrProblemInvalidContent("")) {
+		t.Fatalf("single-lang driver update = %v, want invalid content", err)
+	}
+
+	// 验证正式判题 GetJudgeTask 正确带出当前提交语言对应的 driver。
+	subRepo := NewSubmissionRepo(data)
+	userRepo := NewUserRepo(data)
+	user, err := userRepo.CreateUser(ctx, &biz.User{Email: "fn-tester@example.com", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, jobID, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{Slug: fn.Slug, Language: "go", Source: "func twoSum() []int { return []int{1,2} }"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := subRepo.GetJudgeTask(ctx, jobID)
+	if err != nil || task.Mode != "function" || task.Driver != newDrivers["go"] {
+		t.Fatalf("judge task = %+v, %v, want driver %q", task, err, newDrivers["go"])
+	}
+}

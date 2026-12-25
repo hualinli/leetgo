@@ -87,6 +87,7 @@ type JudgeTask struct {
 	Mode             string
 	TimeLimitMS      int32
 	MemoryLimitKB    int32
+	Driver           string
 }
 
 type JudgeTestCase struct {

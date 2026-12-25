@@ -24,8 +24,21 @@ FROM problem p
 JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
 WHERE p.slug = $1 AND p.status IN ('published', 'archived');
 
+-- name: GetPublishedProblemRunConfig :one
+SELECT v.time_limit_ms, v.memory_limit_kb, v.drivers,
+       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
+                            ORDER BY c.ordinal)
+           FROM test_case c
+           WHERE c.problem_version_id = v.id AND c.kind = 'sample'
+       ), '[]'::jsonb)::jsonb AS samples
+FROM problem p
+JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status = 'published';
+
 -- name: GetAdminProblem :one
-SELECT p.slug, p.title, p.difficulty, p.no, p.status, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
+SELECT p.slug, p.title, p.difficulty, p.no, p.status, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates, v.drivers,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
@@ -73,10 +86,10 @@ INSERT INTO problem (id, slug, title, difficulty, tags, status)
 VALUES ($1, $2, $3, $4, $5, 'staging');
 
 -- name: InsertFirstProblemVersion :exec
-INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
+INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates, drivers)
 VALUES (sqlc.arg(id), sqlc.arg(problem_id), 1, sqlc.arg(statement_md),
         jsonb_build_object('mode', sqlc.arg(run_mode)::text), sqlc.arg(time_limit_ms),
-        sqlc.arg(memory_limit_kb), sqlc.arg(templates));
+        sqlc.arg(memory_limit_kb), sqlc.arg(templates), sqlc.arg(drivers));
 
 -- name: InsertProblemTestCase :exec
 INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
@@ -92,12 +105,19 @@ SELECT id, current_version_id FROM problem
 WHERE slug = $1 AND status IN ('published', 'archived')
 FOR UPDATE;
 
+-- name: GetProblemVersionMode :one
+SELECT COALESCE(contract_json->>'mode', '')::text AS mode
+FROM problem_version
+WHERE id = $1;
+
 -- name: InsertNextProblemVersion :exec
-INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
+INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates, drivers)
 SELECT sqlc.arg(id), src.problem_id,
        (SELECT max(ver) + 1 FROM problem_version WHERE problem_id = src.problem_id),
        COALESCE(sqlc.narg(statement_md)::text, src.statement_md),
-       src.contract_json, src.time_limit_ms, src.memory_limit_kb, src.templates
+       src.contract_json, src.time_limit_ms, src.memory_limit_kb,
+       COALESCE(sqlc.narg(templates)::jsonb, src.templates),
+       COALESCE(sqlc.narg(drivers)::jsonb, src.drivers)
 FROM problem_version src
 WHERE src.id = sqlc.arg(previous_id);
 

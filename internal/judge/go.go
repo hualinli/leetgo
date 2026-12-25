@@ -3,6 +3,7 @@ package judge
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
@@ -15,14 +16,83 @@ type Sample struct {
 	Expected string
 }
 
+const goFunctionHarness = `package main
+
+import (
+	"io"
+	"os"
+)
+
+func main() {
+	raw, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		_, _ = io.WriteString(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+	realStdout := os.Stdout
+	os.Stdout = os.Stderr
+	out, err := leetgoRun(string(raw))
+	os.Stdout = realStdout
+	if err != nil {
+		_, _ = io.WriteString(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+	_, _ = io.WriteString(realStdout, out)
+}
+`
+
+// prepareGoFunctionSource 在用户省略 package 声明时补上 package main 与 //line 指令，
+// 让编译器报错继续指向编辑器中的原始行号。
+func prepareGoFunctionSource(source string) string {
+	i := 0
+	n := len(source)
+	for i < n {
+		switch source[i] {
+		case ' ', '\t', '\r', '\n':
+			i++
+		case '/':
+			if i+1 < n && source[i+1] == '/' {
+				i += 2
+				for i < n && source[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			if i+1 < n && source[i+1] == '*' {
+				end := strings.Index(source[i+2:], "*/")
+				if end < 0 {
+					return "package main\n//line solution.go:1\n" + source
+				}
+				i += end + 4
+				continue
+			}
+			return "package main\n//line solution.go:1\n" + source
+		default:
+			if strings.HasPrefix(source[i:], "package") {
+				rest := source[i+len("package"):]
+				if rest != "" && (rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\r' || rest[0] == '\n') {
+					return source
+				}
+			}
+			return "package main\n//line solution.go:1\n" + source
+		}
+	}
+	return "package main\n//line solution.go:1\n" + source
+}
+
 // RunGo compiles once and runs each sample with the resulting executable.
 func (p *Runner) RunGo(ctx context.Context, source string, samples []Sample, cpu time.Duration, memory int64) (Result, []Result, time.Duration, error) {
+	return p.RunGoWithDriver(ctx, source, "", samples, cpu, memory)
+}
+
+// RunGoWithDriver compiles source (optionally paired with a server driver) once and runs each sample.
+func (p *Runner) RunGoWithDriver(ctx context.Context, source, driver string, samples []Sample, cpu time.Duration, memory int64) (Result, []Result, time.Duration, error) {
 	if !p.tryAcquireSlot() {
 		return Result{}, nil, 0, ErrBusy
 	}
 	defer p.releaseSlot()
 
-	build, id, elapsed, err := p.compileGo(ctx, source)
+	build, id, elapsed, err := p.compileGo(ctx, source, driver)
 	if err != nil || build.Verdict != "OK" {
 		return build, nil, elapsed, err
 	}
@@ -44,12 +114,17 @@ func (p *Runner) RunGo(ctx context.Context, source string, samples []Sample, cpu
 // RunGoOnce compiles source and executes the resulting binary once with input.
 // It backs free execution without samples, so the verdict is never compared.
 func (p *Runner) RunGoOnce(ctx context.Context, source, input string, cpu time.Duration, memory int64) (Result, time.Duration, error) {
+	return p.RunGoOnceWithDriver(ctx, source, "", input, cpu, memory)
+}
+
+// RunGoOnceWithDriver compiles source (optionally paired with a server driver) and executes once with input.
+func (p *Runner) RunGoOnceWithDriver(ctx context.Context, source, driver, input string, cpu time.Duration, memory int64) (Result, time.Duration, error) {
 	if !p.tryAcquireSlot() {
 		return Result{}, 0, ErrBusy
 	}
 	defer p.releaseSlot()
 
-	build, id, elapsed, err := p.compileGo(ctx, source)
+	build, id, elapsed, err := p.compileGo(ctx, source, driver)
 	if err != nil || build.Verdict != "OK" {
 		return build, elapsed, err
 	}
@@ -64,14 +139,22 @@ func (p *Runner) RunGoOnce(ctx context.Context, source, input string, cpu time.D
 
 // compileGo builds source with the sandbox Go toolchain. The caller owns the
 // cached executable and must delete it, unless compilation failed.
-func (p *Runner) compileGo(ctx context.Context, source string) (Result, string, time.Duration, error) {
+func (p *Runner) compileGo(ctx context.Context, source, driver string) (Result, string, time.Duration, error) {
 	started := time.Now()
 	compileCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	copyIn := map[string]*judgepb.File{"main.go": memoryFile(source)}
+	if driver != "" {
+		copyIn = map[string]*judgepb.File{
+			"leetgo_main.go": memoryFile(goFunctionHarness),
+			"driver.go":      memoryFile(driver),
+			"solution.go":    memoryFile(prepareGoFunctionSource(source)),
+		}
+	}
 	compiled, err := p.exec(compileCtx, &judgepb.Command{
 		Args:   []string{"/bin/sh", "/usr/local/bin/leetgo-go-build"},
 		Env:    []string{"PATH=/usr/local/go/bin:/usr/bin:/bin", "HOME=/w", "CGO_ENABLED=0", "GOENV=off", "GO111MODULE=off", "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off", "GOCACHE=/w/.go-cache"},
 		Files:  []*judgepb.File{memoryFile(""), outputCollector("stdout"), outputCollector("stderr")},
-		CopyIn: map[string]*judgepb.File{"main.go": memoryFile(source)},
+		CopyIn: copyIn,
 		// Optional so go-judge preserves the compiler's nonzero exit status.
 		CopyOutCached:  []*judgepb.CopyOutFile{{Name: "main", Optional: true}},
 		CopyOutMax:     32 << 20,

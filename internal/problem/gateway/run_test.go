@@ -68,6 +68,7 @@ func TestValidateRunRequest(t *testing.T) {
 		{name: "python free run with stdin", req: &v1.RunSampleRequest{Source: "print(input())", Stdin: "hello\nworld\n"}},
 		{name: "go free run with stdin", req: &v1.RunSampleRequest{Source: "package main", Language: "go", Stdin: "42"}},
 		{name: "sample run with empty stdin", req: &v1.RunSampleRequest{Source: "print(1)", Slug: "two-sum", SampleNumber: 1}},
+		{name: "function custom input run", req: &v1.RunSampleRequest{Source: "def solve(): pass", Slug: "lc-two-sum", CustomInput: true, Stdin: "[2,7]\n9"}},
 	}
 	for _, tc := range validCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,6 +91,8 @@ func TestValidateRunRequest(t *testing.T) {
 		{name: "nul stdin", req: &v1.RunSampleRequest{Source: "print(1)", Stdin: "1\x002"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 		{name: "stdin with slug", req: &v1.RunSampleRequest{Source: "print(1)", Slug: "two-sum", Stdin: "1 2"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 		{name: "stdin with sample number", req: &v1.RunSampleRequest{Source: "print(1)", SampleNumber: 1, Stdin: "1 2"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
+		{name: "custom input without slug", req: &v1.RunSampleRequest{Source: "print(1)", CustomInput: true, Stdin: "1 2"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
+		{name: "custom input with sample number", req: &v1.RunSampleRequest{Source: "print(1)", Slug: "lc-two-sum", SampleNumber: 1, CustomInput: true}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,11 +166,81 @@ func TestRunSampleValidatesBeforeRateLimitAndForwardsCustomStdin(t *testing.T) {
 	if err != nil || pyRes.Verdict != "OK" {
 		t.Fatalf("python custom stdin = %+v, %v", pyRes, err)
 	}
-	goRes, err := runs.runGoFree(t.Context(), "package main\n", "go-custom\n")
+	goRes, err := runs.runGoOnceWithDriver(t.Context(), "package main\n", "", "go-custom\n", freeRunCPUTime, freeRunMemoryBytes)
 	if err != nil || goRes.GetVerdict() != "OK" || goRes.GetStdout() != "ok\n" {
 		t.Fatalf("go custom stdin = %+v, %v", goRes, err)
 	}
 	if len(stdins) != 2 || stdins[0] != "py-custom\n" || stdins[1] != "go-custom\n" {
 		t.Fatalf("forwarded stdins = %q", stdins)
+	}
+}
+
+type fakeInternalProblemClient struct {
+	v1.InternalProblemServiceClient
+	cfg *v1.GetProblemRunConfigResponse
+}
+
+func (f fakeInternalProblemClient) GetProblemRunConfig(context.Context, *v1.GetProblemRunConfigRequest, ...grpc.CallOption) (*v1.GetProblemRunConfigResponse, error) {
+	return f.cfg, nil
+}
+
+func TestRunSampleFunctionModeUsesDriverAndCustomInput(t *testing.T) {
+	var captured []map[string][]byte
+	conn := fakeJudgeConn(func(_ context.Context, method string, req, reply any) error {
+		if method == "/pb.Executor/FileDelete" {
+			return nil
+		}
+		cmd := req.(*judgepb.Request).GetCmd()[0]
+		files := map[string][]byte{}
+		for name, file := range cmd.GetCopyIn() {
+			if file.GetMemory() != nil {
+				files[name] = file.GetMemory().GetContent()
+			}
+		}
+		if len(files) > 0 {
+			captured = append(captured, files)
+		}
+		if len(cmd.GetCopyOutCached()) > 0 {
+			reply.(*judgepb.Response).Results = []*judgepb.Result{{
+				Status:  judgepb.Result_STATUS_ACCEPTED,
+				FileIds: map[string]string{"main": "fn-bin"},
+			}}
+			return nil
+		}
+		reply.(*judgepb.Response).Results = []*judgepb.Result{{
+			Status: judgepb.Result_STATUS_ACCEPTED,
+			Files:  map[string][]byte{"stdout": []byte("[0,1]")},
+		}}
+		return nil
+	})
+	runner := judge.NewRunner(conn, "", "/usr/bin/python3")
+	runs := NewRuns(fakeInternalProblemClient{cfg: &v1.GetProblemRunConfigResponse{
+		Mode:          "function",
+		TimeLimitMs:   2000,
+		MemoryLimitKb: 65536,
+		Samples:       []*v1.Sample{{Input: "[2,7]\n9", ExpectedOutput: "[0,1]"}},
+		Drivers:       map[string]string{"python": "def run(m, s): return '[0,1]'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"[0,1]\", nil }"},
+	}}, nil, runner, nil)
+
+	// 直接验证 runner 与 driver 透传（限流器需 Redis，这里覆盖网关调用逻辑与校验）。
+	pyRes, err := runs.runner.RunWithDriver(t.Context(), "def two_sum(): pass", "def run(m, s): return '[0,1]'", "[2,7]\n9", "[0,1]", time.Second, 64<<20)
+	if err != nil || pyRes.Verdict != "AC" {
+		t.Fatalf("python function run = %+v, %v", pyRes, err)
+	}
+	goRes, err := runs.runGoOnceWithDriver(t.Context(), "func twoSum() []int { return nil }", "package main\nfunc leetgoRun(s string) (string, error) { return \"[0,1]\", nil }", "[2,7]\n9", time.Second, 64<<20)
+	if err != nil || goRes.GetVerdict() != "OK" {
+		t.Fatalf("go function custom run = %+v, %v", goRes, err)
+	}
+	if len(captured) != 2 {
+		t.Fatalf("captured = %d commands, want 2", len(captured))
+	}
+	if string(captured[0]["driver.py"]) != "def run(m, s): return '[0,1]'" ||
+		string(captured[0]["solution.py"]) != "def two_sum(): pass" ||
+		!strings.Contains(string(captured[0]["main.py"]), "driver.run") {
+		t.Fatalf("unexpected python copyIn: %v", captured[0])
+	}
+	if !strings.HasPrefix(string(captured[1]["solution.go"]), "package main\n//line solution.go:1\n") ||
+		!strings.Contains(string(captured[1]["leetgo_main.go"]), "leetgoRun") {
+		t.Fatalf("unexpected go copyIn: %v", captured[1])
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -107,6 +108,7 @@ func (p *Processor) processJob(ctx context.Context, msg queue.JobMessage, receiv
 	report, err := p.executor.Judge(ctx, judge.Request{
 		Language:    task.GetLanguage(),
 		Source:      task.GetSource(),
+		Driver:      task.GetDriver(),
 		Cases:       cases,
 		CPULimit:    time.Duration(task.GetTimeLimitMs()) * time.Millisecond,
 		MemoryLimit: int64(task.GetMemoryLimitKb()) * 1024,
@@ -278,7 +280,13 @@ func (p *Processor) rpcContext(ctx context.Context) (context.Context, context.Ca
 }
 
 func isExecutableTask(task *v1.GetJudgeTaskResponse) bool {
-	if task.GetMode() != "stdin_stdout" {
+	switch task.GetMode() {
+	case "stdin_stdout":
+	case "function":
+		if strings.TrimSpace(task.GetDriver()) == "" {
+			return false
+		}
+	default:
 		return false
 	}
 	if lang := task.GetLanguage(); lang != "go" && lang != "python" {

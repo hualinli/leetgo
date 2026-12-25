@@ -174,6 +174,8 @@ message GetJudgeTaskResponse {
   string mode = 7;
   int32 time_limit_ms = 8;
   int32 memory_limit_kb = 9;
+  // function 模式下当前提交语言对应的服务端驱动代码。
+  string driver = 10;
 }
 
 message ListProblemVersionTestCasesRequest {

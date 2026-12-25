@@ -66,6 +66,23 @@ service ProblemService {
   }
 }
 
+// 只在 core 的内部 gRPC 端口注册，向 api 试跑网关提供含服务端 driver 的运行配置。
+service InternalProblemService {
+  rpc GetProblemRunConfig(GetProblemRunConfigRequest) returns (GetProblemRunConfigResponse);
+}
+
+message GetProblemRunConfigRequest {
+  string slug = 1;
+}
+
+message GetProblemRunConfigResponse {
+  string mode = 1;
+  int32 time_limit_ms = 2;
+  int32 memory_limit_kb = 3;
+  repeated Sample samples = 4;
+  map<string, string> drivers = 5;
+}
+
 service RunService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
@@ -86,8 +103,10 @@ message RunSampleRequest {
   // 留空默认为 Python。Go 且传 slug、sample_number=0 时运行全部样例；
   // Go 且不传 slug 时，使用 stdin 运行一次。
   string language = 4;
-  // 自由运行（不传 slug 和 sample_number）时的可选自定义标准输入，最多 64 KiB。
+  // 自由运行（不传 slug 和 sample_number）或 custom_input=true 时的自定义输入，最多 64 KiB。
   string stdin = 5;
+  // 为 true 时携带 slug 和 stdin（要求 sample_number=0）使用题目当前版本的 driver 运行一次。
+  bool custom_input = 6;
 }
 
 message RunSampleResult {
@@ -183,6 +202,10 @@ message CreateProblemRequest {
   repeated Sample hidden_cases = 10;
   // 可选的边界测试用例，按请求顺序保存。
   repeated Sample edge_cases = 11;
+  // 判题模式：stdin_stdout（默认）或 function。
+  string mode = 12;
+  // 服务端驱动代码，仅在 mode=function 时必填（须包含 python 和 go）。
+  map<string, string> drivers = 13;
 }
 
 message UpdateProblemRequest {
@@ -190,12 +213,16 @@ message UpdateProblemRequest {
   string statement_md = 2;
   // 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
   repeated Sample samples = 3;
-  // 必填，仅支持 statement_md、samples、hidden_cases 和 edge_cases。
+  // 必填，支持 statement_md、samples、hidden_cases、edge_cases、templates 和 drivers。
   google.protobuf.FieldMask update_mask = 4;
   // 选中此字段时按请求顺序替换整组隐藏用例，允许传空列表清空。
   repeated Sample hidden_cases = 5;
   // 选中此字段时按请求顺序替换整组边界用例，允许传空列表清空。
   repeated Sample edge_cases = 6;
+  // 选中此字段时替换起始代码模板（function 模式下须同时包含 python 和 go）。
+  map<string, string> templates = 7;
+  // 选中此字段时替换服务端驱动代码（仅 function 模式支持，且须同时包含 python 和 go）。
+  map<string, string> drivers = 8;
 }
 
 message DeleteProblemRequest {
@@ -239,6 +266,8 @@ message AdminProblem {
   // 当前生效版本号（从 1 开始递增）。
   int32 version = 13;
   ProblemStatus status = 14;
+  // 按语言索引的服务端驱动代码（仅管理员可见）。
+  map<string, string> drivers = 15;
 }
 
 enum ProblemStatus {

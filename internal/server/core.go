@@ -25,6 +25,7 @@ func NewCoreServer(c *conf.Server, users *service.UserService, problems *service
 	srv := grpc.NewServer(opts...)
 	v1.RegisterUserServiceServer(srv, users)
 	problemv1.RegisterProblemServiceServer(srv, problems)
+	problemv1.RegisterInternalProblemServiceServer(srv, problems)
 	submissionv1.RegisterInternalSubmissionServiceServer(srv, submissions)
 	return srv
 }

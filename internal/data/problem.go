@@ -31,7 +31,19 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 	if err != nil {
 		return 0, err
 	}
-	templatesJSON, err := json.Marshal(problem.Templates)
+	templates := problem.Templates
+	if templates == nil {
+		templates = map[string]string{}
+	}
+	templatesJSON, err := json.Marshal(templates)
+	if err != nil {
+		return 0, err
+	}
+	drivers := problem.Drivers
+	if drivers == nil {
+		drivers = map[string]string{}
+	}
+	driversJSON, err := json.Marshal(drivers)
 	if err != nil {
 		return 0, err
 	}
@@ -48,7 +60,8 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 		}
 		if err := queries.InsertFirstProblemVersion(ctx, sqlc.InsertFirstProblemVersionParams{
 			ID: versionID, ProblemID: problemID, StatementMd: problem.StatementMD, RunMode: problem.Mode,
-			TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB, Templates: templatesJSON,
+			TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
+			Templates: templatesJSON, Drivers: driversJSON,
 		}); err != nil {
 			return err
 		}
@@ -91,14 +104,45 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 		if err != nil {
 			return err
 		}
+		mode, err := queries.GetProblemVersionMode(ctx, current.CurrentVersionID.String)
+		if err != nil {
+			return err
+		}
+
+		if update.Drivers != nil && mode != "function" {
+			return biz.ErrProblemInvalidContent("drivers can only be updated for function mode problems")
+		}
+		if mode == "function" {
+			if update.Templates != nil && !hasBothLanguages(update.Templates) {
+				return biz.ErrProblemInvalidContent("function mode problems require python and go templates")
+			}
+			if update.Drivers != nil && !hasBothLanguages(update.Drivers) {
+				return biz.ErrProblemInvalidContent("function mode problems require python and go drivers")
+			}
+		}
 
 		previousID, versionID := current.CurrentVersionID.String, newRecordID()
 		var statement pgtype.Text
 		if update.StatementMD != nil {
 			statement = pgtype.Text{String: *update.StatementMD, Valid: true}
 		}
+		var templatesJSON []byte
+		if update.Templates != nil {
+			templatesJSON, err = json.Marshal(update.Templates)
+			if err != nil {
+				return err
+			}
+		}
+		var driversJSON []byte
+		if update.Drivers != nil {
+			driversJSON, err = json.Marshal(update.Drivers)
+			if err != nil {
+				return err
+			}
+		}
 		if err := queries.InsertNextProblemVersion(ctx, sqlc.InsertNextProblemVersionParams{
 			ID: versionID, PreviousID: previousID, StatementMd: statement,
+			Templates: templatesJSON, Drivers: driversJSON,
 		}); err != nil {
 			return err
 		}
@@ -221,6 +265,33 @@ func (r *problemRepo) GetPublished(ctx context.Context, slug string) (*biz.Probl
 	return getPublishedProblem(ctx, r.data.queries, slug)
 }
 
+func (r *problemRepo) GetPublishedRunConfig(ctx context.Context, slug string) (*biz.ProblemRunConfig, error) {
+	row, err := r.data.queries.GetPublishedProblemRunConfig(ctx, slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	samples, err := decodeProblemCases(row.Samples, "samples")
+	if err != nil {
+		return nil, err
+	}
+	var drivers map[string]string
+	if len(row.Drivers) > 0 {
+		if err := json.Unmarshal(row.Drivers, &drivers); err != nil {
+			return nil, fmt.Errorf("decode problem drivers: %w", err)
+		}
+	}
+	return &biz.ProblemRunConfig{
+		Mode:          row.Mode,
+		TimeLimitMS:   row.TimeLimitMs,
+		MemoryLimitKB: row.MemoryLimitKb,
+		Samples:       samples,
+		Drivers:       drivers,
+	}, nil
+}
+
 func (r *problemRepo) GetAdmin(ctx context.Context, slug string) (*biz.Problem, error) {
 	row, err := r.data.queries.GetAdminProblem(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -317,11 +388,24 @@ func adminProblemToBiz(row sqlc.GetAdminProblemRow) (*biz.Problem, error) {
 	if err != nil {
 		return nil, err
 	}
+	var drivers map[string]string
+	if len(row.Drivers) > 0 {
+		if err := json.Unmarshal(row.Drivers, &drivers); err != nil {
+			return nil, fmt.Errorf("decode problem drivers: %w", err)
+		}
+	}
 	problem.HiddenCases = hiddenCases
 	problem.EdgeCases = edgeCases
+	if len(drivers) > 0 {
+		problem.Drivers = drivers
+	}
 	problem.Version = row.Ver
 	problem.Status = row.Status
 	return problem, nil
+}
+
+func hasBothLanguages(values map[string]string) bool {
+	return values["python"] != "" && values["go"] != ""
 }
 
 func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag string, limit int32) ([]biz.ProblemSummary, error) {

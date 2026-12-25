@@ -495,4 +495,202 @@ func main() {
 		}
 		t.Logf("unauthenticated go-judge rejected as expected: %v", err)
 	})
+
+	t.Run("FunctionMode", func(t *testing.T) {
+		pyTwoSumDriver := `import json
+def run(mod, raw_input: str) -> str:
+    lines = [l.strip() for l in raw_input.strip().splitlines() if l.strip()]
+    nums, target = json.loads(lines[0]), json.loads(lines[1])
+    ans = mod.Solution().twoSum(nums, target)
+    return json.dumps(sorted(ans), separators=(",", ":"))
+`
+		goTwoSumDriver := `package main
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+)
+func leetgoRun(raw string) (string, error) {
+	lines := strings.Split(strings.TrimSpace(raw), "\n")
+	var nums []int
+	var target int
+	if err := json.Unmarshal([]byte(lines[0]), &nums); err != nil { return "", err }
+	if err := json.Unmarshal([]byte(lines[1]), &target); err != nil { return "", err }
+	ans := twoSum(nums, target)
+	sort.Ints(ans)
+	b, err := json.Marshal(ans)
+	return string(b), err
+}
+`
+		cases := []judge.TestCase{
+			{Kind: "sample", Ordinal: 1, Input: "[2,7,11,15]\n9", Expected: "[0,1]"},
+			{Kind: "hidden", Ordinal: 1, Input: "[3,2,4]\n6", Expected: "[1,2]"},
+		}
+
+		// Python AC + stdout 调试输出隔离到 stderr。
+		pyACSrc := `class Solution:
+    def twoSum(self, nums, target):
+        print("debug-py")
+        seen = {}
+        for i, x in enumerate(nums):
+            if target - x in seen:
+                return [seen[target - x], i]
+            seen[x] = i
+`
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "python", Source: pyACSrc, Driver: pyTwoSumDriver, Cases: cases, CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "AC" || report.PassedCases != 2 {
+			t.Fatalf("Python function AC = %+v (failed=%+v), %v", report, report.FailedCase, err)
+		}
+		pyDebugRun, err := runner.RunWithDriver(t.Context(), pyACSrc, pyTwoSumDriver, cases[0].Input, cases[0].Expected, time.Second, 64<<20)
+		if err != nil || pyDebugRun.Verdict != "AC" || !strings.Contains(pyDebugRun.Stderr, "debug-py") {
+			t.Fatalf("Python function debug stdout isolation = %+v, %v", pyDebugRun, err)
+		}
+
+		// Python WA / CE（精确行号） / RE。
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "python", Source: "class Solution:\n    def twoSum(self, nums, target):\n        return [0, 0]\n", Driver: pyTwoSumDriver, Cases: cases, CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "WA" {
+			t.Fatalf("Python function WA = %+v, %v", report, err)
+		}
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "python", Source: "class Solution:\n    def twoSum(self, nums, target):\n        broken(:\n", Driver: pyTwoSumDriver, Cases: cases[:1], CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "CE" || !strings.Contains(report.CompileOutput, "solution.py") || !strings.Contains(report.CompileOutput, "line 3") {
+			t.Fatalf("Python function CE = %+v, %v", report, err)
+		}
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "python", Source: "class Solution:\n    def twoSum(self, nums, target):\n        return 1 // 0\n", Driver: pyTwoSumDriver, Cases: cases[:1], CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "RE" {
+			t.Fatalf("Python function RE = %+v, %v", report, err)
+		}
+
+		// Go AC（省略 package 声明）+ fmt.Println 隔离到 stderr。
+		goACSrc := `import "fmt"
+func twoSum(nums []int, target int) []int {
+	fmt.Println("debug-go")
+	seen := map[int]int{}
+	for i, x := range nums {
+		if j, ok := seen[target-x]; ok {
+			return []int{j, i}
+		}
+		seen[x] = i
+	}
+	return nil
+}
+`
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "go", Source: goACSrc, Driver: goTwoSumDriver, Cases: cases, CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "AC" || report.PassedCases != 2 {
+			t.Fatalf("Go function AC = %+v, %v", report, err)
+		}
+		build, goResults, _, err := runner.RunGoWithDriver(t.Context(), goACSrc, goTwoSumDriver, []judge.Sample{{Input: cases[0].Input, Expected: cases[0].Expected}}, time.Second, 64<<20)
+		if err != nil || build.Verdict != "OK" || len(goResults) != 1 || goResults[0].Verdict != "AC" || !strings.Contains(goResults[0].Stderr, "debug-go") {
+			t.Fatalf("Go function debug stdout isolation = build=%+v results=%+v err=%v", build, goResults, err)
+		}
+
+		// Go WA / CE（//line solution.go:1 保持精确行号） / RE。
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "go", Source: "func twoSum(nums []int, target int) []int {\n\treturn []int{0, 0}\n}\n", Driver: goTwoSumDriver, Cases: cases, CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "WA" {
+			t.Fatalf("Go function WA = %+v, %v", report, err)
+		}
+		goCESrc := "func twoSum(nums []int, target int) []int {\n\treturn unknownVar\n}\n"
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "go", Source: goCESrc, Driver: goTwoSumDriver, Cases: cases[:1], CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "CE" || !strings.Contains(report.CompileOutput, "solution.go:2") {
+			t.Fatalf("Go function CE (line number) = %+v, %v", report, err)
+		}
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "go", Source: "func twoSum(nums []int, target int) []int {\n\tpanic(\"boom\")\n}\n", Driver: goTwoSumDriver, Cases: cases[:1], CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "RE" {
+			t.Fatalf("Go function RE = %+v, %v", report, err)
+		}
+
+		// Python PRELUDE 与 Go ListNode 自定义数据结构（反转链表）。
+		pyListDriver := `import json
+class ListNode:
+    def __init__(self, val=0, next=None):
+        self.val = val
+        self.next = next
+PRELUDE = {"ListNode": ListNode}
+def run(mod, raw_input: str) -> str:
+    vals = json.loads(raw_input.strip() or "[]")
+    dummy = ListNode(0)
+    cur = dummy
+    for v in vals:
+        cur.next = ListNode(v)
+        cur = cur.next
+    head = mod.Solution().reverseList(dummy.next)
+    out = []
+    while head is not None:
+        out.append(head.val)
+        head = head.next
+    return json.dumps(out, separators=(",", ":"))
+`
+		pyListSol := `class Solution:
+    def reverseList(self, head: ListNode | None) -> ListNode | None:
+        prev = None
+        cur = head
+        while cur is not None:
+            nxt = cur.next
+            cur.next = prev
+            prev = cur
+            cur = nxt
+        return prev
+`
+		listCases := []judge.TestCase{
+			{Kind: "sample", Ordinal: 1, Input: "[1,2,3,4,5]", Expected: "[5,4,3,2,1]"},
+			{Kind: "edge", Ordinal: 1, Input: "[]", Expected: "[]"},
+		}
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "python", Source: pyListSol, Driver: pyListDriver, Cases: listCases, CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "AC" || report.PassedCases != 2 {
+			t.Fatalf("Python ListNode AC = %+v, %v", report, err)
+		}
+		goListDriver := `package main
+import (
+	"encoding/json"
+	"strings"
+)
+type ListNode struct {
+	Val  int
+	Next *ListNode
+}
+func leetgoRun(raw string) (string, error) {
+	var vals []int
+	if s := strings.TrimSpace(raw); s != "" {
+		if err := json.Unmarshal([]byte(s), &vals); err != nil { return "", err }
+	}
+	dummy := &ListNode{}
+	cur := dummy
+	for _, v := range vals {
+		cur.Next = &ListNode{Val: v}
+		cur = cur.Next
+	}
+	head := reverseList(dummy.Next)
+	out := []int{}
+	for c := head; c != nil; c = c.Next {
+		out = append(out, c.Val)
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
+}
+`
+		goListSol := `func reverseList(head *ListNode) *ListNode {
+	var prev *ListNode
+	for cur := head; cur != nil; {
+		nxt := cur.Next
+		cur.Next = prev
+		prev = cur
+		cur = nxt
+	}
+	return prev
+}
+`
+		if report, err := runner.Judge(t.Context(), judge.Request{
+			Language: "go", Source: goListSol, Driver: goListDriver, Cases: listCases, CPULimit: time.Second, MemoryLimit: 64 << 20,
+		}); err != nil || report.Verdict != "AC" || report.PassedCases != 2 {
+			t.Fatalf("Go ListNode AC = %+v, %v", report, err)
+		}
+	})
 }

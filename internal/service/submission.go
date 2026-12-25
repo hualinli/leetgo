@@ -160,6 +160,7 @@ func (s *SubmissionService) GetJudgeTask(ctx context.Context, req *v1.GetJudgeTa
 		Mode:             task.Mode,
 		TimeLimitMs:      task.TimeLimitMS,
 		MemoryLimitKb:    task.MemoryLimitKB,
+		Driver:           task.Driver,
 	}, nil
 }
 

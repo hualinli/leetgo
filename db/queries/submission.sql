@@ -20,7 +20,8 @@ SELECT j.id AS job_id,
        s.state,
        COALESCE(v.contract_json->>'mode', '')::text AS mode,
        v.time_limit_ms,
-       v.memory_limit_kb
+       v.memory_limit_kb,
+       COALESCE(v.drivers->>s.lang, '')::text AS driver
 FROM judge_job j
 JOIN submission s ON s.id = j.submission_id
 JOIN problem_version v ON v.id = s.problem_version_id

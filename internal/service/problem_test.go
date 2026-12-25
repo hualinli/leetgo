@@ -221,3 +221,40 @@ func (r *updateProblemRepo) UpdatePublished(_ context.Context, slug string, upda
 	r.updates = append(r.updates, update)
 	return &biz.Problem{Slug: slug, No: 42}, nil
 }
+
+func TestConvertProblemFunctionModeAndPublicIsolation(t *testing.T) {
+	base := &v1.CreateProblemRequest{
+		Slug:          "lc-add",
+		Title:         "相加",
+		Difficulty:    v1.Difficulty_DIFFICULTY_EASY,
+		StatementMd:   "返回两数之和",
+		TimeLimitMs:   2000,
+		MemoryLimitKb: 65536,
+		Samples:       []*v1.Sample{{Input: "1\n2", ExpectedOutput: "3"}},
+	}
+
+	// ACM 模式禁止携带 drivers。
+	acmWithDriver := *base
+	acmWithDriver.Drivers = map[string]string{"python": "def run(m, s): return '3'"}
+	if _, _, err := convertProblem(&acmWithDriver); err == nil {
+		t.Fatal("expected ACM problem with drivers to fail validation")
+	}
+
+	// function 模式必须同时提供 python/go 的 templates 和 drivers。
+	fnMissing := *base
+	fnMissing.Mode = "function"
+	fnMissing.Templates = map[string]string{"python": "def add(): pass"}
+	fnMissing.Drivers = map[string]string{"python": "def run(m, s): return '3'", "go": "package main"}
+	if _, _, err := convertProblem(&fnMissing); err == nil {
+		t.Fatal("expected function problem missing go template to fail validation")
+	}
+
+	fnValid := *base
+	fnValid.Mode = "function"
+	fnValid.Templates = map[string]string{"python": "def add(): pass", "go": "func add() int { return 0 }"}
+	fnValid.Drivers = map[string]string{"python": "def run(m, s): return '3'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"3\", nil }"}
+	got, _, err := convertProblem(&fnValid)
+	if err != nil || got.Mode != "function" || got.Drivers["python"] == "" || got.Drivers["go"] == "" {
+		t.Fatalf("convertProblem(fnValid) = %+v, %v", got, err)
+	}
+}

@@ -31,6 +31,7 @@ type TestCase struct {
 type Request struct {
 	Language    string
 	Source      string
+	Driver      string
 	Cases       []TestCase
 	CPULimit    time.Duration
 	MemoryLimit int64
@@ -85,7 +86,7 @@ func (p *Runner) Judge(ctx context.Context, req Request) (Report, error) {
 
 func (p *Runner) judgeGo(ctx context.Context, req Request) (Report, error) {
 	total := int32(len(req.Cases))
-	build, id, compileElapsed, err := p.compileGo(ctx, req.Source)
+	build, id, compileElapsed, err := p.compileGo(ctx, req.Source, req.Driver)
 	if err != nil {
 		return Report{}, err
 	}
@@ -143,7 +144,7 @@ func (p *Runner) judgePython(ctx context.Context, req Request) (Report, error) {
 	var maxMemory int64
 
 	for i, tc := range req.Cases {
-		res, status, err := p.runPythonOnce(ctx, req.Source, tc.Input, req.CPULimit, req.MemoryLimit)
+		res, status, err := p.runPythonOnce(ctx, req.Source, req.Driver, tc.Input, req.CPULimit, req.MemoryLimit)
 		if err != nil {
 			return Report{}, err
 		}

@@ -27,13 +27,13 @@ const (
 
 type Runs struct {
 	v1.UnimplementedRunServiceServer
-	client v1.ProblemServiceClient
+	client v1.InternalProblemServiceClient
 	auth   *authservice.AuthService
 	runner *judge.Runner
 	limit  *RunLimiter
 }
 
-func NewRuns(client v1.ProblemServiceClient, auth *authservice.AuthService, runner *judge.Runner, limit *RunLimiter) *Runs {
+func NewRuns(client v1.InternalProblemServiceClient, auth *authservice.AuthService, runner *judge.Runner, limit *RunLimiter) *Runs {
 	return &Runs{client: client, auth: auth, runner: runner, limit: limit}
 }
 
@@ -56,29 +56,48 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	}
 	if req.GetSlug() == "" && req.GetSampleNumber() == 0 {
 		if language == "go" {
-			return g.runGoFree(ctx, source, stdin)
+			return g.runGoOnceWithDriver(ctx, source, "", stdin, freeRunCPUTime, freeRunMemoryBytes)
 		}
 		result, err := g.runner.Execute(ctx, source, stdin, freeRunCPUTime, freeRunMemoryBytes)
 		return runResponse(result, "", err)
 	}
-	problem, err := g.client.GetProblem(ctx, &v1.GetProblemRequest{Slug: req.GetSlug()})
+	cfg, err := g.client.GetProblemRunConfig(ctx, &v1.GetProblemRunConfigRequest{Slug: req.GetSlug()})
 	if err != nil {
 		return nil, err
 	}
-	if problem.GetMode() != "stdin_stdout" {
-		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "this problem does not support ACM sample runs")
+	mode := cfg.GetMode()
+	if mode != "stdin_stdout" && mode != "function" {
+		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "this problem does not support sample runs")
+	}
+	effectiveLang := language
+	if effectiveLang == "" {
+		effectiveLang = "python"
+	}
+	var driver string
+	if mode == "function" {
+		driver = cfg.GetDrivers()[effectiveLang]
+		if strings.TrimSpace(driver) == "" {
+			return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "problem driver is missing for this language")
+		}
 	}
 	number := int(req.GetSampleNumber())
-	cpu := min(time.Duration(problem.GetTimeLimitMs())*time.Millisecond, 2*time.Second)
-	memory := min(int64(problem.GetMemoryLimitKb())*1024, 256<<20)
-	if language == "go" {
-		return g.runGo(ctx, source, problem.GetSamples(), number, cpu, memory)
+	cpu := min(time.Duration(cfg.GetTimeLimitMs())*time.Millisecond, 2*time.Second)
+	memory := min(int64(cfg.GetMemoryLimitKb())*1024, 256<<20)
+	if req.GetCustomInput() {
+		if language == "go" {
+			return g.runGoOnceWithDriver(ctx, source, driver, stdin, cpu, memory)
+		}
+		result, err := g.runner.ExecuteWithDriver(ctx, source, driver, stdin, cpu, memory)
+		return runResponse(result, "", err)
 	}
-	if number < 1 || number > len(problem.GetSamples()) {
+	if language == "go" {
+		return g.runGo(ctx, source, driver, cfg.GetSamples(), number, cpu, memory)
+	}
+	if number < 1 || number > len(cfg.GetSamples()) {
 		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "sample number is out of range")
 	}
-	sample := problem.GetSamples()[number-1]
-	result, err := g.runner.Run(ctx, source, sample.GetInput(), sample.GetExpectedOutput(), cpu, memory)
+	sample := cfg.GetSamples()[number-1]
+	result, err := g.runner.RunWithDriver(ctx, source, driver, sample.GetInput(), sample.GetExpectedOutput(), cpu, memory)
 	return runResponse(result, sample.GetExpectedOutput(), err)
 }
 
@@ -95,17 +114,23 @@ func validateRunRequest(req *v1.RunSampleRequest) (source, language, stdin strin
 	if len(stdin) > maxRunStdinBytes || strings.ContainsRune(stdin, 0) {
 		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin must not exceed 65536 bytes or contain NUL")
 	}
+	if req.GetCustomInput() {
+		if req.GetSlug() == "" || req.GetSampleNumber() != 0 {
+			return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "custom input requires slug and sample_number=0")
+		}
+		return source, language, stdin, nil
+	}
 	if stdin != "" && (req.GetSlug() != "" || req.GetSampleNumber() != 0) {
 		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin is only supported for free runs")
 	}
 	return source, language, stdin, nil
 }
 
-// runGoFree compiles source and executes it once with stdin.
-func (g *Runs) runGoFree(ctx context.Context, source, stdin string) (*v1.RunSampleResult, error) {
+// runGoOnceWithDriver compiles source (optionally with a problem driver) and executes it once with stdin.
+func (g *Runs) runGoOnceWithDriver(ctx context.Context, source, driver, stdin string, cpu time.Duration, memory int64) (*v1.RunSampleResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, goRunTimeout)
 	defer cancel()
-	build, elapsed, err := g.runner.RunGoOnce(ctx, source, stdin, freeRunCPUTime, freeRunMemoryBytes)
+	build, elapsed, err := g.runner.RunGoOnceWithDriver(ctx, source, driver, stdin, cpu, memory)
 	response, err := runResponse(build, "", err)
 	if err != nil {
 		return nil, err
@@ -114,7 +139,7 @@ func (g *Runs) runGoFree(ctx context.Context, source, stdin string) (*v1.RunSamp
 	return response, nil
 }
 
-func (g *Runs) runGo(ctx context.Context, source string, available []*v1.Sample, number int, cpu time.Duration, memory int64) (*v1.RunSampleResult, error) {
+func (g *Runs) runGo(ctx context.Context, source, driver string, available []*v1.Sample, number int, cpu time.Duration, memory int64) (*v1.RunSampleResult, error) {
 	if len(available) == 0 || number < 0 || number > len(available) {
 		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "sample number is out of range")
 	}
@@ -130,7 +155,7 @@ func (g *Runs) runGo(ctx context.Context, source string, available []*v1.Sample,
 	}
 	ctx, cancel := context.WithTimeout(ctx, goRunTimeout)
 	defer cancel()
-	build, results, elapsed, err := g.runner.RunGo(ctx, source, samples, cpu, memory)
+	build, results, elapsed, err := g.runner.RunGoWithDriver(ctx, source, driver, samples, cpu, memory)
 	if err != nil {
 		// The shared budget expired between samples: report what ran instead of
 		// turning completed work into a 503.

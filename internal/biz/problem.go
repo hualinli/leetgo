@@ -28,6 +28,7 @@ type Problem struct {
 	MemoryLimitKB int32
 	Samples       []ProblemSample
 	Templates     map[string]string
+	Drivers       map[string]string
 	No            int32
 	HiddenCases   []ProblemSample
 	EdgeCases     []ProblemSample
@@ -40,11 +41,21 @@ type ProblemSample struct {
 	ExpectedOutput string
 }
 
+type ProblemRunConfig struct {
+	Mode          string
+	TimeLimitMS   int32
+	MemoryLimitKB int32
+	Samples       []ProblemSample
+	Drivers       map[string]string
+}
+
 type ProblemUpdate struct {
 	StatementMD *string
-	Samples     []ProblemSample  // nil 表示沿用当前公开样例。
-	HiddenCases *[]ProblemSample // nil 表示沿用当前隐藏用例；指向空切片表示清空。
-	EdgeCases   *[]ProblemSample // nil 表示沿用当前边界用例；指向空切片表示清空。
+	Samples     []ProblemSample   // nil 表示沿用当前公开样例。
+	HiddenCases *[]ProblemSample  // nil 表示沿用当前隐藏用例；指向空切片表示清空。
+	EdgeCases   *[]ProblemSample  // nil 表示沿用当前边界用例；指向空切片表示清空。
+	Templates   map[string]string // nil 表示沿用当前模板。
+	Drivers     map[string]string // nil 表示沿用当前服务端驱动。
 }
 
 type ProblemSummary struct {
@@ -60,6 +71,7 @@ type ProblemRepo interface {
 	ListPublished(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	ListAdmin(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
+	GetPublishedRunConfig(context.Context, string) (*ProblemRunConfig, error)
 	GetAdmin(context.Context, string) (*Problem, error)
 	CreatePublished(context.Context, Problem, []string) (int32, error)
 	UpdatePublished(context.Context, string, ProblemUpdate) (*Problem, error)
@@ -77,6 +89,10 @@ func NewProblemUsecase(repo ProblemRepo) *ProblemUsecase {
 
 func (uc *ProblemUsecase) GetPublished(ctx context.Context, slug string) (*Problem, error) {
 	return uc.repo.GetPublished(ctx, slug)
+}
+
+func (uc *ProblemUsecase) GetPublishedRunConfig(ctx context.Context, slug string) (*ProblemRunConfig, error) {
+	return uc.repo.GetPublishedRunConfig(ctx, slug)
 }
 
 func (uc *ProblemUsecase) GetAdmin(ctx context.Context, slug string) (*Problem, error) {
