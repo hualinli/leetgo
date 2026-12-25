@@ -107,12 +107,14 @@ sequenceDiagram
 
 > **Outbox 发布并发**：每个 `core` 复用两条按需连接的独立 AMQP 会话，每条会话独占连接和 channel，分别处理 Confirm、退回和超时断连。实时投递与补投共用池，单次尝试含排队最多 2 秒。发布事务仍持有 PG 行锁等待 Confirm，最多并行占用两个数据库连接。压测见 [benchmark.md](benchmark.md)。
 
-### 3.4 防重复提交与限流（已落地）
+### 3.4 防重复提交、限流与请求幂等（已落地）
 
-* `api` 网关对 `POST /v1/submissions` 在鉴权与前置参数校验之后、调用 `core` 之前，通过单条 Redis Lua 脚本原子执行：
-  1. **10 秒同代码防重**（`judge:submit-debounce:<user_id>:<sha256>`，指纹对带长度前缀的 `slug | lang | normalize(source)` 计算，`normalize` 统一换行符并裁剪行尾空白、保留注释与空行）：命中返回 `429 ERROR_REASON_SUBMISSION_DUPLICATE` + `Retry-After`，且**不扣减**限流配额；
-  2. **按用户 10 次/分钟限流**（`judge:submit-rate:<user_id>`）：超限返回 `429 ERROR_REASON_SUBMISSION_RATE_LIMITED` + `Retry-After`；
-  3. **失败回滚与兜底**：若下游 `core` 报错，使用随机占位 token 通过 Compare-And-Delete Lua 仅释放本次防重锁（不回退限流计数）；Redis 不可用时 fail-closed 返回 `503`。
+* `api` 网关对 `POST /v1/submissions` 在鉴权与前置参数校验（含可选 `request_id`：`^[A-Za-z0-9_-]{1,64}$`）之后、调用 `core` 之前，通过单条 Redis Lua 脚本原子执行：
+  1. **同 `request_id` 幂等重试放行**（`judge:submit-req:<user_id>:<request_id>`，TTL 与限流窗口一致）：命中直接放行至 `core`（不触发 429 防重，也不重复扣减配额），由 PostgreSQL `(user_id, request_id)` 部分唯一索引返回原提交；同一 `request_id` 携带不同题目/语言/源码时返回 `409 ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT`；
+  2. **10 秒同代码防重**（`judge:submit-debounce:<user_id>:<sha256>`，指纹对带长度前缀的 `slug | lang | normalize(source)` 计算，`normalize` 统一换行符并裁剪行尾空白、保留注释与空行）：命中返回 `429 ERROR_REASON_SUBMISSION_DUPLICATE` + `Retry-After`，且**不扣减**限流配额；
+  3. **按用户 10 次/分钟限流**（`judge:submit-rate:<user_id>`）：超限返回 `429 ERROR_REASON_SUBMISSION_RATE_LIMITED` + `Retry-After`；
+  4. **失败回滚与兜底**：下游 `core` 报错时按 token Compare-And-Delete 释放防重锁；仅在 400–499（非 409）时释放 `request_id` 占位（5xx/超时保留以便重试穿透）；Redis 不可用时 fail-closed 返回 `503`。
+* **长时间 `queued` 巡检与对账**（`internal/submission/queue/reconciler.go`）：`core` 每 30 秒只读扫描超过 2 分钟仍处于 `queued` 的记录，并通过 AMQP `QueueDeclarePassive` 检查主队列与死信队列深度和消费者数。未发布任务仅唤醒 Outbox 补投；已发布任务按 `broker_unreachable` / `no_consumers` / `queue_backlog` / `suspected_lost_or_stuck` 分级告警日志，**绝不凭等待时间自动重投**。
 
 ---
 
