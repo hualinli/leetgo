@@ -67,10 +67,10 @@
 
 ### Feature 清单（建议顺序）
 
-1. **后端编排已完成**：Compose 的 `app` profile 已包含中间件、go-judge、一次性迁移和四个后端进程，已通过本地容器启动验证。前端仍单独启动。下一步容器化前端，由反向代理提供静态文件并转发 `/v1`，关闭 SSE 端点缓冲。执行器还需锁定 `go-judge` 镜像 digest，在 compose 中开启 `-auth-token` 并显式设定 `-tmp-fs-param`，并核对内部端点可达范围与执行器网络/资源隔离。
+1. **全栈容器编排与执行器加固（已完成）**：Compose 的 `app` profile 已包含中间件、加固后的 `go-judge`（锁定 `sha256` digest、开启 `-auth-token` 与 `-tmp-fs-param=size=64m,nr_inodes=4096`）、一次性迁移、四个后端进程及 Nginx 前端容器 `web`（转发 `/v1` 并关闭 SSE 端点缓冲）。所有宿主机端口仅绑定 `127.0.0.1`，`core` / `judge-worker` / `mail-worker` 不暴露宿主机端口。
 2. **CI（已配置，待远程验收）**：[GitHub Actions](../.github/workflows/ci.yml) 并行执行 Go 竞态测试与构建、PostgreSQL / Redis / RabbitMQ 集成测试、Buf 契约检查与生成物校验、前端类型检查与测试、Lint 和构建。详见[运行与部署指南](guide/deploy.md#持续集成)。
 3. **独立迁移入口（已完成）**：`core -migrate-only` 执行内嵌迁移后退出。生产环境按[独立迁移步骤](guide/deploy.md#独立迁移)先备份，再迁移，成功后以 `CORE_AUTO_MIGRATE=false` 启动服务。
-4. **可观测（待确认：引入 Prometheus + Grafana）**：已有基础设施和 API、Core 端点健康检查。待补 Worker 消费健康检查和各进程的 `/metrics`。核心指标为判题分阶段耗时直方图、裁决分布、Outbox 未发布积压与滞后、队列深度与死信数、试跑槽位占用与 429 数、SSE 在线连接数。不引入时，退而用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计。
+4. **可观测与 Worker 健康检查（已完成）**：已确认暂不引入 Prometheus + Grafana，复用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计；已补齐 `judge-worker` 与 `mail-worker` 的消费就绪健康检查探针（`HEALTH_ADDR` + `GET /healthz`）。
 5. **压测与故障注入**：按 [`design/benchmark.md`](design/benchmark.md) 跑提交链路、试跑、SSE 与故障注入四组场景（含资源隔离验证：判题满载时试跑和核心 API 仍满足约定目标），产出 `docs/benchmark/` 下的报告，至少完成一轮「定位瓶颈 → 优化 → 前后对比」（预期候选：Outbox 发布池排队、每条 SSE 独立 Redis 订阅）。
 6. **标程准备**：已落地 28 道种子题，为 M3 选定的题目准备标程。
 7. **上线演示（待确认：服务器与域名）**：单机部署 + HTTPS + 演示账号；README 首屏放演示链接、提交到出结果的 GIF 与关键压测数字。
@@ -78,8 +78,8 @@
 
 ### 验收标准
 
-* 后端启动：按[部署指南](guide/deploy.md)配置 JWT 密钥，执行 `docker compose --profile app up -d --build --wait`。迁移任务成功退出，API 和 Core 通过健康检查。
-* 端到端验收（暂缓）：准备题目并启动前端后，完成注册 → 试跑 → 提交 → SSE 收到终态。
+* 全栈启动：按[部署指南](guide/deploy.md)配置 JWT 密钥，执行 `docker compose --profile app up -d --build --wait`。迁移任务成功退出，全部运行服务通过健康检查（含 Worker 消费就绪与 Nginx `web`）。
+* 端到端验收（已通过）：经 Nginx `http://127.0.0.1:5173` 完成注册 → 试跑（Python / Go）→ 提交 → SSE 实时收到终态。
 * CI 验收：PR 四组检查全部通过，破坏性 Proto 变更、生成物差异或漏提交的新生成文件会导致检查失败。
 * 压测报告包含环境说明、各场景 P50 / P95 / P99、判题吞吐扩展曲线、洪峰排空时间和至少一轮优化前后对比；
 * 故障注入结论为「提交零丢失、终态零重复、无永久 `queued`」，并给出各故障的恢复时间。
@@ -172,7 +172,7 @@
 
 | 阶段 | 待定项 | 默认方向 |
 |---|---|---|
-| M2.5 | 可观测方案 | 待确认是否引入 Prometheus + Grafana；不引入则用结构化日志 + SQL 统计 |
+| M2.5 | 可观测方案 | 已确认暂不引入 Prometheus + Grafana，使用结构化日志 + SQL + RabbitMQ 管理 API |
 | M2.5 | 浏览器会话加固 | HttpOnly Cookie + CSRF，或保留现状 + 严格 CSP（需权衡工作量） |
 | M2.5 | 压测工具 | 默认 k6（SSE 场景用 Go 写的小客户端补充） |
 | M2.6 | 重判规则 | 默认保留历史裁决，实施前明确目标版本、是否更新做题状态及授权范围 |

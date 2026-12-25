@@ -22,17 +22,16 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 
 详见 [`roadmap.md`](roadmap.md#m25可运维可证明生产化与压测)，标「待确认」的项开工前先确认。
 
-* [x] Compose `app` 后端编排、独立迁移任务、基础设施和 API / Core 端点健康检查（已通过本地容器启动验证）
-* [ ] 前端容器化、执行器加固与资源隔离验证（锁定 `go-judge` 镜像 digest，compose 开启 `-auth-token` 并显式设定 `-tmp-fs-param`，核对内部端点可达范围与满载下试跑/API 隔离目标）
+* [x] Compose `app` 全栈编排（含 Nginx 前端容器 `web`、独立迁移、后端及全部健康检查探针）
+* [x] 执行器加固与端口隔离：`go-judge` 锁定 `sha256` digest、开启 `-auth-token` 与 `-tmp-fs-param=size=64m,nr_inodes=4096`，宿主机端口仅绑定 `127.0.0.1`、`core` 与两个 Worker 不暴露宿主机端口（满载干扰压测验证随下一步压测进行）
 * [x] [GitHub Actions CI 配置](../.github/workflows/ci.yml)：Go、PostgreSQL / Redis / RabbitMQ、Proto 与生成物、Web 四组并行检查
 * [ ] 在 GitHub 上验证首次 CI 运行及 PR 兼容性检查
-* [ ] 端到端验收（暂缓）：注册 → 试跑 → 提交 → SSE 收到终态
+* [x] 容器化全栈端到端验收：经 Nginx `http://127.0.0.1:5173` 完成注册 → 试跑（Python / Go）→ 提交 → SSE 实时收到终态
 * [x] `core` 只迁移不启动的迁移入口与生产迁移步骤
-* [ ] 可观测（待确认：Prometheus + Grafana）与 Worker 消费健康检查
+* [x] Worker 消费健康检查与可观测方案确认（暂不引入 Prometheus + Grafana，复用结构化日志 + SQL + RabbitMQ API）
 * [ ] 压测与故障注入报告（至少一轮优化前后对比）
 * [ ] 为 M3 选定的题目准备标程（已有 28 道 ACM 种子题）
-* [ ] 上线演示（待确认）
-* [ ] 真实邮件发送与浏览器会话加固（待确认）
+* [ ] 上线演示 / 真实邮件发送 / 浏览器会话加固（暂缓，待具备服务器/域名与发信服务后再定）
 
 ---
 

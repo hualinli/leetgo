@@ -142,8 +142,8 @@ sequenceDiagram
 | 内存限制 | 正式判题取题目 `memory_limit_kb`；样例试跑不超过 256MB；自由试跑 64MB；Go 编译 512MB | `memoryLimit`（byte） | 依赖宿主机内核 ≥ 5.19 的 `memory.peak` 精确计量 |
 | 进程数 | Go 编译 64，Go 运行 16（`GOMAXPROCS=2`），Python 运行 1 | `procLimit` | 防 fork bomb |
 | 单次输出 | stdout / stderr 各 64KB；编译产物上限 32MB | `Collector.max` / `copyOutMax` | 防大输出打爆内存 |
-| 临时磁盘 | 当前未配置，使用 `go-judge` 默认值 | `-tmp-fs-param` | 服务级参数，待生产化时显式设定 |
-| 安全底线 | 本地 compose 已开 `-no-fallback`、`-file-timeout=2m`、`-parallelism=2`；`-auth-token` 客户端已支持（`GO_JUDGE_TOKEN`），compose 尚未开启 | `-no-fallback`、`-auth-token`、`-file-timeout=2m` | 禁 cgroup 静默降级、防未授权访问、防 `/dev/shm` 泄漏；镜像 digest 尚未锁定（M2 待办） |
+| 临时磁盘 | `size=64m,nr_inodes=4096` | `-tmp-fs-param` | 本地 compose 已显式限制，防用户代码写爆临时工作目录 |
+| 安全底线 | 本地 compose 已开 `-no-fallback`、`-file-timeout=2m`、`-parallelism=2`、`-tmp-fs-param=size=64m,nr_inodes=4096`、`-auth-token`（经 `GO_JUDGE_TOKEN` 注入），且镜像已锁定 `sha256` digest | `-no-fallback`、`-auth-token`、`-file-timeout=2m` | 禁 cgroup 静默降级、防未授权访问、防 `/dev/shm` 泄漏 |
 
 ### 4.3 语言执行基线（v1 仅 Go 与 Python）
 

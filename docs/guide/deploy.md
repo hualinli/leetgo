@@ -6,29 +6,32 @@
 
 ## 1. 本地开发快速启动
 
-### 用 Compose 启动完整后端
+### 用 Compose 启动完整全栈
 
-在仓库根目录运行。只需 Docker Compose 和用于首次生成密钥的 OpenSSL。前端仍按 1.5 节单独启动。
+在仓库根目录运行。只需 Docker Compose 和用于首次生成密钥的 OpenSSL。
 
 ```bash
 # 首次运行。已有 .env 时保留原文件，确保 JWT_SECRET 至少 32 字节。
 test -f .env || (umask 077 && openssl rand -hex 32 | sed 's/^/JWT_SECRET=/' > .env)
 docker compose --profile app up -d --build --wait
 docker compose --profile app ps -a
-curl -fsS -i http://127.0.0.1:8000/healthz
+curl -fsS -i http://127.0.0.1:5173/healthz
 
 # 可选，向本地数据库导入 28 道种子题
 docker compose exec -T postgres psql -U postgres -d leetgo -v ON_ERROR_STOP=1 < db/seed/problems.sql
+
+# 打开前端页面
+open http://localhost:5173
 
 # 查看模拟邮件验证码
 docker compose --profile app logs -f mail-worker
 ```
 
-* 默认 profile 启动 PostgreSQL、Redis、RabbitMQ。`--profile judge` 加入执行器。`--profile app` 包含上述四项、一次性迁移任务和四个后端进程。只在可信本地环境运行，go-judge 使用特权容器。
-* `migrate` 等待 PostgreSQL 就绪，成功后退出（`Exited (0)` 属正常情况）。Core 等待迁移完成、Redis 和 RabbitMQ 就绪。API 和 judge-worker 等待 Core 与 go-judge 就绪，mail-worker 只依赖 RabbitMQ。排查迁移失败用 `docker compose --profile app logs migrate`。
-* API 在宿主机回环地址提供 HTTP 8000、gRPC 9000。Core 在容器内设置 `CORE_LISTEN_ADDR=0.0.0.0:9001`，不发布宿主机端口。API 与 Core 共享 `REDIS_ADDR=redis:6379`。
-* API 探针检查 HTTP `/healthz` 和 gRPC Health，Core 检查 gRPC Health。执行器检查 TCP 5051。探针验证服务端点可用，未检查实际判题或消息消费。两个 Worker 通过容器状态和日志排查。
-* `.env.example` 列出本地参数。仓库与 Docker 构建上下文均忽略 `.env`。仅启动基础设施时无需 JWT 密钥。
+* 默认 profile 启动 PostgreSQL、Redis、RabbitMQ（均仅绑定 `127.0.0.1`）。`--profile judge` 加入执行器。`--profile app` 包含上述四项、一次性迁移、四个后端进程及 Nginx 前端容器 `web`。只在可信本地环境运行，go-judge 使用特权容器。
+* `migrate` 等待 PostgreSQL 就绪，成功后退出（`Exited (0)` 属正常情况）。Core 等待迁移完成、Redis 和 RabbitMQ 就绪。API 和 judge-worker 等待 Core 与 go-judge 就绪，mail-worker 只依赖 RabbitMQ，web 等待 API 健康就绪。排查迁移失败用 `docker compose --profile app logs migrate`。
+* Nginx 前端监听宿主机 `127.0.0.1:5173`（可用 `WEB_PORT` 调整），将 `/v1/` 反代至 `api:8000` 并为 `/v1/submissions/{id}/events` 关闭响应缓冲与缓存。API 同时在宿主机回环地址提供 HTTP 8000、gRPC 9000。Core 和两个 Worker 不发布宿主机端口。API 与 Core 共享 `REDIS_ADDR=redis:6379`。
+* API 探针检查 HTTP `/healthz` 和 gRPC Health，Core 检查 gRPC Health。`judge-worker` 与 `mail-worker` 通过容器内回环端口 `HEALTH_ADDR`（`127.0.0.1:8081` / `8082`）汇报 RabbitMQ 消费就绪状态。`go-judge` 检查 TCP 5051 并开启 `-auth-token`（默认 `leetgo-dev-judge-token`，可通过 `GO_JUDGE_TOKEN` 覆盖）与 `-tmp-fs-param=size=64m,nr_inodes=4096`。`web` 检查 `http://127.0.0.1/healthz`。
+* `.env.example` 列出本地参数（含 `JWT_SECRET`、`JUDGE_CONCURRENCY`、`GO_JUDGE_TOKEN`、`WEB_PORT`）。仓库与 Docker 构建上下文均忽略 `.env`。仅启动基础设施时无需 JWT 密钥。
 * 停止用 `docker compose --profile app down`，保留 PostgreSQL 数据卷。切换到宿主机开发前先停止容器版后端，避免端口冲突和重复消费者。
 
 ### 在宿主机运行 Go 进程
