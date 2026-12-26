@@ -55,7 +55,7 @@ it('runs Python source alone and displays stdout', async () => {
   expect(authorizedRequest).toHaveBeenCalledWith('/v1/runs', {
     signal: expect.any(AbortSignal),
     method: 'POST',
-    body: { source: 'print(123)' },
+    body: { source: 'print(123)', mode: 'stdin_stdout' },
   })
   expect(within(await within(output).findByRole('status', { name: '试跑结果' })).getByText('123')).toBeInTheDocument()
 })
@@ -73,7 +73,7 @@ it('runs Go against all samples and renders the expected and actual output', asy
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
     signal: expect.any(AbortSignal),
-    method: 'POST', body: { source: 'package main', language: 'go', slug: 'first-occurrence' },
+    method: 'POST', body: { source: 'package main', language: 'go', slug: 'first-occurrence', mode: 'stdin_stdout' },
   })
   expect(await screen.findByText('编译耗时 321 ms')).toBeInTheDocument()
   expect(screen.getByText('actual')).toBeInTheDocument()
@@ -90,7 +90,7 @@ it('runs Go freely without samples', async () => {
 
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
     signal: expect.any(AbortSignal),
-    method: 'POST', body: { source: 'package main', language: 'go' },
+    method: 'POST', body: { source: 'package main', language: 'go', mode: 'stdin_stdout' },
   })
   expect(await screen.findByText('运行成功')).toBeInTheDocument()
   expect(screen.getByText('编译耗时 163 ms')).toBeInTheDocument()
@@ -109,7 +109,7 @@ it.each([
   expect(authorizedRequest).toHaveBeenLastCalledWith('/v1/runs', {
     signal: expect.any(AbortSignal),
     method: 'POST',
-    body: { source: 'print(123)', slug: 'first-occurrence', sampleNumber: 2 },
+    body: { source: 'print(123)', slug: 'first-occurrence', mode: 'stdin_stdout', sampleNumber: 2 },
   })
   expect(await screen.findByText(label)).toBeInTheDocument()
   expect(screen.getByText('实际输出').nextElementSibling).toHaveTextContent(stdout)
@@ -238,7 +238,7 @@ it('preserves edited source when submission is rejected and allows another attem
   expect(await screen.findByText('submission-43')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(request).toHaveBeenLastCalledWith('/v1/submissions', {
-    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(42)', requestId: expect.any(String) },
+    method: 'POST', body: { slug: 'first-occurrence', mode: 'stdin_stdout', language: 'python', source: 'print(42)', requestId: expect.any(String) },
   })
 })
 
@@ -275,7 +275,7 @@ it('submits unchanged source only once per language and enables submission after
   expect(await screen.findByText('python-edited')).toBeInTheDocument()
   expect(request).toHaveBeenCalledTimes(3)
   expect(request).toHaveBeenLastCalledWith('/v1/submissions', {
-    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'print(456)', requestId: expect.any(String) },
+    method: 'POST', body: { slug: 'first-occurrence', mode: 'stdin_stdout', language: 'python', source: 'print(456)', requestId: expect.any(String) },
   })
 })
 
@@ -295,7 +295,7 @@ it('offers Python completions and submits the completed source', async () => {
 
   expect(await screen.findByText('completed')).toBeInTheDocument()
   expect(request).toHaveBeenCalledWith('/v1/submissions', {
-    method: 'POST', body: { slug: 'first-occurrence', language: 'python', source: 'if True:\n    print', requestId: expect.any(String) },
+    method: 'POST', body: { slug: 'first-occurrence', mode: 'stdin_stdout', language: 'python', source: 'if True:\n    print', requestId: expect.any(String) },
   })
 })
 
@@ -508,7 +508,7 @@ it('sends custom stdin for Python and Go free runs', async () => {
   expect(request).toHaveBeenNthCalledWith(1, '/v1/runs', {
     signal: expect.any(AbortSignal),
     method: 'POST',
-    body: { source: 'print(123)', stdin: 'alice\n' },
+    body: { source: 'print(123)', mode: 'stdin_stdout', stdin: 'alice\n' },
   })
   const result = await screen.findByRole('status', { name: '试跑结果' })
   expect(within(result).getByText('输入').nextElementSibling).toHaveTextContent('alice')
@@ -522,7 +522,7 @@ it('sends custom stdin for Python and Go free runs', async () => {
   expect(request).toHaveBeenNthCalledWith(2, '/v1/runs', {
     signal: expect.any(AbortSignal),
     method: 'POST',
-    body: { source: 'package main', language: 'go', stdin: '99' },
+    body: { source: 'package main', language: 'go', mode: 'stdin_stdout', stdin: '99' },
   })
 })
 
@@ -561,7 +561,7 @@ it('reruns a failed submission case in free-run mode after editing source', asyn
   expect(request).toHaveBeenNthCalledWith(2, '/v1/runs', {
     signal: expect.any(AbortSignal),
     method: 'POST',
-    body: { source: 'print(30)', stdin: '10 20\n' },
+    body: { source: 'print(30)', mode: 'stdin_stdout', stdin: '10 20\n' },
   })
   const result = await screen.findByRole('status', { name: '试跑结果' })
   expect(within(result).getByText('输入').nextElementSibling).toHaveTextContent('10 20')
@@ -620,14 +620,14 @@ it('runs with Mod-Enter and submits with Mod-Shift-Enter inside the editor', asy
   expect(request).toHaveBeenNthCalledWith(1, '/v1/runs', {
     signal: expect.any(AbortSignal),
     method: 'POST',
-    body: { source: 'print(123)' },
+    body: { source: 'print(123)', mode: 'stdin_stdout' },
   })
 
   fireEvent.keyDown(editor.contentDOM, { key: 'Enter', shiftKey: true, ...modKey })
   expect(await screen.findByText('sub-shortcut')).toBeInTheDocument()
   expect(request).toHaveBeenNthCalledWith(2, '/v1/submissions', {
     method: 'POST',
-    body: { slug: 'first-occurrence', language: 'python', source: 'print(123)', requestId: expect.any(String) },
+    body: { slug: 'first-occurrence', mode: 'stdin_stdout', language: 'python', source: 'print(123)', requestId: expect.any(String) },
   })
 })
 
@@ -672,7 +672,7 @@ it('blocks duplicate submission while queued and allows exact resubmit after SE'
     await act(async () => { fireEvent.click(retryBtn) })
     expect(request).toHaveBeenNthCalledWith(3, '/v1/submissions', {
       method: 'POST',
-      body: { slug: 'range-sum-queries', language: 'python', source: 'print(42)', requestId: expect.any(String) },
+      body: { slug: 'range-sum-queries', mode: 'stdin_stdout', language: 'python', source: 'print(42)', requestId: expect.any(String) },
     })
     expect(screen.getByRole('button', { name: '已提交' })).toBeDisabled()
   } finally {
@@ -800,19 +800,20 @@ it('uses customInput with slug in function mode for custom runs and failed case 
   render(
     <CodeEditor
       {...signedIn}
-      slug="lc-two-sum"
-      mode="function"
+      slug="two-sum"
+      modes={['stdin_stdout', 'function']}
       defaultSource={'class Solution:\n    def twoSum(self, nums, target): return [0, 1]'}
       goSource="func twoSum(nums []int, target int) []int { return nil }"
-      samples={[{ input: '[2,7,11,15]\n9', expectedOutput: '[0,1]' }]}
+      samples={[{ input: '4 9\n2 7 11 15', expectedOutput: '0 1' }]}
     />,
   )
 
   const user = userEvent.setup()
+  expect(radioOption('模式', '核心代码')).toHaveAttribute('aria-checked', 'true')
   await user.click(radioOption('试跑方式', '自定义输入'))
   const stdinBox = screen.getByLabelText('自定义输入')
   expect(stdinBox).toHaveAttribute('placeholder', '输入测试参数（格式同样例输入）')
-  fireEvent.change(stdinBox, { target: { value: '[2,7]\n9' } })
+  fireEvent.change(stdinBox, { target: { value: '2 9\n2 7' } })
   await user.click(screen.getByRole('button', { name: '试跑' }))
 
   expect(request).toHaveBeenNthCalledWith(1, '/v1/runs', {
@@ -821,9 +822,10 @@ it('uses customInput with slug in function mode for custom runs and failed case 
     body: {
       source: 'class Solution:\n    def twoSum(self, nums, target): return [0, 1]',
       language: 'python',
-      slug: 'lc-two-sum',
+      slug: 'two-sum',
+      mode: 'function',
       customInput: true,
-      stdin: '[2,7]\n9',
+      stdin: '2 9\n2 7',
     },
   })
   expect(await screen.findByText('[0,1]')).toBeInTheDocument()
@@ -836,11 +838,19 @@ it('uses customInput with slug in function mode for custom runs and failed case 
     body: {
       source: 'class Solution:\n    def twoSum(self, nums, target): return [0, 1]',
       language: 'python',
-      slug: 'lc-two-sum',
+      slug: 'two-sum',
+      mode: 'function',
       customInput: true,
       stdin: '[3,2,4]\n6',
     },
   })
+
+  // 切换到 ACM 模式后使用独立代码草稿与提交状态，提交按钮应重新可用。
+  await user.click(radioOption('模式', 'ACM'))
+  expect(pythonEditor().state.doc.toString()).toContain('import sys')
+  expect(screen.getByRole('button', { name: '提交' })).toBeEnabled()
+  await user.click(radioOption('模式', '核心代码'))
+  expect(pythonEditor().state.doc.toString()).toContain('class Solution:')
 })
 
 it('reuses requestId on network retry and rotates it on code edit or SE resubmit', async () => {

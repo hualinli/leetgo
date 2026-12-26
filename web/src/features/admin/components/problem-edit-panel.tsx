@@ -30,6 +30,7 @@ type AdminProblem = Problem & {
 }
 
 type ProblemEditValues = ProblemContent & {
+  enableFunctionMode: boolean
   pythonTemplate: string
   goTemplate: string
   pythonDriver: string
@@ -78,8 +79,8 @@ export function ProblemEditPanel({ slug, ...callbacks }: ProblemEditCallbacks & 
 }
 
 function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCallbacks & { problem: AdminProblem }) {
-  const isFunctionMode = problem.mode === 'function'
   const [initial] = useState<ProblemEditValues>(() => ({
+    enableFunctionMode: Boolean(problem.modes?.includes('function')),
     statementMd: problem.statementMd,
     samples: normalizeCases(problem.samples),
     hiddenCases: normalizeCases(problem.hiddenCases),
@@ -100,6 +101,7 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
   const watched = useWatch({ control })
 
   const currentValues: ProblemEditValues = {
+    enableFunctionMode: watched.enableFunctionMode ?? initial.enableFunctionMode,
     statementMd: watched.statementMd ?? initial.statementMd,
     samples: normalizeCases(watched.samples ?? initial.samples),
     hiddenCases: normalizeCases(watched.hiddenCases ?? initial.hiddenCases),
@@ -109,11 +111,12 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
     pythonDriver: watched.pythonDriver ?? initial.pythonDriver,
     goDriver: watched.goDriver ?? initial.goDriver,
   }
-  const hasChanges = Object.keys(problemEditPatch(currentValues, initial, isFunctionMode)).length > 0
+  const isFunctionMode = currentValues.enableFunctionMode
+  const hasChanges = Object.keys(problemEditPatch(currentValues, initial)).length > 0
 
   const submit = handleSubmit(async (values) => {
     setFormError(undefined)
-    const patch = problemEditPatch(values, initial, isFunctionMode)
+    const patch = problemEditPatch(values, initial)
     const paths = Object.keys(patch)
     if (!paths.length) return
 
@@ -133,27 +136,23 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
       }
       return
     }
-    if (isFunctionMode) {
+    if (values.enableFunctionMode) {
       let missing = false
-      if (patch.templates !== undefined) {
-        if (!values.pythonTemplate.trim()) {
-          setError('pythonTemplate', { type: 'validate', message: '核心代码模式需要填写 Python 起始模板。' })
-          missing = true
-        }
-        if (!values.goTemplate.trim()) {
-          setError('goTemplate', { type: 'validate', message: '核心代码模式需要填写 Go 起始模板。' })
-          missing = true
-        }
+      if (!values.pythonTemplate.trim()) {
+        setError('pythonTemplate', { type: 'validate', message: '核心代码模式需要填写 Python 起始模板。' })
+        missing = true
       }
-      if (patch.drivers !== undefined) {
-        if (!values.pythonDriver.trim()) {
-          setError('pythonDriver', { type: 'validate', message: '核心代码模式需要填写 Python Driver。' })
-          missing = true
-        }
-        if (!values.goDriver.trim()) {
-          setError('goDriver', { type: 'validate', message: '核心代码模式需要填写 Go Driver。' })
-          missing = true
-        }
+      if (!values.goTemplate.trim()) {
+        setError('goTemplate', { type: 'validate', message: '核心代码模式需要填写 Go 起始模板。' })
+        missing = true
+      }
+      if (!values.pythonDriver.trim()) {
+        setError('pythonDriver', { type: 'validate', message: '核心代码模式需要填写 Python Driver。' })
+        missing = true
+      }
+      if (!values.goDriver.trim()) {
+        setError('goDriver', { type: 'validate', message: '核心代码模式需要填写 Go Driver。' })
+        missing = true
       }
       if (missing) return
     }
@@ -162,6 +161,7 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
       requireCurrentProblemSession(userId)
       const body: Record<string, unknown> = {
         ...validated.data,
+        ...(patch.enableFunctionMode !== undefined && { enableFunctionMode: patch.enableFunctionMode }),
         ...(patch.templates !== undefined && { templates: patch.templates }),
         ...(patch.drivers !== undefined && { drivers: patch.drivers }),
         updateMask: paths.join(','),
@@ -190,7 +190,7 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
               </span>
             )}
             <span className="rounded-full bg-elevated px-2 py-0.5 text-xs font-medium text-ink">
-              {isFunctionMode ? '核心代码' : '标准输入输出'}
+              {isFunctionMode ? '核心代码 / ACM' : '标准输入输出'}
             </span>
             {problem.status === 'PROBLEM_STATUS_ARCHIVED' && (
               <span className="rounded-full bg-elevated px-2 py-0.5 text-xs font-medium text-muted">
@@ -205,6 +205,20 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
       <form onSubmit={(event) => { void submit(event) }} noValidate aria-label="编辑题目">
         <fieldset disabled={isSubmitting} className="space-y-6">
           {error && <FormAlert>{error}</FormAlert>}
+          <section className="rounded-xl border border-line bg-panel p-5 sm:p-6">
+            <label htmlFor="edit-enable-function-mode" className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+              <input
+                id="edit-enable-function-mode"
+                type="checkbox"
+                {...register('enableFunctionMode')}
+                className="size-4 rounded border-line-strong accent-accent"
+              />
+              同时开启核心代码（LeetCode）模式
+            </label>
+            <p className="mt-1.5 text-xs text-muted">
+              开启后须同时提供 Python 和 Go 的起始代码模板与服务端 Driver；Driver 须解析同一份 ACM 纯文本样例输入。关闭后会生成不含 Driver 的新版本（历史提交仍按旧版本判题）。
+            </p>
+          </section>
           <ProblemStatementField
             registration={register('statementMd')}
             error={errors.statementMd?.message}
@@ -324,12 +338,16 @@ function casesEqual(
 }
 
 type ProblemEditPatch = Partial<ProblemContent> & {
+  enableFunctionMode?: boolean
   templates?: Record<string, string>
   drivers?: Record<string, string>
 }
 
-function problemEditPatch(values: ProblemEditValues, initial: ProblemEditValues, isFunctionMode: boolean): ProblemEditPatch {
+function problemEditPatch(values: ProblemEditValues, initial: ProblemEditValues): ProblemEditPatch {
   const patch: ProblemEditPatch = {}
+  if (values.enableFunctionMode !== initial.enableFunctionMode) {
+    patch.enableFunctionMode = values.enableFunctionMode
+  }
   if (values.statementMd !== initial.statementMd) patch.statementMd = values.statementMd
   if (!casesEqual(values.samples, initial.samples)) patch.samples = values.samples
   if (!casesEqual(values.hiddenCases, initial.hiddenCases)) patch.hiddenCases = values.hiddenCases
@@ -340,7 +358,10 @@ function problemEditPatch(values: ProblemEditValues, initial: ProblemEditValues,
       ...(values.goTemplate.trim() && { go: values.goTemplate }),
     }
   }
-  if (isFunctionMode && (values.pythonDriver !== initial.pythonDriver || values.goDriver !== initial.goDriver)) {
+  if (
+    values.enableFunctionMode
+    && (values.pythonDriver !== initial.pythonDriver || values.goDriver !== initial.goDriver)
+  ) {
     patch.drivers = {
       python: values.pythonDriver,
       go: values.goDriver,

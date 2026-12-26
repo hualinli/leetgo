@@ -46,7 +46,7 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
   const hiddenArray = useFieldArray({ control, name: 'hiddenCases' })
   const edgeArray = useFieldArray({ control, name: 'edgeCases' })
   const draft = useWatch({ control })
-  const isFunctionMode = (draft.mode ?? initialDraft?.mode ?? 'stdin_stdout') === 'function'
+  const isFunctionMode = Boolean(draft.enableFunctionMode ?? initialDraft?.enableFunctionMode)
   const wasDirty = useRef(false)
 
   useEffect(() => {
@@ -122,11 +122,16 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
                 ))}
               </select>
             </Field>
-            <Field label="判题模式" htmlFor="problem-mode">
-              <select id="problem-mode" {...register('mode')} className={problemTextControl}>
-                <option value="stdin_stdout">标准输入输出（ACM）</option>
-                <option value="function">核心代码（LeetCode）</option>
-              </select>
+            <Field label="判题模式" htmlFor="problem-enable-function-mode" hint="所有题目默认支持 ACM 模式；勾选后用户可切换至核心代码模式。">
+              <label className="flex h-10 cursor-pointer items-center gap-2.5 rounded-lg border border-line-strong bg-panel px-3 text-sm text-ink">
+                <input
+                  id="problem-enable-function-mode"
+                  type="checkbox"
+                  {...register('enableFunctionMode')}
+                  className="size-4 rounded border-line-strong accent-accent"
+                />
+                同时开启核心代码（LeetCode）模式
+              </label>
             </Field>
             <Field label="标签" htmlFor="problem-tags" hint="可选，多个标签用逗号分隔。" className="sm:col-span-2">
               <Input id="problem-tags" {...register('tags')} aria-describedby="problem-tags-hint" />
@@ -199,7 +204,7 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
               <section aria-labelledby="problem-drivers-title" className="space-y-4 rounded-xl border border-line bg-panel p-5 sm:p-6">
                 <div>
                   <h3 id="problem-drivers-title" className="font-semibold">服务端 Driver（必填）</h3>
-                  <p className="mt-1 text-xs text-muted">仅保存在服务端，不向浏览器下发。Python 须定义 <code>run(mod, raw_input)</code>（可选 <code>PRELUDE</code>）；Go 须实现 <code>package main</code> 下的 <code>func leetgoRun(raw string) (string, error)</code>。</p>
+                  <p className="mt-1 text-xs text-muted">仅保存在服务端，不向浏览器下发。Driver 须解析同一份 ACM 纯文本用例。Python 须定义 <code>run(mod, raw_input)</code>（可选 <code>PRELUDE</code>）；Go 须实现 <code>package main</code> 下的 <code>func leetgoRun(raw string) (string, error)</code>。</p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Python Driver" htmlFor="problem-python-driver" error={errors.pythonDriver?.message}>

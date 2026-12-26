@@ -1,9 +1,11 @@
 import { cn } from '../../../lib/utils'
+import type { ProblemMode } from '../submission'
 import type { Language } from './source-editor'
 
 type RunOptionsProps = {
+  modes: readonly ProblemMode[]
+  mode: ProblemMode
   language: Language
-  isFunctionMode?: boolean
   sampleNumber: number
   goMode: 'free' | 'all'
   hasSamples: boolean
@@ -13,6 +15,7 @@ type RunOptionsProps = {
   customInputTruncated?: boolean
   pending: boolean
   submitting: boolean
+  onModeChange: (mode: ProblemMode) => void
   onLanguageChange: (language: Language) => void
   onSampleNumberChange: (sampleNumber: number) => void
   onGoModeChange: (mode: 'free' | 'all') => void
@@ -66,6 +69,11 @@ function SegmentedRadioGroup<T extends string | number>({
   )
 }
 
+const modeOptions: readonly { value: ProblemMode; label: string }[] = [
+  { value: 'function', label: '核心代码' },
+  { value: 'stdin_stdout', label: 'ACM' },
+]
+
 const languageOptions: readonly { value: Language; label: string }[] = [
   { value: 'python', label: 'Python' },
   { value: 'go', label: 'Go' },
@@ -77,8 +85,9 @@ const goModeOptions: readonly { value: 'free' | 'all'; label: string }[] = [
 ]
 
 export function RunOptions({
+  modes,
+  mode,
   language,
-  isFunctionMode = false,
   sampleNumber,
   goMode,
   hasSamples,
@@ -88,11 +97,14 @@ export function RunOptions({
   customInputTruncated,
   pending,
   submitting,
+  onModeChange,
   onLanguageChange,
   onSampleNumberChange,
   onGoModeChange,
   onCustomInputChange,
 }: RunOptionsProps) {
+  const isFunctionMode = mode === 'function'
+  const showModeToggle = modes.length > 1
   const customModeLabel = isFunctionMode ? '自定义输入' : '自由运行'
   const pythonSampleOptions: { value: number; label: string }[] = [
     { value: 0, label: customModeLabel },
@@ -108,6 +120,15 @@ export function RunOptions({
   return (
     <>
       <div className={`flex flex-wrap items-center gap-x-5 gap-y-2 bg-canvas px-4 py-2.5 sm:px-5 ${isFreeRun ? '' : 'rounded-b-2xl'}`}>
+        {showModeToggle && (
+          <SegmentedRadioGroup
+            label="模式"
+            value={mode}
+            options={modeOptions.filter((option) => modes.includes(option.value))}
+            disabled={pending || submitting}
+            onChange={onModeChange}
+          />
+        )}
         <SegmentedRadioGroup
           label="语言"
           value={language}

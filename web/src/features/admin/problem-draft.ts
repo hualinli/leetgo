@@ -6,11 +6,6 @@ export const problemDifficulties = [
   'DIFFICULTY_HARD',
 ] as const
 
-export const problemModes = [
-  'stdin_stdout',
-  'function',
-] as const
-
 const testCaseSchema = z.object({ input: z.string(), expectedOutput: z.string() })
 
 const contentDraftSchema = z.object({
@@ -23,7 +18,7 @@ const contentDraftSchema = z.object({
 const draftSchema = contentDraftSchema.extend({
   title: z.string(),
   slug: z.string(),
-  mode: z.enum(problemModes),
+  enableFunctionMode: z.boolean(),
   difficulty: z.enum(problemDifficulties),
   tags: z.string(),
   timeLimitMs: z.string(),
@@ -54,7 +49,7 @@ export const publishProblemSchema = draftSchema.extend({
   timeLimitMs: limit,
   memoryLimitKb: limit,
 }).superRefine((data, ctx) => {
-  if (data.mode !== 'function') return
+  if (!data.enableFunctionMode) return
   const required: [keyof typeof data, string][] = [
     ['pythonTemplate', '核心代码模式需要填写 Python 起始模板。'],
     ['goTemplate', '核心代码模式需要填写 Go 起始模板。'],
@@ -74,7 +69,7 @@ export type ProblemContent = z.infer<typeof problemContentSchema>
 export const newProblemDraft: ProblemDraft = {
   title: '',
   slug: '',
-  mode: 'stdin_stdout',
+  enableFunctionMode: false,
   difficulty: 'DIFFICULTY_EASY',
   tags: '',
   statementMd: '',
@@ -105,7 +100,7 @@ export function toCreateProblemRequest({
       ...(pythonTemplate.trim() && { python: pythonTemplate }),
       ...(goTemplate.trim() && { go: goTemplate }),
     },
-    ...(draft.mode === 'function' && {
+    ...(draft.enableFunctionMode && {
       drivers: {
         python: pythonDriver,
         go: goDriver,
@@ -126,7 +121,7 @@ export function loadProblemDraft(userId: string | undefined): ProblemDraft | und
     const parsed: unknown = JSON.parse(raw)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return draftSchema.safeParse({
-        mode: 'stdin_stdout',
+        enableFunctionMode: false,
         pythonDriver: '',
         goDriver: '',
         hiddenCases: [],

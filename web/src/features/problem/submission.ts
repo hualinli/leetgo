@@ -1,3 +1,10 @@
+export type ProblemMode = 'stdin_stdout' | 'function'
+
+export const submissionModeLabels: Record<ProblemMode, string> = {
+  stdin_stdout: 'ACM',
+  function: '核心代码',
+}
+
 export type SubmissionFailedCase = {
   kind: string
   ordinal: number
@@ -10,6 +17,7 @@ export type SubmissionFailedCase = {
 
 export type SubmissionReceipt = {
   id: string
+  mode?: ProblemMode
   state: string
   verdict?: string
   timeMs?: number
@@ -26,6 +34,7 @@ export type SubmissionSummary = {
   slug: string
   problemVersionId: string
   language: string
+  mode?: ProblemMode
   state: string
   verdict?: string
   createdAt: string
@@ -40,6 +49,7 @@ export type SubmissionDetail = SubmissionReceipt & {
   slug?: string
   problemVersionId?: string
   language?: string
+  mode?: ProblemMode
   source?: string
   createdAt?: string
 }

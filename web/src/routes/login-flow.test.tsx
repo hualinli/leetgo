@@ -366,7 +366,7 @@ describe('login flow', () => {
         case '/v1/users/me/problem-statuses?slugs=first-occurrence':
           return json({ statuses: [] })
         case '/v1/runs':
-          expect(JSON.parse(String(init?.body))).toEqual({ source: 'print(42)' })
+          expect(JSON.parse(String(init?.body))).toEqual({ source: 'print(42)', slug: 'first-occurrence', mode: 'stdin_stdout', sampleNumber: 1 })
           expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token')
           return json({ verdict: 'OK', stdout: '42' })
         default:
@@ -387,7 +387,7 @@ describe('login flow', () => {
     if (!editor) throw new Error('找不到源码编辑器')
     act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'print(42)' } }))
 
-    await user.click(screen.getByRole('button', { name: '试跑' }))
+    await user.click(screen.getByRole('button', { name: '试跑样例' }))
     await screen.findByRole('dialog', { name: '登录 LeetGo' })
     expect(router.state.location.pathname).toBe(path)
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/v1' + path, expect.anything())
@@ -409,7 +409,7 @@ describe('login flow', () => {
     expect(fetchMock.mock.calls.map(([requestPath]) => requestPath)).toEqual([
       '/v1' + path, '/v1/auth/login', '/v1/users/me', '/v1/users/me/problem-statuses?slugs=first-occurrence',
     ])
-    await user.click(screen.getByRole('button', { name: '试跑' }))
+    await user.click(screen.getByRole('button', { name: '试跑样例' }))
     expect(await screen.findByRole('status', { name: '试跑结果' })).toHaveTextContent('42')
   })
 

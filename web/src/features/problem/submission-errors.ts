@@ -8,6 +8,9 @@ export function describeSubmissionError(cause: unknown, remainingSeconds?: numbe
     if (cause.reason === 'ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT') {
       return '提交请求标识冲突，请重新提交。'
     }
+    if (cause.reason === 'ERROR_REASON_SUBMISSION_UNSUPPORTED_MODE') {
+      return '当前题目不支持所选判题模式。'
+    }
     if (cause.reason === 'ERROR_REASON_SUBMISSION_DUPLICATE') {
       return `相同代码刚刚已提交，${waitHint}`
     }

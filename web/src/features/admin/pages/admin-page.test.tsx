@@ -120,7 +120,7 @@ it('restores an account-scoped draft with hidden and edge cases, preserves it on
   expect(screen.getByLabelText('Slug')).toHaveValue('sum')
   expect(window.localStorage.getItem('leetgo.admin.problem-draft.v1:admin-a')).not.toBeNull()
   expect(createRequests[0]).toEqual({
-    title: '两数相加', slug: 'sum', mode: 'stdin_stdout', difficulty: 'DIFFICULTY_MEDIUM', tags: ['数学', '入门'],
+    title: '两数相加', slug: 'sum', enableFunctionMode: false, difficulty: 'DIFFICULTY_MEDIUM', tags: ['数学', '入门'],
     statementMd: '# 题面\n求和。', timeLimitMs: 2000, memoryLimitKb: 65536,
     samples: [{ input: ' 1 2\n', expectedOutput: '3\n' }, { input: '7 8\n', expectedOutput: '15\n' }],
     hiddenCases: [{ input: '100 200\n', expectedOutput: '300\n' }],
@@ -408,7 +408,7 @@ it('filters archived problems, supports editing while archived, restores them, a
   expect(publicListFetches).toBeGreaterThan(fetchesBeforeAdmin)
 })
 
-it('creates and edits a function mode problem with templates and drivers', async () => {
+it('creates and edits a dual-mode problem with templates and drivers', async () => {
   const user = userEvent.setup()
   signInAs('admin-fn-1')
   const adminAccount = { id: 'admin-fn-1', email: 'admin@example.com', nickname: '管理员', role: 'admin' }
@@ -426,24 +426,24 @@ it('creates and edits a function mode problem with templates and drivers', async
     }
     if (url.pathname === '/v1/admin/problems' && method === 'POST') {
       createdBody = JSON.parse(String(init?.body))
-      return json({ ...createdBody, no: 31 })
+      return json({ ...createdBody, modes: ['stdin_stdout', 'function'], no: 31 })
     }
     if (url.pathname === '/v1/admin/problems/fn-demo' && method === 'GET') {
       return json({
         slug: 'fn-demo',
         title: '核心代码演示',
         difficulty: 'DIFFICULTY_EASY',
-        mode: 'function',
+        modes: ['stdin_stdout', 'function'],
         statementMd: '原题面',
         timeLimitMs: 2000,
         memoryLimitKb: 65536,
         no: 31,
         version: 1,
         status: 'PROBLEM_STATUS_PUBLISHED',
-        samples: [{ input: '[1,2]', expectedOutput: '3' }],
+        samples: [{ input: '2\n1 2', expectedOutput: '3' }],
         hiddenCases: [],
         edgeCases: [],
-        templates: { python: 'def add(a): pass', go: 'func add(a []int) int { return 0 }' },
+        templates: { python: 'class Solution:\n    pass', go: 'func add(a []int) int { return 0 }' },
         drivers: { python: 'def run(m, s): return "3"', go: 'package main\nfunc leetgoRun(s string) (string, error) { return "3", nil }' },
       })
     }
@@ -453,7 +453,7 @@ it('creates and edits a function mode problem with templates and drivers', async
         slug: 'fn-demo',
         title: '核心代码演示',
         difficulty: 'DIFFICULTY_EASY',
-        mode: 'function',
+        modes: ['stdin_stdout', 'function'],
         statementMd: '原题面',
         timeLimitMs: 2000,
         memoryLimitKb: 65536,
@@ -467,9 +467,9 @@ it('creates and edits a function mode problem with templates and drivers', async
   await user.click(await screen.findByRole('button', { name: '新建题目' }))
   await user.type(screen.getByLabelText('标题'), '核心代码演示')
   await user.type(screen.getByLabelText('Slug'), 'fn-demo')
-  await user.selectOptions(screen.getByLabelText('判题模式'), 'function')
+  await user.click(screen.getByLabelText('同时开启核心代码（LeetCode）模式'))
   await user.type(screen.getByLabelText('题面 Markdown'), '计算和。')
-  fireEvent.change(screen.getByLabelText('样例 1 输入'), { target: { value: '[1,2]' } })
+  fireEvent.change(screen.getByLabelText('样例 1 输入'), { target: { value: '2\n1 2' } })
   fireEvent.change(screen.getByLabelText('样例 1 预期输出'), { target: { value: '3' } })
 
   // 缺少模板和 Driver 时拦截提交。
@@ -477,21 +477,21 @@ it('creates and edits a function mode problem with templates and drivers', async
   expect(await screen.findByText('核心代码模式需要填写 Python 起始模板。')).toBeInTheDocument()
   expect(screen.getByText('核心代码模式需要填写 Go Driver。')).toBeInTheDocument()
 
-  fireEvent.change(screen.getByLabelText('Python 模板'), { target: { value: 'def add(a): pass' } })
+  fireEvent.change(screen.getByLabelText('Python 模板'), { target: { value: 'class Solution:\n    pass' } })
   fireEvent.change(screen.getByLabelText('Go 模板'), { target: { value: 'func add(a []int) int { return 0 }' } })
   fireEvent.change(screen.getByLabelText('Python Driver'), { target: { value: 'def run(m, s): return "3"' } })
   fireEvent.change(screen.getByLabelText('Go Driver'), { target: { value: 'package main\nfunc leetgoRun(s string) (string, error) { return "3", nil }' } })
   await user.click(screen.getByRole('button', { name: '发布题目' }))
   expect(await screen.findByRole('status')).toHaveTextContent('已发布 31. 核心代码演示')
   expect(createdBody).toMatchObject({
-    mode: 'function',
-    templates: { python: 'def add(a): pass', go: 'func add(a []int) int { return 0 }' },
+    enableFunctionMode: true,
+    templates: { python: 'class Solution:\n    pass', go: 'func add(a []int) int { return 0 }' },
     drivers: { python: 'def run(m, s): return "3"', go: 'package main\nfunc leetgoRun(s string) (string, error) { return "3", nil }' },
   })
 
   await user.click(screen.getByRole('button', { name: '编辑 核心代码演示' }))
   const pyDriverEdit = await screen.findByLabelText('Python Driver')
-  expect(screen.getByText('核心代码')).toBeInTheDocument()
+  expect(screen.getByText('核心代码 / ACM')).toBeInTheDocument()
   fireEvent.change(pyDriverEdit, { target: { value: 'def run(m, s): return "updated"' } })
   await user.click(screen.getByRole('button', { name: '保存新版本' }))
   expect(await screen.findByRole('status')).toHaveTextContent('已更新 31. 核心代码演示')

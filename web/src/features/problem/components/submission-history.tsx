@@ -6,24 +6,27 @@ import { cn, formatDateTime } from '../../../lib/utils'
 import {
   isSubmissionPending,
   submissionLanguageLabels,
+  submissionModeLabels,
   submissionVerdictLabels,
   verdictTone,
+  type ProblemMode,
 } from '../submission'
 import { useProblemSubmissions, useSubmissionDetail } from '../submission-queries'
+import type { EditorSlot } from './code-editor'
 import type { Language } from './source-editor'
 import { SubmissionDiagnostics } from './submission-status'
 
 export function SubmissionHistoryPanel({
   slug,
   accountId,
-  dirtyLanguages,
+  dirtySlots,
   onRestoreSubmission,
   onLoginRequired,
 }: {
   slug: string
   accountId?: string
-  dirtyLanguages?: Record<Language, boolean>
-  onRestoreSubmission?: (language: Language, source: string) => void
+  dirtySlots?: Partial<Record<EditorSlot, boolean>>
+  onRestoreSubmission?: (mode: ProblemMode, language: Language, source: string) => void
   onLoginRequired: () => void
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -45,7 +48,7 @@ export function SubmissionHistoryPanel({
       <SubmissionDetailView
         submissionId={selectedId}
         accountId={accountId}
-        dirtyLanguages={dirtyLanguages}
+        dirtySlots={dirtySlots}
         onRestoreSubmission={onRestoreSubmission}
         onBack={() => setSelectedId(null)}
       />
@@ -93,6 +96,11 @@ export function SubmissionHistoryPanel({
                     <span className="rounded bg-elevated px-2 py-0.5 font-mono text-xs text-muted">
                       {langLabel}
                     </span>
+                    {item.mode && (
+                      <span className="rounded bg-elevated px-2 py-0.5 text-xs text-muted">
+                        {submissionModeLabels[item.mode] ?? item.mode}
+                      </span>
+                    )}
                     {!pending && item.passedCases !== undefined && item.totalCases !== undefined && (
                       <span className="font-mono text-xs text-muted tabular-nums">
                         {item.passedCases}/{item.totalCases} 用例
@@ -140,19 +148,19 @@ export function SubmissionHistoryPanel({
 function SubmissionDetailView({
   submissionId,
   accountId,
-  dirtyLanguages,
+  dirtySlots,
   onRestoreSubmission,
   onBack,
 }: {
   submissionId: string
   accountId: string
-  dirtyLanguages?: Record<Language, boolean>
-  onRestoreSubmission?: (language: Language, source: string) => void
+  dirtySlots?: Partial<Record<EditorSlot, boolean>>
+  onRestoreSubmission?: (mode: ProblemMode, language: Language, source: string) => void
   onBack: () => void
 }) {
   const detailQuery = useSubmissionDetail(submissionId, accountId)
   const [copied, setCopied] = useState(false)
-  const [pendingRestore, setPendingRestore] = useState<{ language: Language; source: string } | null>(null)
+  const [pendingRestore, setPendingRestore] = useState<{ mode: ProblemMode; language: Language; source: string } | null>(null)
 
   useEffect(() => {
     if (!copied) return
@@ -170,18 +178,19 @@ function SubmissionDetailView({
     }
   }
 
-  function applyRestore(language: Language, source: string) {
-    onRestoreSubmission?.(language, source)
+  function applyRestore(mode: ProblemMode, language: Language, source: string) {
+    onRestoreSubmission?.(mode, language, source)
     setPendingRestore(null)
     toast.success('已载入编辑器')
   }
 
-  function requestRestore(language: Language, source: string) {
-    if (dirtyLanguages?.[language]) {
-      setPendingRestore({ language, source })
+  function requestRestore(mode: ProblemMode, language: Language, source: string) {
+    const slot: EditorSlot = `${mode}:${language}`
+    if (dirtySlots?.[slot]) {
+      setPendingRestore({ mode, language, source })
       return
     }
-    applyRestore(language, source)
+    applyRestore(mode, language, source)
   }
 
   return (
@@ -229,6 +238,11 @@ function SubmissionDetailView({
                   {submissionLanguageLabels[detailQuery.data.language] ?? detailQuery.data.language}
                 </span>
               )}
+              {detailQuery.data.mode && (
+                <span className="rounded bg-elevated px-2 py-0.5 text-xs text-muted">
+                  {submissionModeLabels[detailQuery.data.mode] ?? detailQuery.data.mode}
+                </span>
+              )}
             </div>
             {detailQuery.data.createdAt && (
               <span className="text-xs text-muted tabular-nums">
@@ -250,8 +264,9 @@ function SubmissionDetailView({
                     size="sm"
                     onClick={() => {
                       const lang = detailQuery.data?.language
+                      const targetMode: ProblemMode = detailQuery.data?.mode === 'function' ? 'function' : 'stdin_stdout'
                       if (lang === 'python' || lang === 'go') {
-                        requestRestore(lang, detailQuery.data?.source ?? '')
+                        requestRestore(targetMode, lang, detailQuery.data?.source ?? '')
                       }
                     }}
                   >
@@ -277,7 +292,7 @@ function SubmissionDetailView({
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning"
               >
                 <p>
-                  当前 {submissionLanguageLabels[pendingRestore.language] ?? pendingRestore.language} 编辑器有未保存修改，载入后将覆盖现有内容。
+                  当前 {submissionModeLabels[pendingRestore.mode]} · {submissionLanguageLabels[pendingRestore.language] ?? pendingRestore.language} 编辑器有未保存修改，载入后将覆盖现有内容。
                 </p>
                 <div className="flex items-center gap-2">
                   <Button
@@ -292,7 +307,7 @@ function SubmissionDetailView({
                     type="button"
                     variant="primary"
                     size="sm"
-                    onClick={() => applyRestore(pendingRestore.language, pendingRestore.source)}
+                    onClick={() => applyRestore(pendingRestore.mode, pendingRestore.language, pendingRestore.source)}
                   >
                     确认覆盖
                   </Button>

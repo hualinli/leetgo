@@ -1,5 +1,6 @@
 import { apiRequest } from '../../lib/http'
 import type { difficultyLabels } from './difficulty'
+import type { ProblemMode } from './submission'
 
 export type ProblemList = {
   problems?: {
@@ -17,7 +18,7 @@ export type Problem = {
   title: string
   difficulty: keyof typeof difficultyLabels
   statementMd: string
-  mode?: string
+  modes?: ProblemMode[]
   timeLimitMs: number
   memoryLimitKb: number
   no: number

@@ -1,13 +1,21 @@
 import type { Language } from './components/source-editor'
+import type { ProblemMode } from './submission'
 
-function codeDraftKey(accountId: string | undefined, slug: string, language: Language) {
+const PREFERRED_MODE_KEY = 'leetgo.problem.preferred-mode.v1'
+
+function codeDraftKey(accountId: string | undefined, slug: string, mode: ProblemMode, language: Language) {
   const scope = accountId ? `u:${accountId}` : 'guest'
-  return `leetgo.problem.code-draft.v1:${scope}:${slug}:${language}`
+  return `leetgo.problem.code-draft.v2:${scope}:${slug}:${mode}:${language}`
 }
 
-export function loadCodeDraft(accountId: string | undefined, slug: string, language: Language): string | undefined {
+export function loadCodeDraft(
+  accountId: string | undefined,
+  slug: string,
+  mode: ProblemMode,
+  language: Language,
+): string | undefined {
   try {
-    const value = window.localStorage.getItem(codeDraftKey(accountId, slug, language))
+    const value = window.localStorage.getItem(codeDraftKey(accountId, slug, mode, language))
     return value === null ? undefined : value
   } catch {
     return undefined
@@ -17,12 +25,13 @@ export function loadCodeDraft(accountId: string | undefined, slug: string, langu
 export function saveCodeDraft(
   accountId: string | undefined,
   slug: string,
+  mode: ProblemMode,
   language: Language,
   source: string,
   defaultSource: string,
 ) {
   try {
-    const key = codeDraftKey(accountId, slug, language)
+    const key = codeDraftKey(accountId, slug, mode, language)
     if (source === defaultSource) {
       window.localStorage.removeItem(key)
     } else {
@@ -33,9 +42,31 @@ export function saveCodeDraft(
   }
 }
 
-export function clearCodeDraft(accountId: string | undefined, slug: string, language: Language) {
+export function clearCodeDraft(
+  accountId: string | undefined,
+  slug: string,
+  mode: ProblemMode,
+  language: Language,
+) {
   try {
-    window.localStorage.removeItem(codeDraftKey(accountId, slug, language))
+    window.localStorage.removeItem(codeDraftKey(accountId, slug, mode, language))
+  } catch {
+    // 忽略无痕模式或存储空间受限异常。
+  }
+}
+
+export function loadPreferredMode(): ProblemMode {
+  try {
+    const raw = window.localStorage.getItem(PREFERRED_MODE_KEY)
+    return raw === 'stdin_stdout' ? 'stdin_stdout' : 'function'
+  } catch {
+    return 'function'
+  }
+}
+
+export function savePreferredMode(mode: ProblemMode) {
+  try {
+    window.localStorage.setItem(PREFERRED_MODE_KEY, mode)
   } catch {
     // 忽略无痕模式或存储空间受限异常。
   }

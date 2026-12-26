@@ -3,8 +3,19 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../../components/ui/button'
 import { ApiError, NetworkError } from '../../../lib/http'
 import { authorizedRequest } from '../../auth/session'
-import { clearCodeDraft, loadCodeDraft, saveCodeDraft } from '../code-draft'
-import { isSubmissionPending, type SubmissionFailedCase, type SubmissionReceipt } from '../submission'
+import {
+  clearCodeDraft,
+  loadCodeDraft,
+  loadPreferredMode,
+  saveCodeDraft,
+  savePreferredMode,
+} from '../code-draft'
+import {
+  isSubmissionPending,
+  type ProblemMode,
+  type SubmissionFailedCase,
+  type SubmissionReceipt,
+} from '../submission'
 import { describeSubmissionError } from '../submission-errors'
 import { RunOptions } from './run-options'
 import { RunResultCard, type RunDisplay, type RunResult, type SampleItem } from './run-result'
@@ -12,8 +23,11 @@ import { SourceEditor, type Language } from './source-editor'
 import { SubmissionStatusCard } from './submission-status'
 import { useSubmissionTracker } from './use-submission-tracker'
 
+export type EditorSlot = `${ProblemMode}:${Language}`
+
 export type CodeRestoreRequest = {
   token: number
+  mode: ProblemMode
   language: Language
   source: string
 }
@@ -24,13 +38,6 @@ type SubmitCooldown = {
   cause: ApiError
 }
 
-function generateRequestId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
-}
-
 type PendingRequest = {
   id: string
   accountId?: string
@@ -38,9 +45,46 @@ type PendingRequest = {
   source: string
 }
 
+const ALL_SLOTS: readonly { mode: ProblemMode; language: Language; key: EditorSlot }[] = [
+  { mode: 'stdin_stdout', language: 'python', key: 'stdin_stdout:python' },
+  { mode: 'stdin_stdout', language: 'go', key: 'stdin_stdout:go' },
+  { mode: 'function', language: 'python', key: 'function:python' },
+  { mode: 'function', language: 'go', key: 'function:go' },
+]
+
+const ACM_DEFAULT_PYTHON = 'import sys\n\n# 在这里读入数据并输出答案。\n'
+const ACM_DEFAULT_GO = 'package main\n\nfunc main() {\n\t// 在这里读入数据并输出答案。\n}\n'
+
+function slotKey(mode: ProblemMode, language: Language): EditorSlot {
+  return `${mode}:${language}`
+}
+
+function normalizeSupportedModes(modes?: readonly ProblemMode[]): ProblemMode[] {
+  const unique: ProblemMode[] = []
+  for (const candidate of modes ?? []) {
+    if ((candidate === 'stdin_stdout' || candidate === 'function') && !unique.includes(candidate)) {
+      unique.push(candidate)
+    }
+  }
+  return unique.length > 0 ? unique : ['stdin_stdout']
+}
+
+function pickInitialMode(supportedModes: readonly ProblemMode[]): ProblemMode {
+  if (supportedModes.length === 1) return supportedModes[0]
+  const preferred = loadPreferredMode()
+  return supportedModes.includes(preferred) ? preferred : 'function'
+}
+
+function generateRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
+
 export function CodeEditor({
   slug,
-  mode,
+  modes,
   accountId,
   defaultSource,
   goSource,
@@ -48,13 +92,13 @@ export function CodeEditor({
   samples,
   signedIn,
   restoreRequest,
-  onDirtyLanguagesChange,
+  onDirtySlotsChange,
   onLoginRequired,
   onSubmissionCreated,
   onSubmissionJudged,
 }: {
   slug: string
-  mode?: string
+  modes?: readonly ProblemMode[]
   accountId?: string
   defaultSource?: string
   goSource?: string
@@ -62,27 +106,39 @@ export function CodeEditor({
   samples?: SampleItem[]
   signedIn: boolean
   restoreRequest?: CodeRestoreRequest | null
-  onDirtyLanguagesChange?: (dirty: Record<Language, boolean>) => void
+  onDirtySlotsChange?: (dirty: Partial<Record<EditorSlot, boolean>>) => void
   onLoginRequired: () => void
   onSubmissionCreated?: (receipt: SubmissionReceipt) => void
   onSubmissionJudged?: (receipt: SubmissionReceipt) => void
 }) {
-  const isFunctionMode = mode === 'function'
-  const defaultPython = defaultSource?.trim() ? defaultSource : 'print(123)'
-  const defaultGo = goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n'
+  const supportedModes = normalizeSupportedModes(modes)
+  const isDualMode = supportedModes.length > 1
+  const singlePython = defaultSource?.trim() ? defaultSource : 'print(123)'
+  const singleGo = goSource?.trim() ? goSource : 'package main\n\nfunc main() {\n}\n'
+  const defaultSources: Record<EditorSlot, string> = {
+    'stdin_stdout:python': isDualMode ? ACM_DEFAULT_PYTHON : singlePython,
+    'stdin_stdout:go': isDualMode ? ACM_DEFAULT_GO : singleGo,
+    'function:python': singlePython,
+    'function:go': singleGo,
+  }
   const totalSamples = samples ? samples.length : sampleCount
   const hasSamples = totalSamples > 0
+  const [mode, setMode] = useState<ProblemMode>(() => pickInitialMode(supportedModes))
+  const activeMode: ProblemMode = supportedModes.includes(mode) ? mode : supportedModes[0]
+  const isFunctionMode = activeMode === 'function'
   const [sampleNumber, setSampleNumber] = useState(hasSamples ? 1 : 0)
   const [language, setLanguage] = useState<Language>('python')
   const [goMode, setGoMode] = useState<'free' | 'all'>('all')
-  const [python, setPython] = useState(() => loadCodeDraft(accountId, slug, 'python') ?? defaultPython)
-  const [go, setGo] = useState(() => loadCodeDraft(accountId, slug, 'go') ?? defaultGo)
-  const [cleanSources, setCleanSources] = useState<Record<Language, string>>(() => ({
-    python: defaultPython,
-    go: defaultGo,
+  const [sources, setSources] = useState<Record<EditorSlot, string>>(() => ({
+    'stdin_stdout:python': loadCodeDraft(accountId, slug, 'stdin_stdout', 'python') ?? defaultSources['stdin_stdout:python'],
+    'stdin_stdout:go': loadCodeDraft(accountId, slug, 'stdin_stdout', 'go') ?? defaultSources['stdin_stdout:go'],
+    'function:python': loadCodeDraft(accountId, slug, 'function', 'python') ?? defaultSources['function:python'],
+    'function:go': loadCodeDraft(accountId, slug, 'function', 'go') ?? defaultSources['function:go'],
   }))
+  const [cleanSources, setCleanSources] = useState<Record<EditorSlot, string>>(() => ({ ...defaultSources }))
   const [sourceRevision, setSourceRevision] = useState(0)
-  const source = language === 'go' ? go : python
+  const currentSlot = slotKey(activeMode, language)
+  const source = sources[currentSlot]
   const [activePanel, setActivePanel] = useState<'run' | 'submit'>('run')
   const [customInput, setCustomInput] = useState('')
   const [customInputMeta, setCustomInputMeta] = useState<{ expected?: string; truncated?: boolean }>()
@@ -91,23 +147,27 @@ export function CodeEditor({
   const [error, setError] = useState('')
   const activeRun = useRef<AbortController | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [latestSubmissions, setLatestSubmissions] = useState<Partial<Record<Language, SubmissionReceipt & { source: string }>>>({})
+  const [latestSubmissions, setLatestSubmissions] = useState<Partial<Record<EditorSlot, SubmissionReceipt & { source: string }>>>({})
   const [submissionError, setSubmissionError] = useState('')
-  const [cooldowns, setCooldowns] = useState<Partial<Record<Language, SubmitCooldown>>>({})
+  const [cooldowns, setCooldowns] = useState<Partial<Record<EditorSlot, SubmitCooldown>>>({})
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [statusErrorState, setStatusErrorState] = useState<{ id: string; message: string }>()
   const [streamGeneration, setStreamGeneration] = useState(0)
   const [syncedAccountId, setSyncedAccountId] = useState(accountId)
   const [appliedRestoreToken, setAppliedRestoreToken] = useState<number | null>(null)
   const activeSubmission = useRef(false)
-  const pendingRequests = useRef<Partial<Record<Language, PendingRequest>>>({})
-  const pythonDirty = python !== cleanSources.python
-  const goDirty = go !== cleanSources.go
-  const receipt = latestSubmissions[language]
+  const pendingRequests = useRef<Partial<Record<EditorSlot, PendingRequest>>>({})
+
+  const dirtyStdPy = sources['stdin_stdout:python'] !== cleanSources['stdin_stdout:python']
+  const dirtyStdGo = sources['stdin_stdout:go'] !== cleanSources['stdin_stdout:go']
+  const dirtyFnPy = sources['function:python'] !== cleanSources['function:python']
+  const dirtyFnGo = sources['function:go'] !== cleanSources['function:go']
+
+  const receipt = latestSubmissions[currentSlot]
   const isSystemError = Boolean(receipt && (receipt.state === 'failed' || receipt.verdict === 'SE'))
   const alreadySubmitted = receipt?.source === source && !isSystemError
   const canRetrySystemError = isSystemError && receipt?.source === source
-  const activeCooldown = cooldowns[language]
+  const activeCooldown = cooldowns[currentSlot]
   const cooldownSeconds = activeCooldown ? Math.max(0, Math.ceil((activeCooldown.until - nowMs) / 1000)) : 0
   const displayedSubmissionError = cooldownSeconds > 0 && activeCooldown
     ? describeSubmissionError(activeCooldown.cause, cooldownSeconds)
@@ -133,73 +193,78 @@ export function CodeEditor({
           ? '重新提交'
           : '提交'
 
-  // 访客原地登录时，对未编辑的语言自动恢复该账号已有草稿；副作用迁移放在 effect 中。
+  // 访客原地登录时，对未编辑的槽位自动恢复该账号已有草稿；副作用迁移放在 effect 中。
   if (syncedAccountId !== accountId) {
     setSyncedAccountId(accountId)
     if (syncedAccountId === undefined && accountId !== undefined) {
       let refreshed = false
-      const guestPython = loadCodeDraft(undefined, slug, 'python')
-      if (python === defaultPython && guestPython === undefined) {
-        const savedPython = loadCodeDraft(accountId, slug, 'python')
-        if (savedPython !== undefined) {
-          setPython(savedPython)
-          refreshed = true
+      const nextSources = { ...sources }
+      for (const slot of ALL_SLOTS) {
+        const guestDraft = loadCodeDraft(undefined, slug, slot.mode, slot.language)
+        if (sources[slot.key] === defaultSources[slot.key] && guestDraft === undefined) {
+          const saved = loadCodeDraft(accountId, slug, slot.mode, slot.language)
+          if (saved !== undefined) {
+            nextSources[slot.key] = saved
+            refreshed = true
+          }
         }
       }
-      const guestGo = loadCodeDraft(undefined, slug, 'go')
-      if (go === defaultGo && guestGo === undefined) {
-        const savedGo = loadCodeDraft(accountId, slug, 'go')
-        if (savedGo !== undefined) {
-          setGo(savedGo)
-          refreshed = true
-        }
+      if (refreshed) {
+        setSources(nextSources)
+        setSourceRevision((n) => n + 1)
       }
-      if (refreshed) setSourceRevision((n) => n + 1)
     }
   }
 
   if (restoreRequest && restoreRequest.token !== appliedRestoreToken) {
     setAppliedRestoreToken(restoreRequest.token)
-    const { language: nextLang, source: nextSource } = restoreRequest
+    const nextMode = supportedModes.includes(restoreRequest.mode) ? restoreRequest.mode : supportedModes[0]
+    const nextLang = restoreRequest.language
+    const nextSlot = slotKey(nextMode, nextLang)
+    setMode(nextMode)
     setLanguage(nextLang)
-    if (nextLang === 'go') setGo(nextSource)
-    else setPython(nextSource)
-    setCleanSources((prev) => ({ ...prev, [nextLang]: nextSource }))
+    setSources((prev) => ({ ...prev, [nextSlot]: restoreRequest.source }))
+    setCleanSources((prev) => ({ ...prev, [nextSlot]: restoreRequest.source }))
     setSourceRevision((n) => n + 1)
     setResult(undefined)
     setError('')
     setSubmissionError('')
     setCooldowns((prev) => {
-      if (prev[nextLang]?.kind !== 'duplicate') return prev
+      if (prev[nextSlot]?.kind !== 'duplicate') return prev
       const next = { ...prev }
-      delete next[nextLang]
+      delete next[nextSlot]
       return next
     })
   }
 
   useEffect(() => {
-    onDirtyLanguagesChange?.({ python: pythonDirty, go: goDirty })
-  }, [goDirty, onDirtyLanguagesChange, pythonDirty])
+    onDirtySlotsChange?.({
+      'stdin_stdout:python': dirtyStdPy,
+      'stdin_stdout:go': dirtyStdGo,
+      'function:python': dirtyFnPy,
+      'function:go': dirtyFnGo,
+    })
+  }, [dirtyFnGo, dirtyFnPy, dirtyStdGo, dirtyStdPy, onDirtySlotsChange])
 
   useEffect(() => {
     if (!accountId) return
-    const guestPython = loadCodeDraft(undefined, slug, 'python')
-    if (guestPython !== undefined) {
-      saveCodeDraft(accountId, slug, 'python', guestPython, defaultPython)
-      clearCodeDraft(undefined, slug, 'python')
+    for (const slot of ALL_SLOTS) {
+      const guestDraft = loadCodeDraft(undefined, slug, slot.mode, slot.language)
+      if (guestDraft !== undefined) {
+        saveCodeDraft(accountId, slug, slot.mode, slot.language, guestDraft, defaultSources[slot.key])
+        clearCodeDraft(undefined, slug, slot.mode, slot.language)
+      }
     }
-    const guestGo = loadCodeDraft(undefined, slug, 'go')
-    if (guestGo !== undefined) {
-      saveCodeDraft(accountId, slug, 'go', guestGo, defaultGo)
-      clearCodeDraft(undefined, slug, 'go')
-    }
-  }, [accountId, defaultGo, defaultPython, slug])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId, slug])
 
   useEffect(() => {
     if (!restoreRequest) return
-    const defaultForLang = restoreRequest.language === 'go' ? defaultGo : defaultPython
-    saveCodeDraft(accountId, slug, restoreRequest.language, restoreRequest.source, defaultForLang)
-  }, [accountId, defaultGo, defaultPython, restoreRequest, slug])
+    const nextMode = supportedModes.includes(restoreRequest.mode) ? restoreRequest.mode : supportedModes[0]
+    const key = slotKey(nextMode, restoreRequest.language)
+    saveCodeDraft(accountId, slug, nextMode, restoreRequest.language, restoreRequest.source, defaultSources[key])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId, restoreRequest, slug])
 
   const hasActiveCooldown = Object.values(cooldowns).some((entry) => entry && entry.until > nowMs)
   useEffect(() => {
@@ -209,8 +274,8 @@ export function CodeEditor({
       setNowMs(now)
       setCooldowns((prev) => {
         let changed = false
-        const next: Partial<Record<Language, SubmitCooldown>> = {}
-        for (const key of Object.keys(prev) as Language[]) {
+        const next: Partial<Record<EditorSlot, SubmitCooldown>> = {}
+        for (const key of Object.keys(prev) as EditorSlot[]) {
           const entry = prev[key]
           if (entry && entry.until > now) next[key] = entry
           else if (entry) changed = true
@@ -240,7 +305,7 @@ export function CodeEditor({
       setStatusErrorState((previous) => (previous?.id === id ? undefined : previous))
       setLatestSubmissions((previous) => {
         const updated = { ...previous }
-        for (const key of Object.keys(updated) as Language[]) {
+        for (const key of Object.keys(updated) as EditorSlot[]) {
           const entry = updated[key]
           if (entry?.id === id) updated[key] = { ...next, source: entry.source }
         }
@@ -272,19 +337,19 @@ export function CodeEditor({
     const customExpected = overrides ? overrides.expected : customInputMeta?.expected
     const body = language === 'go'
       ? isGoSamples
-        ? { source, language, slug }
+        ? { source, language, slug, mode: activeMode }
         : isFunctionMode
-          ? { source, language, slug, customInput: true, ...(stdin !== '' ? { stdin } : {}) }
+          ? { source, language, slug, mode: activeMode, customInput: true, ...(stdin !== '' ? { stdin } : {}) }
           : stdin !== ''
-            ? { source, language, stdin }
-            : { source, language }
+            ? { source, language, mode: activeMode, stdin }
+            : { source, language, mode: activeMode }
       : isPythonSample
-        ? { source, slug, sampleNumber }
+        ? { source, slug, mode: activeMode, sampleNumber }
         : isFunctionMode
-          ? { source, language, slug, customInput: true, ...(stdin !== '' ? { stdin } : {}) }
+          ? { source, language, slug, mode: activeMode, customInput: true, ...(stdin !== '' ? { stdin } : {}) }
           : stdin !== ''
-            ? { source, stdin }
-            : { source }
+            ? { source, mode: activeMode, stdin }
+            : { source, mode: activeMode }
     setActivePanel('run')
     setPending(true)
     setResult(undefined)
@@ -345,33 +410,36 @@ export function CodeEditor({
     activeSubmission.current = true
     setSubmitting(true)
     setSubmissionError('')
-    const pendingReq = pendingRequests.current[language]
+    const submitSlot = currentSlot
+    const submitMode = activeMode
+    const submitLang = language
+    const pendingReq = pendingRequests.current[submitSlot]
     const requestId = pendingReq
       && pendingReq.accountId === accountId
       && pendingReq.slug === slug
       && pendingReq.source === source
       ? pendingReq.id
       : generateRequestId()
-    pendingRequests.current[language] = { id: requestId, accountId, slug, source }
+    pendingRequests.current[submitSlot] = { id: requestId, accountId, slug, source }
     try {
       const response = await authorizedRequest<SubmissionReceipt>('/v1/submissions', {
         method: 'POST',
-        body: { slug, language, source, requestId },
+        body: { slug, mode: submitMode, language: submitLang, source, requestId },
       })
       if (!response?.id) {
         setSubmissionError('服务未返回提交编号，暂时无法确认提交结果。')
         return
       }
-      delete pendingRequests.current[language]
+      delete pendingRequests.current[submitSlot]
       setLatestSubmissions((previous) => ({
         ...previous,
-        [language]: { ...response, source },
+        [submitSlot]: { ...response, source },
       }))
-      setCleanSources((prev) => ({ ...prev, [language]: source }))
+      setCleanSources((prev) => ({ ...prev, [submitSlot]: source }))
       setCooldowns((prev) => {
-        if (prev[language]?.kind !== 'duplicate') return prev
+        if (prev[submitSlot]?.kind !== 'duplicate') return prev
         const next = { ...prev }
-        delete next[language]
+        delete next[submitSlot]
         return next
       })
       setStatusErrorState(undefined)
@@ -382,7 +450,7 @@ export function CodeEditor({
     } catch (cause) {
       const retryable = cause instanceof NetworkError || (cause instanceof ApiError && cause.status >= 500)
       if (!retryable) {
-        delete pendingRequests.current[language]
+        delete pendingRequests.current[submitSlot]
       }
       if (cause instanceof ApiError && cause.status === 401) {
         onLoginRequired()
@@ -392,7 +460,7 @@ export function CodeEditor({
         setNowMs(now)
         setCooldowns((prev) => ({
           ...prev,
-          [language]: { until: now + cause.retryAfterSeconds! * 1000, kind, cause },
+          [submitSlot]: { until: now + cause.retryAfterSeconds! * 1000, kind, cause },
         }))
         setSubmissionError('')
       } else {
@@ -437,19 +505,18 @@ export function CodeEditor({
           </div>
         </header>
         <SourceEditor
-          key={`${language}:${sourceRevision}`}
+          key={`${currentSlot}:${sourceRevision}`}
           language={language}
           initialSource={source}
           readOnly={pending || submitting}
           onChange={(nextSource) => {
-            const defaultForLang = language === 'go' ? defaultGo : defaultPython
-            ;(language === 'go' ? setGo : setPython)(nextSource)
-            saveCodeDraft(accountId, slug, language, nextSource, defaultForLang)
+            setSources((prev) => ({ ...prev, [currentSlot]: nextSource }))
+            saveCodeDraft(accountId, slug, activeMode, language, nextSource, defaultSources[currentSlot])
             setSubmissionError('')
             setCooldowns((prev) => {
-              if (prev[language]?.kind !== 'duplicate') return prev
+              if (prev[currentSlot]?.kind !== 'duplicate') return prev
               const next = { ...prev }
-              delete next[language]
+              delete next[currentSlot]
               return next
             })
           }}
@@ -457,8 +524,9 @@ export function CodeEditor({
           onSubmitShortcut={() => { void submit() }}
         />
         <RunOptions
+          modes={supportedModes}
+          mode={activeMode}
           language={language}
-          isFunctionMode={isFunctionMode}
           sampleNumber={sampleNumber}
           goMode={goMode}
           hasSamples={hasSamples}
@@ -468,12 +536,22 @@ export function CodeEditor({
           customInputTruncated={customInputMeta?.truncated}
           pending={pending}
           submitting={submitting}
+          onModeChange={(nextMode) => {
+            const nextSlot = slotKey(nextMode, language)
+            setMode(nextMode)
+            savePreferredMode(nextMode)
+            setResult(undefined)
+            setError('')
+            setSubmissionError('')
+            setActivePanel(latestSubmissions[nextSlot] ? 'submit' : 'run')
+          }}
           onLanguageChange={(nextLanguage) => {
+            const nextSlot = slotKey(activeMode, nextLanguage)
             setLanguage(nextLanguage)
             setResult(undefined)
             setError('')
             setSubmissionError('')
-            setActivePanel(latestSubmissions[nextLanguage] ? 'submit' : 'run')
+            setActivePanel(latestSubmissions[nextSlot] ? 'submit' : 'run')
           }}
           onSampleNumberChange={(next) => {
             setSampleNumber(next)

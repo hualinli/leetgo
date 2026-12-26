@@ -11,7 +11,7 @@ const problemDetail = {
   title: '两数之和',
   difficulty: 'DIFFICULTY_EASY',
   statementMd: '求两个整数之和。',
-  mode: 'stdin_stdout',
+  modes: ['stdin_stdout'],
   timeLimitMs: 1000,
   memoryLimitKb: 262144,
   samples: [{ input: '1 2', expectedOutput: '3' }],

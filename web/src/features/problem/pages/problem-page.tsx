@@ -7,13 +7,14 @@ import { TabButton } from '../../../components/ui/tabs'
 import { cn } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
 import type { Problem } from '../api'
-import type { CodeRestoreRequest } from '../components/code-editor'
+import type { CodeRestoreRequest, EditorSlot } from '../components/code-editor'
 import { ProblemMarkdown } from '../components/markdown'
 import { ProblemStatusBadge } from '../components/problem-status-badge'
 import type { Language } from '../components/source-editor'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
 import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
+import type { ProblemMode } from '../submission'
 import { invalidateProblemSubmissions } from '../submission-queries'
 
 const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
@@ -60,14 +61,14 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const navigate = useNavigate()
   const accountId = session.data?.id
   const [editorIdentity, setEditorIdentity] = useState({ accountId, revision: 0 })
-  const [dirtyLanguages, setDirtyLanguages] = useState<Record<Language, boolean>>({ python: false, go: false })
+  const [dirtySlots, setDirtySlots] = useState<Partial<Record<EditorSlot, boolean>>>({})
   const [restoreRequest, setRestoreRequest] = useState<CodeRestoreRequest | null>(null)
   const restoreCounterRef = useRef(0)
   const [previousSlug, setPreviousSlug] = useState(problem.slug)
   if (previousSlug !== problem.slug) {
     setPreviousSlug(problem.slug)
     setRestoreRequest(null)
-    setDirtyLanguages({ python: false, go: false })
+    setDirtySlots({})
   }
   if (editorIdentity.accountId !== accountId) {
     // 保留访客登录时的草稿，切换离开已登录账号时清理其编辑状态。
@@ -75,15 +76,22 @@ export function ProblemPage({ problem }: { problem: Problem }) {
     setEditorIdentity({ accountId, revision: editorIdentity.revision + (switchedAccount ? 1 : 0) })
     if (switchedAccount) {
       setRestoreRequest(null)
-      setDirtyLanguages({ python: false, go: false })
+      setDirtySlots({})
     }
   }
-  const handleDirtyLanguagesChange = useCallback((next: Record<Language, boolean>) => {
-    setDirtyLanguages((prev) => (prev.python === next.python && prev.go === next.go ? prev : next))
+  const handleDirtySlotsChange = useCallback((next: Partial<Record<EditorSlot, boolean>>) => {
+    setDirtySlots((prev) => (
+      prev['stdin_stdout:python'] === next['stdin_stdout:python']
+      && prev['stdin_stdout:go'] === next['stdin_stdout:go']
+      && prev['function:python'] === next['function:python']
+      && prev['function:go'] === next['function:go']
+        ? prev
+        : next
+    ))
   }, [])
-  function handleRestoreSubmission(language: Language, source: string) {
+  function handleRestoreSubmission(mode: ProblemMode, language: Language, source: string) {
     restoreCounterRef.current += 1
-    setRestoreRequest({ token: restoreCounterRef.current, language, source })
+    setRestoreRequest({ token: restoreCounterRef.current, mode, language, source })
   }
   const tabKey = `${problem.slug}:${accountId ?? ''}`
   const [selectedTabState, setSelectedTabState] = useState<{ key: string; tab: ProblemTab }>({
@@ -93,9 +101,9 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const activeTab: ProblemTab = selectedTabState.key === tabKey ? selectedTabState.tab : 'statement'
   const statusQuery = useProblemStatus(problem.slug, accountId)
   const problemStatus = accountId ? statusQuery.data : undefined
-  const hasProblemSamples = problem.mode === 'stdin_stdout' || problem.mode === 'function'
-  const sampleCount = hasProblemSamples ? (problem.samples?.length ?? 0) : 0
-  const modeLabel = problem.mode === 'function' ? '核心代码' : '标准输入输出'
+  const supportedModes: ProblemMode[] = problem.modes?.length ? problem.modes : ['stdin_stdout']
+  const sampleCount = problem.samples?.length ?? 0
+  const modeLabel = supportedModes.includes('function') ? '核心代码 / ACM' : '标准输入输出'
   const [split, setSplit] = useState(readStoredSplit)
   const [dragging, setDragging] = useState(false)
   const splitContainerRef = useRef<HTMLDivElement>(null)
@@ -220,7 +228,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 key={tabKey}
                 slug={problem.slug}
                 accountId={accountId}
-                dirtyLanguages={dirtyLanguages}
+                dirtySlots={dirtySlots}
                 onRestoreSubmission={handleRestoreSubmission}
                 onLoginRequired={openLogin}
               />
@@ -273,15 +281,15 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             <CodeEditor
               key={`${problem.slug}/${editorIdentity.revision}`}
               slug={problem.slug}
-              mode={problem.mode}
+              modes={supportedModes}
               accountId={accountId}
               defaultSource={problem.templates?.python}
               goSource={problem.templates?.go}
               sampleCount={sampleCount}
-              samples={hasProblemSamples ? problem.samples : undefined}
+              samples={problem.samples}
               signedIn={Boolean(accountId)}
               restoreRequest={restoreRequest}
-              onDirtyLanguagesChange={handleDirtyLanguagesChange}
+              onDirtySlotsChange={handleDirtySlotsChange}
               onLoginRequired={openLogin}
               onSubmissionCreated={() => {
                 void invalidateProblemSubmissions(queryClient)
