@@ -129,22 +129,22 @@
 
 ---
 
-## M2.7：LeetCode 核心代码模式（`function` 模式）
+## M2.7：一题双模式（ACM + LeetCode 核心代码模式）
 
-目标：在保留现有 `stdin_stdout`（ACM）模式完整兼容的前提下，新增面向核心代码刷题的 `function` 模式，用户只需补全目标函数即可试跑与正式提交。
+目标：每道题默认支持 `stdin_stdout`（ACM）模式，同时可按需开启 `function`（核心代码）模式，**统一以单一 ACM 纯文本 `test_case` 作为唯一真源**（JSON 对用户透明），用户可在同一题内自由切换模式并共享统一的 `user_problem_status`。
 
 ### Feature 清单
 
-1. **数据层与内部契约**：`problem_version` 新增 `drivers jsonb NOT NULL DEFAULT '{}'`（仅服务端持有，绝不通过公开 `Problem` 返回给浏览器），与 `contract_json->>'mode'`（`'stdin_stdout' | 'function'`）配合实现不可变版本快照。新增仅在 `core` 内部注册的 `InternalProblemService.GetProblemRunConfig` 供 `api` 试跑网关获取模式、样例与 `drivers`；`InternalSubmissionService.GetJudgeTask` 补充 `driver` 字段。
+1. **数据层与内部契约**：迁移 `000018_dual_mode` 将 `problem_version.contract_json` 升级为 `modes` 数组（`["stdin_stdout"]` 或 `["stdin_stdout", "function"]`），并在 `submission` 表新增 `mode` 字段；`problem_version.drivers`（仅服务端持有，绝不通过公开 `Problem` 返回给浏览器）仅在 `s.mode = 'function'` 时由 `GetJudgeTask` 返回。公开 `Problem` / `AdminProblem` 暴露 `modes`；`POST /v1/runs` 与 `POST /v1/submissions` 均携带 `mode`（并纳入 Redis 10s 防重指纹与 `request_id` 冲突校验）。
 2. **沙箱执行脚手架（`internal/judge` + `docker/go-judge`）**：
    * **Python**：通过 `main.py` 脚手架重定向用户 `sys.stdout` 到 `sys.stderr`，先预编译 `solution.py` 将 `SyntaxError` 稳定映射为 `CE`，按需注入 `driver.PRELUDE`（如 `ListNode`）后调用 `driver.run(_mod, stdin)` 并输出返回值到真实 stdout。
    * **Go**：镜像预热补充 `encoding/json` 并将编译命令扩展为 `go build -p 2 -o main ./*.go`；通过 `leetgo_main.go` 重定向 `os.Stdout` 到 `os.Stderr` 后调用 `leetgoRun(raw)`；用户代码省略 `package` 声明时自动前置 `package main` 与 `//line solution.go:1` 保留原始报错行号。
-3. **试跑与后台管理**：`RunSampleRequest` 新增 `custom_input` 支持携带题目 `driver` 运行自定义参数；`/admin` 支持创建 `function` 模式题目（必填 Python / Go 模板与 Driver）以及在新版本中更新 `templates` / `drivers`。
-4. **种子题与前端**：`db/seed/problems.sql` 保持原有 28 道 ACM 题不变，新增 2 道 `function` 示例题（`lc-two-sum` 与带 `ListNode` 链表的 `lc-reverse-linked-list`）；模板与用例统一遵循 LeetCode 规范（Python 使用 `class Solution:` + 驼峰方法名，Go 使用顶层驼峰 `func` 且不写 `package main`，用例输入/期望采用紧凑 JSON）；题目页展示模式标签并适配「自定义输入」试跑与失败用例重跑。
+3. **试跑与后台管理**：`RunSampleRequest` 支持 `mode` 与 `custom_input`；`/admin` 使用「同时开启核心代码（LeetCode）模式」复选框（`enableFunctionMode`），支持创建双模式题或在改版时按 `update_mask` 动态开关核心代码模式（关闭时自动清空新版本的 `drivers`，历史提交仍按旧版本判题）。
+4. **种子题与前端**：`db/seed/problems.sql` 移除重复的 `lc-two-sum` / JSON 版 `lc-reverse-linked-list`，将 `range-sum-queries` 与 `two-sum` 升级为双模式，并新增纯 ACM 文本用例的双模式 `reverse-linked-list`（共 29 题，其中 3 道双模式）；前端支持题目页切换「核心代码 / ACM」，草稿（`v2`）、提交状态、冷却与 `requestId` 按 `mode:language` 槽位隔离，提交历史展示模式标签并支持恢复对应模式槽位。
 
 ### 验收标准
 
-* 原有 `stdin_stdout`（ACM）题目试跑、提交与后台管理回归不受影响；
+* 仅 ACM 题目拒绝 `mode=function` 的试跑与提交；双模式题目在同一套 ACM 纯文本用例下，两种模式均可独立完成试跑、提交与判题；
 * `function` 模式下 Python / Go 的 `AC`、`WA`、`CE`（精确行号）、`RE`、调试输出隔离（`print` / `fmt.Println` 落到 `stderr` 不污染判定）以及自定义数据结构（`ListNode`）均通过真机 `go-judge` 回归验证；
 * 公开 `GET /v1/problems/{slug}` 不返回 `drivers`；`api` 试跑、`judge-worker` 正式判题和 `make test-pg` 全部通过。
 

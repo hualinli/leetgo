@@ -110,8 +110,8 @@ sequenceDiagram
 ### 3.4 防重复提交、限流与请求幂等（已落地）
 
 * `api` 网关对 `POST /v1/submissions` 在鉴权与前置参数校验（含可选 `request_id`：`^[A-Za-z0-9_-]{1,64}$`）之后、调用 `core` 之前，通过单条 Redis Lua 脚本原子执行：
-  1. **同 `request_id` 幂等重试放行**（`judge:submit-req:<user_id>:<request_id>`，TTL 与限流窗口一致）：命中直接放行至 `core`（不触发 429 防重，也不重复扣减配额），由 PostgreSQL `(user_id, request_id)` 部分唯一索引返回原提交；同一 `request_id` 携带不同题目/语言/源码时返回 `409 ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT`；
-  2. **10 秒同代码防重**（`judge:submit-debounce:<user_id>:<sha256>`，指纹对带长度前缀的 `slug | lang | normalize(source)` 计算，`normalize` 统一换行符并裁剪行尾空白、保留注释与空行）：命中返回 `429 ERROR_REASON_SUBMISSION_DUPLICATE` + `Retry-After`，且**不扣减**限流配额；
+  1. **同 `request_id` 幂等重试放行**（`judge:submit-req:<user_id>:<request_id>`，TTL 与限流窗口一致）：命中直接放行至 `core`（不触发 429 防重，也不重复扣减配额），由 PostgreSQL `(user_id, request_id)` 部分唯一索引返回原提交；同一 `request_id` 携带不同题目/模式/语言/源码时返回 `409 ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT`；
+  2. **10 秒同代码防重**（`judge:submit-debounce:<user_id>:<sha256>`，指纹对带长度前缀的 `slug | mode | lang | normalize(source)` 计算，`normalize` 统一换行符并裁剪行尾空白、保留注释与空行）：命中返回 `429 ERROR_REASON_SUBMISSION_DUPLICATE` + `Retry-After`，且**不扣减**限流配额；
   3. **按用户 10 次/分钟限流**（`judge:submit-rate:<user_id>`）：超限返回 `429 ERROR_REASON_SUBMISSION_RATE_LIMITED` + `Retry-After`；
   4. **失败回滚与兜底**：下游 `core` 报错时按 token Compare-And-Delete 释放防重锁；仅在 400–499（非 409）时释放 `request_id` 占位（5xx/超时保留以便重试穿透）；Redis 不可用时 fail-closed 返回 `503`。
 * **长时间 `queued` 巡检与对账**（`internal/submission/queue/reconciler.go`）：`core` 每 30 秒只读扫描超过 2 分钟仍处于 `queued` 的记录，并通过 AMQP `QueueDeclarePassive` 检查主队列与死信队列深度和消费者数。未发布任务仅唤醒 Outbox 补投；已发布任务按 `broker_unreachable` / `no_consumers` / `queue_backlog` / `suspected_lost_or_stuck` 分级告警日志，**绝不凭等待时间自动重投**。
@@ -152,9 +152,9 @@ sequenceDiagram
 * **Go**：执行镜像在构建期预热常用标准库（含 `encoding/json`）到只读目录 `/usr/local/share/leetgo-go-cache`；编译脚本每次将只读缓存复制到本次沙箱工作目录的 `GOCACHE`（兼顾编译速度与请求隔离），以 `go build -p 2 -o main ./*.go`（`CGO_ENABLED=0`、禁用网络与外部依赖）编译一次后复用 `fileId` 执行各用例，运行时设 `GOMAXPROCS=2`。
 * **Python 3**：直接用 `python3` 执行源码，不单独做 `py_compile`，首个用例出现 `SyntaxError / IndentationError / TabError` 判 `CE`。
 
-### 4.4 核心代码模式（`function` 模式）
+### 4.4 一题双模式与核心代码脚手架（`function` 模式）
 
-在默认 `stdin_stdout`（ACM）模式之外，题目版本可配置 `mode = "function"` 并在 `problem_version.drivers` 保存按语言索引的驱动代码（仅服务端读取，公开详情不返回）。试跑支持 `custom_input=true`（携带 `slug` 与 `stdin` 执行单次参数）。
+每道题默认支持 `stdin_stdout`（ACM）模式；在 `problem_version.contract_json->'modes'` 中包含 `"function"` 并配置 `problem_version.drivers`（仅服务端读取，公开详情不返回）后，同一题可同时支持核心代码模式。两种模式共享**同一份 ACM 纯文本 `test_case`**；试跑与提交均携带 `mode`（仅当 `submission.mode = 'function'` 时 `GetJudgeTask` 返回 `driver`），试跑支持 `custom_input=true` 按样例文本格式执行单次输入。
 
 * **Python**：`CopyIn` 包含 `main.py`（固定脚手架）、`driver.py` 与 `solution.py`。脚手架先保存真实 `_real_stdout` 并将 `sys.stdout` 重定向到 `sys.stderr`，再预编译 `solution.py`（捕获 `SyntaxError` 以 `traceback.print_exc(limit=0)` 输出并 `sys.exit(2)`，确保 `isPythonSyntaxError` 稳定判 `CE`）；随后导入 `driver`，将可选的 `driver.PRELUDE`（如 `ListNode`）注入用户模块命名空间并执行 `driver.run(_mod, sys.stdin.read())`，最后把返回值写回 `_real_stdout`。
 * **Go**：`CopyIn` 包含 `leetgo_main.go`（固定脚手架）、`driver.go` 与 `solution.go`。用户代码若省略 `package` 声明，自动前置 `package main` 与 `//line solution.go:1` 保留原始报错行号。脚手架重定向 `os.Stdout` 到 `os.Stderr` 后调用 `leetgoRun(string(raw))`，出错输出到 `os.Stderr` 并 `os.Exit(1)`，成功将返回值写回真实 stdout。
@@ -169,7 +169,7 @@ sequenceDiagram
 | **Python Driver** | 每次执行通过 `mod.Solution().<method>(...)` 新建实例以隔离状态；需先校验 `Solution` 类与目标方法存在；自定义类型（如 `ListNode`、`TreeNode`）经 `PRELUDE = {"ListNode": ListNode}` 注入用户模块命名空间 |
 | **Go 模板** | 统一使用顶层驼峰函数（如 `func twoSum(nums []int, target int) []int`），不写 `package main`（由执行器自动前置 `package main` 与 `//line solution.go:1`） |
 | **Go Driver** | 声明 `package main`，实现 `func leetgoRun(raw string) (string, error)`，并在同包内定义 `ListNode` 等自定义结构体 |
-| **测试用例格式** | `test_case.input` 多参数按行存放 JSON 值；`test_case.expected` 存放紧凑 JSON（无多余空格，如 `"[0,1]"`）；顺序无关的返回值由 Driver 规范化排序后输出；指针结构（链表/树）由 Driver 做成环检测后再序列化 |
+| **测试用例格式** | 两种模式共享同一份 ACM 纯文本 `test_case.input` 与 `test_case.expected`（JSON 对用户透明）；Driver 负责解析纯文本输入、调用用户函数并将结果格式化为期望的纯文本输出；顺序无关的返回值由 Driver 规范化排序；指针结构（链表/树）由 Driver 做成环检测后再序列化 |
 
 ---
 

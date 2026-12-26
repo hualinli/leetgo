@@ -66,14 +66,14 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 
 ---
 
-## M2.7：LeetCode 核心代码模式（已完成）
+## M2.7：一题双模式（ACM + 核心代码，已完成重构）
 
-详见 [`roadmap.md`](roadmap.md#m27leetcode-核心代码模式function-模式)。
+详见 [`roadmap.md`](roadmap.md#m27一题双模式acm--leetcode-核心代码模式)。
 
-* [x] 数据层与契约：`000016_problem_drivers` 迁移、`InternalProblemService.GetProblemRunConfig`、`GetJudgeTask.driver`、`custom_input` 与管理员模板/Driver 管理
-* [x] 沙箱执行器：`docker/go-judge` 预热 `encoding/json` 与多文件构建，`internal/judge` 支持 Python / Go `function` 脚手架与调试输出隔离
-* [x] 种子题与前端：新增 `lc-two-sum` 与 `lc-reverse-linked-list` 示例题，适配题目页与 `/admin` 后台
-* [x] 测试验证：`go test` / `-race`、前端检查、`make test-pg`、`make test-judge` 与种子脚本幂等验证
+* [x] 数据层与契约：`000018_dual_mode` 迁移将 `contract_json` 升级为 `modes` 数组并为 `submission` 增加 `mode` 列；`POST /v1/runs` / `POST /v1/submissions`、防重指纹及 `request_id` 冲突校验均携带 `mode`；`GetJudgeTask` 仅在 `s.mode = 'function'` 时下发 `driver`
+* [x] 沙箱执行器：`docker/go-judge` 预热 `encoding/json` 与多文件构建，`internal/judge` 支持 Python / Go `function` 脚手架与调试输出隔离（双模式重构零改动）
+* [x] 种子题与前端：`range-sum-queries`、`two-sum` 升级为双模式并新增纯 ACM 文本用例的 `reverse-linked-list`（共 29 题）；题目页支持切换「核心代码 / ACM」且按 `mode:language` 隔离草稿/状态/冷却，`/admin` 使用复选框动态开关核心代码模式
+* [x] 测试验证：`go test` / `-race`、前端检查、`make test-pg`、`make test-judge` 与 Redis 防重隔离验证
 
 ---
 
