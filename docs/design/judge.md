@@ -69,7 +69,7 @@ sequenceDiagram
   * 影响行数为 0 说明已被先前的投递写过终态，`core` 不覆盖也不会触发状态表写入，且仍返回成功确认供 Worker 安全 ACK。
 * **终态推送**：
   * PostgreSQL 成功写入 `judged` 或 `failed` 后，`core` 异步向 Redis Pub/Sub 按提交 ID 广播通知。重复回写不广播，Redis 发布失败不影响裁决。
-  * `GET /v1/submissions/{id}/events` 使用 Bearer Token，沿用详情接口的归属校验。已终态直接发送 `terminal` 事件并结束，排队时等待 Redis 确认订阅后再读一次 `core`。事件的 `data` 是详情接口同格式的 JSON。当前每条 SSE 连接各自 `SUBSCRIBE` 一个按提交 ID 命名的频道（`internal/submission/events`），go-redis 会为每个订阅占用一条独立连接，因此 Redis 连接数随并发 SSE 线性增长，演进方向是每个 `api` 实例单订阅 + 进程内扇出。
+  * `GET /v1/submissions/{id}/events` 使用 Bearer Token，沿用详情接口的归属校验。已终态直接发送 `terminal` 事件并结束，排队时等待 Redis 确认订阅后再读一次 `core`。事件的 `data` 是详情接口同格式的 JSON。当前在 `internal/submission/events` 内实现**实例级单订阅扇出 Hub**：每个 `api` 进程仅向 Redis 订阅一条共享频道 `leetgo:submission:terminal`（占用 1 条独立连接），再按 `submission_id` 在内存中精准扇出给等待中的 SSE 连接；Redis 断连时立刻关闭全部本地订阅通道，触发上层重查数据库终态。压测前后对比见 [2026-12-26 报告](../benchmark/2026-12-26-m2.5-benchmark-and-fault-injection.md#45-s4-sse-优化前后对比h3)。
   * 等待期间每 10 秒发送注释心跳，默认等待 20 秒后再查一次状态并结束连接。Redis 订阅失败时立即结束流，订阅中断时先查一次状态再结束。浏览器断线后先查详情，仍未完成时退避重连。反向代理需关闭该端点的响应缓冲。
 
 ---

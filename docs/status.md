@@ -25,12 +25,12 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 * [x] Compose `app` 全栈编排（含 Nginx 前端容器 `web`、独立迁移、后端及全部健康检查探针）
 * [x] 执行器加固与端口隔离：`go-judge` 锁定 `sha256` digest、开启 `-auth-token` 与 `-tmp-fs-param=size=64m,nr_inodes=4096`，宿主机端口仅绑定 `127.0.0.1`、`core` 与两个 Worker 不暴露宿主机端口（满载干扰压测验证随下一步压测进行）
 * [x] [GitHub Actions CI 配置](../.github/workflows/ci.yml)：Go、PostgreSQL / Redis / RabbitMQ、Proto 与生成物、Web 四组并行检查
-* [ ] 在 GitHub 上验证首次 CI 运行及 PR 兼容性检查
+* [ ] 在 GitHub 上验证首次 CI 运行及 PR 兼容性检查（已配置 `origin` 并通过本地 `make all && git diff --exit-code` 预检，待你在终端完成 `git push -u origin main` 认证推送）
 * [x] 容器化全栈端到端验收：经 Nginx `http://127.0.0.1:5173` 完成注册 → 试跑（Python / Go）→ 提交 → SSE 实时收到终态
 * [x] `core` 只迁移不启动的迁移入口与生产迁移步骤
 * [x] Worker 消费健康检查与可观测方案确认（暂不引入 Prometheus + Grafana，复用结构化日志 + SQL + RabbitMQ API）
-* [ ] 压测与故障注入报告（至少一轮优化前后对比）
-* [ ] 为 M3 选定的题目准备标程（已有 28 道 ACM 种子题）
+* [x] 压测与故障注入报告（见 [2026-12-26 报告](benchmark/2026-12-26-m2.5-benchmark-and-fault-injection.md)，含 H3 SSE 单订阅扇出优化前后对比）
+* [x] 为 M3 选定的题目准备标程（已完成 `range-sum-queries` Go/Python 标程并过真机 `go-judge` 验证）
 * [ ] 上线演示 / 真实邮件发送 / 浏览器会话加固（暂缓，待具备服务器/域名与发信服务后再定）
 
 ---

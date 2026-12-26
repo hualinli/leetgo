@@ -27,7 +27,7 @@ $$
 | 判题并发 | `JUDGE_CONCURRENCY`，默认 2（prefetch 与槽位相同） | `cmd/judge-worker` |
 | 沙箱并行度 | `-parallelism=2` | `docker-compose.yml` |
 | Outbox 发布 | 每个 `core` 实例同时最多 2 条在等 Confirm，单次尝试超时 2s | `internal/submission/queue/dispatcher.go` |
-| SSE | 每连接独立 Redis 订阅；最长等待约 20s 后结束，前端再重连 | `internal/submission/gateway/events.go` |
+| SSE | 实例级单订阅共享频道（`leetgo:submission:terminal`）+ 内存扇出；最长等待约 20s 后结束，前端再重连 | `internal/submission/events/redis.go`、`internal/submission/gateway/events.go` |
 | 用例缓存 | 每个 worker 64MB LRU | `internal/judgeworker/cache.go` |
 
 ### 预期瓶颈（先写假设，再用数据证实或推翻）

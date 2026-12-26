@@ -71,8 +71,8 @@
 2. **CI（已配置，待远程验收）**：[GitHub Actions](../.github/workflows/ci.yml) 并行执行 Go 竞态测试与构建、PostgreSQL / Redis / RabbitMQ 集成测试、Buf 契约检查与生成物校验、前端类型检查与测试、Lint 和构建。详见[运行与部署指南](guide/deploy.md#持续集成)。
 3. **独立迁移入口（已完成）**：`core -migrate-only` 执行内嵌迁移后退出。生产环境按[独立迁移步骤](guide/deploy.md#独立迁移)先备份，再迁移，成功后以 `CORE_AUTO_MIGRATE=false` 启动服务。
 4. **可观测与 Worker 健康检查（已完成）**：已确认暂不引入 Prometheus + Grafana，复用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计；已补齐 `judge-worker` 与 `mail-worker` 的消费就绪健康检查探针（`HEALTH_ADDR` + `GET /healthz`）。
-5. **压测与故障注入**：按 [`design/benchmark.md`](design/benchmark.md) 跑提交链路、试跑、SSE 与故障注入四组场景（含资源隔离验证：判题满载时试跑和核心 API 仍满足约定目标），产出 `docs/benchmark/` 下的报告，至少完成一轮「定位瓶颈 → 优化 → 前后对比」（预期候选：Outbox 发布池排队、每条 SSE 独立 Redis 订阅）。
-6. **标程准备**：已落地 28 道种子题，为 M3 选定的题目准备标程。
+5. **压测与故障注入（已完成）**：按 [`design/benchmark.md`](design/benchmark.md) 跑完 S1～S5 全部场景与 F1/F2/F4/F5 故障注入，产出 [`benchmark/2026-12-26-m2.5-benchmark-and-fault-injection.md`](benchmark/2026-12-26-m2.5-benchmark-and-fault-injection.md)，并完成 **H3 SSE 实例级单订阅扇出优化**（200 并发下 Redis 连接数 -89.7%、`api` 内存 -54.6%、推送 P50 降至 1.5ms）。
+6. **标程准备（已完成首批）**：已落地 29 道种子题（含 3 道双模式），并为 M3 首个目标题 `range-sum-queries` 备齐 Go / Python 参考标程（`db/seed/solutions/range-sum-queries/`，已过真机 `go-judge` 回归）。
 7. **上线演示（待确认：服务器与域名）**：单机部署 + HTTPS + 演示账号；README 首屏放演示链接、提交到出结果的 GIF 与关键压测数字。
 8. **生产安全补齐（待确认）**：真实邮件发送器（SMTP 或第三方发信服务，邮件日志不打印验证码）；刷新令牌迁至 HttpOnly Cookie + CSRF 防护，或暂保留现状并补严格 CSP（前者改公开契约与前端会话层，工作量较大）。
 
