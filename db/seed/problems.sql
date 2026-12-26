@@ -770,7 +770,31 @@ $statement$),
 - $1 \le n \le 10^5$
 - $0 \le m \le 2 \times 10^5$
 - $0 \le a, b < n$
-- 输入中可能包含重复的先修关系或 $a = b$ 的自环。$statement$);
+- 输入中可能包含重复的先修关系或 $a = b$ 的自环。$statement$),
+    ('01K00000000000000000000029', '01K00000000000000000000129', 'reverse-linked-list',
+     '反转链表', 1, '["链表"]',
+     2000, 65536,
+     $statement$## 题目描述
+
+给定一个包含 $n$ 个节点的单链表，请你反转链表，并输出反转后的所有节点值。
+
+- 在 **ACM 模式**下，按输入格式读取节点数量与节点值并输出结果。
+- 在 **核心代码模式**下，判题环境已注入 `ListNode` 定义，你只需补全 `reverseList` 方法（环境会自动检测成环）。
+
+## 输入格式
+
+第一行包含一个整数 $n$，表示链表节点数。
+
+若 $n > 0$，第二行包含 $n$ 个整数，相邻整数之间用空格分隔，依次表示链表各节点的值。
+
+## 输出格式
+
+输出一行，包含反转后的 $n$ 个整数，相邻整数之间用一个空格分隔；若 $n = 0$，输出空行。
+
+## 数据范围
+
+- $0 \le n \le 5000$
+- $-5000 \le \text{node.val} \le 5000$ $statement$);
 
 INSERT INTO problem (id, slug, title, difficulty, tags, status)
 SELECT id, slug, title, difficulty, tags, 'staging'
@@ -778,13 +802,321 @@ FROM seed_problems
 ON CONFLICT (slug) DO NOTHING;
 
 INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates)
-SELECT seed.version_id, seed.id, 1, seed.statement_md, '{"mode":"stdin_stdout"}', seed.time_limit_ms, seed.memory_limit_kb,
+SELECT seed.version_id, seed.id, 1, seed.statement_md, '{"modes":["stdin_stdout"]}'::jsonb, seed.time_limit_ms, seed.memory_limit_kb,
        jsonb_build_object('python', E'import sys\n\n# 在这里读入数据并输出答案。\n',
                           'go', E'package main\n\nfunc main() {\n\t// 在这里读入数据并输出答案。\n}\n')
 FROM seed_problems seed
 JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
 WHERE p.status = 'staging' AND p.current_version_id IS NULL
 ON CONFLICT (problem_id, ver) DO NOTHING;
+
+-- 为指定种子题挂载核心代码（LeetCode）模式模板与 driver（均解析同一份 ACM 文本用例）。
+-- 仅在尚未发布（staging）时执行，确保已发布版本不可变且脚本可重复执行。
+UPDATE problem_version v
+SET contract_json = '{"modes":["stdin_stdout","function"]}'::jsonb,
+    templates = dual.templates,
+    drivers = dual.drivers
+FROM (VALUES
+    ('range-sum-queries',
+     jsonb_build_object(
+         'python', $py_tpl$class Solution:
+    def rangeSumQueries(self, nums: list[int], queries: list[list[int]]) -> list[int]:
+        pass
+$py_tpl$,
+         'go', $go_tpl$func rangeSumQueries(nums []int64, queries [][2]int) []int64 {
+	return nil
+}
+$go_tpl$
+     ),
+     jsonb_build_object(
+         'python', $py_drv$def run(mod, raw_input: str) -> str:
+    tokens = raw_input.split()
+    if len(tokens) < 2:
+        raise ValueError("输入至少需要 n 和 q 两个整数")
+    n, q = int(tokens[0]), int(tokens[1])
+    expected = 2 + n + 2 * q
+    if len(tokens) != expected:
+        raise ValueError(f"期望 {expected} 个整数，实际收到 {len(tokens)} 个")
+    nums = [int(tokens[2 + i]) for i in range(n)]
+    pos = 2 + n
+    queries = []
+    for _ in range(q):
+        queries.append([int(tokens[pos]), int(tokens[pos + 1])])
+        pos += 2
+    solution_cls = getattr(mod, "Solution", None)
+    if solution_cls is None:
+        raise ValueError("请定义 Solution 类")
+    method = getattr(solution_cls(), "rangeSumQueries", None)
+    if method is None:
+        raise ValueError("请在 Solution 类中实现 rangeSumQueries 方法")
+    ans = method(nums, queries)
+    if not isinstance(ans, (list, tuple)) or len(ans) != q:
+        raise ValueError(f"返回值必须是长度为 {q} 的整数列表")
+    return "\n".join(str(int(v)) for v in ans)
+$py_drv$,
+         'go', $go_drv$package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func leetgoRun(raw string) (string, error) {
+	fields := strings.Fields(raw)
+	if len(fields) < 2 {
+		return "", fmt.Errorf("输入至少需要 n 和 q 两个整数")
+	}
+	n, err := strconv.Atoi(fields[0])
+	if err != nil {
+		return "", fmt.Errorf("解析 n 失败: %w", err)
+	}
+	q, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return "", fmt.Errorf("解析 q 失败: %w", err)
+	}
+	if n < 0 || q < 0 || len(fields) != 2+n+2*q {
+		return "", fmt.Errorf("输入数量与 n=%d, q=%d 不匹配", n, q)
+	}
+	nums := make([]int64, n)
+	for i := range n {
+		nums[i], err = strconv.ParseInt(fields[2+i], 10, 64)
+		if err != nil {
+			return "", fmt.Errorf("解析 nums[%d] 失败: %w", i, err)
+		}
+	}
+	queries := make([][2]int, q)
+	pos := 2 + n
+	for i := range q {
+		l, err := strconv.Atoi(fields[pos])
+		if err != nil {
+			return "", fmt.Errorf("解析查询 l 失败: %w", err)
+		}
+		r, err := strconv.Atoi(fields[pos+1])
+		if err != nil {
+			return "", fmt.Errorf("解析查询 r 失败: %w", err)
+		}
+		queries[i] = [2]int{l, r}
+		pos += 2
+	}
+	ans := rangeSumQueries(nums, queries)
+	if len(ans) != q {
+		return "", fmt.Errorf("返回值长度应为 %d，实际为 %d", q, len(ans))
+	}
+	lines := make([]string, q)
+	for i, v := range ans {
+		lines[i] = strconv.FormatInt(v, 10)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+$go_drv$
+     )),
+    ('two-sum',
+     jsonb_build_object(
+         'python', $py_tpl$class Solution:
+    def twoSum(self, nums: list[int], target: int) -> list[int]:
+        pass
+$py_tpl$,
+         'go', $go_tpl$func twoSum(nums []int, target int) []int {
+	return nil
+}
+$go_tpl$
+     ),
+     jsonb_build_object(
+         'python', $py_drv$def run(mod, raw_input: str) -> str:
+    tokens = raw_input.split()
+    if len(tokens) < 2:
+        raise ValueError("输入至少需要 n 和 target 两个整数")
+    n, target = int(tokens[0]), int(tokens[1])
+    if len(tokens) != 2 + n:
+        raise ValueError(f"期望 {2 + n} 个整数，实际收到 {len(tokens)} 个")
+    nums = [int(tokens[2 + i]) for i in range(n)]
+    solution_cls = getattr(mod, "Solution", None)
+    if solution_cls is None:
+        raise ValueError("请定义 Solution 类")
+    method = getattr(solution_cls(), "twoSum", None)
+    if method is None:
+        raise ValueError("请在 Solution 类中实现 twoSum 方法")
+    ans = method(nums, target)
+    if not isinstance(ans, (list, tuple)) or len(ans) != 2:
+        raise ValueError("返回值必须是包含两个整数下标的列表")
+    a, b = sorted([int(ans[0]), int(ans[1])])
+    return f"{a} {b}"
+$py_drv$,
+         'go', $go_drv$package main
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+func leetgoRun(raw string) (string, error) {
+	fields := strings.Fields(raw)
+	if len(fields) < 2 {
+		return "", fmt.Errorf("输入至少需要 n 和 target 两个整数")
+	}
+	n, err := strconv.Atoi(fields[0])
+	if err != nil {
+		return "", fmt.Errorf("解析 n 失败: %w", err)
+	}
+	target, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return "", fmt.Errorf("解析 target 失败: %w", err)
+	}
+	if n < 0 || len(fields) != 2+n {
+		return "", fmt.Errorf("输入数量与 n=%d 不匹配", n)
+	}
+	nums := make([]int, n)
+	for i := range n {
+		nums[i], err = strconv.Atoi(fields[2+i])
+		if err != nil {
+			return "", fmt.Errorf("解析 nums[%d] 失败: %w", i, err)
+		}
+	}
+	ans := twoSum(nums, target)
+	if len(ans) != 2 {
+		return "", fmt.Errorf("返回值必须是长度为 2 的下标切片")
+	}
+	out := []int{ans[0], ans[1]}
+	sort.Ints(out)
+	return fmt.Sprintf("%d %d", out[0], out[1]), nil
+}
+$go_drv$
+     )),
+    ('reverse-linked-list',
+     jsonb_build_object(
+         'python', $py_tpl$# 节点定义已由判题环境注入：
+# class ListNode:
+#     def __init__(self, val: int = 0, next: "ListNode | None" = None): ...
+
+class Solution:
+    def reverseList(self, head: ListNode | None) -> ListNode | None:
+        pass
+$py_tpl$,
+         'go', $go_tpl$// 节点定义已由判题环境提供：
+// type ListNode struct {
+//     Val  int
+//     Next *ListNode
+// }
+
+func reverseList(head *ListNode) *ListNode {
+	return nil
+}
+$go_tpl$
+     ),
+     jsonb_build_object(
+         'python', $py_drv$class ListNode:
+    def __init__(self, val: int = 0, next=None):
+        self.val = val
+        self.next = next
+
+PRELUDE = {"ListNode": ListNode}
+
+def _build(values):
+    dummy = ListNode(0)
+    cur = dummy
+    for v in values:
+        cur.next = ListNode(v)
+        cur = cur.next
+    return dummy.next
+
+def _dump(head):
+    out = []
+    seen = set()
+    cur = head
+    while cur is not None:
+        if id(cur) in seen:
+            raise ValueError("检测到链表成环")
+        seen.add(id(cur))
+        out.append(str(cur.val))
+        cur = cur.next
+    return " ".join(out)
+
+def run(mod, raw_input: str) -> str:
+    tokens = raw_input.split()
+    if not tokens:
+        raise ValueError("输入第一行必须包含节点数 n")
+    n = int(tokens[0])
+    if n < 0 or len(tokens) != 1 + n:
+        raise ValueError(f"输入数量与 n={n} 不匹配")
+    values = [int(tokens[1 + i]) for i in range(n)]
+    head = _build(values)
+    solution_cls = getattr(mod, "Solution", None)
+    if solution_cls is None:
+        raise ValueError("请定义 Solution 类")
+    method = getattr(solution_cls(), "reverseList", None)
+    if method is None:
+        raise ValueError("请在 Solution 类中实现 reverseList 方法")
+    ans = method(head)
+    return _dump(ans)
+$py_drv$,
+         'go', $go_drv$package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type ListNode struct {
+	Val  int
+	Next *ListNode
+}
+
+func leetgoBuildList(vals []int) *ListNode {
+	dummy := &ListNode{}
+	cur := dummy
+	for _, v := range vals {
+		cur.Next = &ListNode{Val: v}
+		cur = cur.Next
+	}
+	return dummy.Next
+}
+
+func leetgoDumpList(head *ListNode) (string, error) {
+	out := []string{}
+	seen := make(map[*ListNode]struct{})
+	for cur := head; cur != nil; cur = cur.Next {
+		if _, ok := seen[cur]; ok {
+			return "", fmt.Errorf("检测到链表成环")
+		}
+		seen[cur] = struct{}{}
+		out = append(out, strconv.Itoa(cur.Val))
+	}
+	return strings.Join(out, " "), nil
+}
+
+func leetgoRun(raw string) (string, error) {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return "", fmt.Errorf("输入第一行必须包含节点数 n")
+	}
+	n, err := strconv.Atoi(fields[0])
+	if err != nil {
+		return "", fmt.Errorf("解析 n 失败: %w", err)
+	}
+	if n < 0 || len(fields) != 1+n {
+		return "", fmt.Errorf("输入数量与 n=%d 不匹配", n)
+	}
+	vals := make([]int, n)
+	for i := range n {
+		vals[i], err = strconv.Atoi(fields[1+i])
+		if err != nil {
+			return "", fmt.Errorf("解析节点值失败: %w", err)
+		}
+	}
+	ans := reverseList(leetgoBuildList(vals))
+	return leetgoDumpList(ans)
+}
+$go_drv$
+     ))
+) AS dual(slug, templates, drivers)
+JOIN seed_problems seed ON seed.slug = dual.slug
+JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
+WHERE v.id = seed.version_id AND v.problem_id = p.id
+  AND p.status = 'staging' AND p.current_version_id IS NULL;
 
 -- 仅初始化尚未发布的版本，已发布题目须通过改版更新题面与用例。
 INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
@@ -954,7 +1286,12 @@ FROM (VALUES
     ('01K000000000000000000028H1', 'course-schedule', 'hidden', 1, E'5 5\n1 0\n2 0\n3 1\n3 2\n4 3', 'YES'),
     ('01K000000000000000000028H2', 'course-schedule', 'hidden', 2, E'5 4\n1 0\n3 2\n4 3\n2 4', 'NO'),
     ('01K000000000000000000028E1', 'course-schedule', 'edge', 1, '4 0', 'YES'),
-    ('01K000000000000000000028E2', 'course-schedule', 'edge', 2, E'3 1\n2 2', 'NO')
+    ('01K000000000000000000028E2', 'course-schedule', 'edge', 2, E'3 1\n2 2', 'NO'),
+    ('01K000000000000000000029S1', 'reverse-linked-list', 'sample', 1, E'5\n1 2 3 4 5', '5 4 3 2 1'),
+    ('01K000000000000000000029S2', 'reverse-linked-list', 'sample', 2, E'2\n1 2', '2 1'),
+    ('01K000000000000000000029H1', 'reverse-linked-list', 'hidden', 1, E'5\n-5 0 5 10 -10', '-10 10 5 0 -5'),
+    ('01K000000000000000000029E1', 'reverse-linked-list', 'edge', 1, '0', ''),
+    ('01K000000000000000000029E2', 'reverse-linked-list', 'edge', 2, E'1\n42', '42')
 ) AS tc(id, slug, kind, ordinal, input, expected)
 JOIN seed_problems seed ON seed.slug = tc.slug
 JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
@@ -965,301 +1302,6 @@ ON CONFLICT DO NOTHING;
 UPDATE problem p
 SET current_version_id = v.id, status = 'published'
 FROM seed_problems seed
-JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = seed.id
-WHERE p.id = seed.id AND p.slug = seed.slug AND p.status = 'staging' AND p.current_version_id IS NULL;
-
-COMMIT;
-
--- LeetCode core-code (function) mode sample problems.
-BEGIN;
-
-CREATE TEMP TABLE seed_fn_problems (
-    id char(26) PRIMARY KEY,
-    version_id char(26) NOT NULL,
-    slug text NOT NULL,
-    title text NOT NULL,
-    difficulty smallint NOT NULL,
-    tags jsonb NOT NULL,
-    time_limit_ms integer NOT NULL,
-    memory_limit_kb integer NOT NULL,
-    statement_md text NOT NULL,
-    templates jsonb NOT NULL,
-    drivers jsonb NOT NULL
-) ON COMMIT DROP;
-
-INSERT INTO seed_fn_problems VALUES
-    ('01K00000000000000000000029', '01K00000000000000000000129', 'lc-two-sum',
-     '两数之和（核心代码模式）', 1, '["数组", "哈希表", "核心代码"]',
-     2000, 65536,
-     $statement$## 题目描述
-
-给定一个整数数组 `nums` 和一个整数目标值 `target`，请你在该数组中找出和为目标值 `target` 的那 **两个** 整数，并返回它们的数组下标。
-
-你可以假设每种输入只会对应一个答案，且不能使用两次相同的元素。判题环境会将返回的下标按升序排列后比对。
-
-## 参数与返回值格式
-
-- **输入（供样例与自定义输入测试）**：第一行是 JSON 数组 `nums`，第二行是整数 `target`。
-- **返回值**：包含两个整数下标的数组 `[i, j]`（`i != j`）。
-
-## 数据范围
-
-- $2 \le \text{nums.length} \le 10^4$
-- $-10^9 \le \text{nums}[i], \text{target} \le 10^9$
-- 只会存在一个有效答案$statement$,
-     jsonb_build_object(
-         'python', $py_tpl$class Solution:
-    def twoSum(self, nums: list[int], target: int) -> list[int]:
-        # 请返回两个下标，使 nums[i] + nums[j] == target。
-        pass
-$py_tpl$,
-         'go', $go_tpl$func twoSum(nums []int, target int) []int {
-	// 请返回两个下标，使 nums[i] + nums[j] == target。
-	return nil
-}
-$go_tpl$
-     ),
-     jsonb_build_object(
-         'python', $py_drv$import json
-
-def run(mod, raw_input: str) -> str:
-    lines = [line.strip() for line in raw_input.strip().splitlines() if line.strip()]
-    if len(lines) != 2:
-        raise ValueError("输入必须包含两行：第一行 nums JSON 数组，第二行 target 整数")
-    nums = json.loads(lines[0])
-    target = json.loads(lines[1])
-    solution_cls = getattr(mod, "Solution", None)
-    if solution_cls is None:
-        raise ValueError("请定义 Solution 类")
-    solver = solution_cls()
-    method = getattr(solver, "twoSum", None)
-    if method is None:
-        raise ValueError("请在 Solution 类中实现 twoSum 方法")
-    ans = method(nums, target)
-    if not isinstance(ans, (list, tuple)) or len(ans) != 2:
-        raise ValueError("返回值必须是包含两个整数下标的列表")
-    a, b = int(ans[0]), int(ans[1])
-    return json.dumps(sorted([a, b]), separators=(",", ":"))
-$py_drv$,
-         'go', $go_drv$package main
-
-import (
-	"encoding/json"
-	"fmt"
-	"sort"
-	"strings"
-)
-
-func leetgoRun(raw string) (string, error) {
-	var lines []string
-	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
-		if s := strings.TrimSpace(line); s != "" {
-			lines = append(lines, s)
-		}
-	}
-	if len(lines) != 2 {
-		return "", fmt.Errorf("输入必须包含两行：第一行 nums JSON 数组，第二行 target 整数")
-	}
-	var nums []int
-	if err := json.Unmarshal([]byte(lines[0]), &nums); err != nil {
-		return "", fmt.Errorf("解析 nums 失败: %w", err)
-	}
-	var target int
-	if err := json.Unmarshal([]byte(lines[1]), &target); err != nil {
-		return "", fmt.Errorf("解析 target 失败: %w", err)
-	}
-	ans := twoSum(nums, target)
-	if len(ans) != 2 {
-		return "", fmt.Errorf("返回值必须是长度为 2 的下标切片")
-	}
-	out := []int{ans[0], ans[1]}
-	sort.Ints(out)
-	b, err := json.Marshal(out)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
-}
-$go_drv$
-     )),
-    ('01K00000000000000000000030', '01K00000000000000000000130', 'lc-reverse-linked-list',
-     '反转链表（核心代码模式）', 1, '["链表", "核心代码"]',
-     2000, 65536,
-     $statement$## 题目描述
-
-给你单链表的头节点 `head`，请你反转链表，并返回反转后的链表头节点。
-
-判题环境已注入 `ListNode` 定义，你只需补全反转函数。
-
-## 参数与返回值格式
-
-- **输入（供样例与自定义输入测试）**：一行 JSON 整数数组，按顺序表示链表节点值（如 `[]` 表示空链表）。
-- **返回值**：反转后的链表头节点 `ListNode`（环境会自动检测成环并序列化为 JSON 数组）。
-
-## 数据范围
-
-- 链表节点数范围为 $[0, 5000]$
-- $-5000 \le \text{node.val} \le 5000$ $statement$,
-     jsonb_build_object(
-         'python', $py_tpl$# 节点定义已由判题环境注入：
-# class ListNode:
-#     def __init__(self, val: int = 0, next: "ListNode | None" = None): ...
-
-class Solution:
-    def reverseList(self, head: ListNode | None) -> ListNode | None:
-        pass
-$py_tpl$,
-         'go', $go_tpl$// 节点定义已由判题环境提供：
-// type ListNode struct {
-//     Val  int
-//     Next *ListNode
-// }
-
-func reverseList(head *ListNode) *ListNode {
-	return nil
-}
-$go_tpl$
-     ),
-     jsonb_build_object(
-         'python', $py_drv$import json
-
-class ListNode:
-    def __init__(self, val: int = 0, next=None):
-        self.val = val
-        self.next = next
-
-PRELUDE = {"ListNode": ListNode}
-
-def _build(values):
-    dummy = ListNode(0)
-    cur = dummy
-    for v in values:
-        cur.next = ListNode(v)
-        cur = cur.next
-    return dummy.next
-
-def _dump(head):
-    out = []
-    seen = set()
-    cur = head
-    while cur is not None:
-        if id(cur) in seen:
-            raise ValueError("检测到链表成环")
-        seen.add(id(cur))
-        out.append(cur.val)
-        cur = cur.next
-    return out
-
-def run(mod, raw_input: str) -> str:
-    raw = raw_input.strip()
-    values = [] if not raw else json.loads(raw)
-    if not isinstance(values, list):
-        raise ValueError("输入必须是 JSON 整数数组")
-    head = _build(values)
-    solution_cls = getattr(mod, "Solution", None)
-    if solution_cls is None:
-        raise ValueError("请定义 Solution 类")
-    solver = solution_cls()
-    method = getattr(solver, "reverseList", None)
-    if method is None:
-        raise ValueError("请在 Solution 类中实现 reverseList 方法")
-    ans = method(head)
-    return json.dumps(_dump(ans), separators=(",", ":"))
-$py_drv$,
-         'go', $go_drv$package main
-
-import (
-	"encoding/json"
-	"fmt"
-	"strings"
-)
-
-type ListNode struct {
-	Val  int
-	Next *ListNode
-}
-
-func leetgoBuildList(vals []int) *ListNode {
-	dummy := &ListNode{}
-	cur := dummy
-	for _, v := range vals {
-		cur.Next = &ListNode{Val: v}
-		cur = cur.Next
-	}
-	return dummy.Next
-}
-
-func leetgoDumpList(head *ListNode) ([]int, error) {
-	out := []int{}
-	seen := make(map[*ListNode]struct{})
-	for cur := head; cur != nil; cur = cur.Next {
-		if _, ok := seen[cur]; ok {
-			return nil, fmt.Errorf("检测到链表成环")
-		}
-		seen[cur] = struct{}{}
-		out = append(out, cur.Val)
-	}
-	return out, nil
-}
-
-func leetgoRun(raw string) (string, error) {
-	text := strings.TrimSpace(raw)
-	var vals []int
-	if text != "" {
-		if err := json.Unmarshal([]byte(text), &vals); err != nil {
-			return "", fmt.Errorf("解析链表 JSON 数组失败: %w", err)
-		}
-	}
-	ans := reverseList(leetgoBuildList(vals))
-	out, err := leetgoDumpList(ans)
-	if err != nil {
-		return "", err
-	}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
-}
-$go_drv$
-     ));
-
-INSERT INTO problem (id, slug, title, difficulty, tags, status)
-SELECT id, slug, title, difficulty, tags, 'staging'
-FROM seed_fn_problems
-ON CONFLICT DO NOTHING;
-
-INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates, drivers)
-SELECT seed.version_id, p.id, 1, seed.statement_md, '{"mode":"function"}'::jsonb,
-       seed.time_limit_ms, seed.memory_limit_kb, seed.templates, seed.drivers
-FROM seed_fn_problems seed
-JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
-WHERE p.status = 'staging' AND p.current_version_id IS NULL
-ON CONFLICT DO NOTHING;
-
-INSERT INTO test_case (id, problem_version_id, kind, ordinal, input, expected)
-SELECT tc.id, v.id, tc.kind, tc.ordinal, tc.input, tc.expected
-FROM (VALUES
-    ('01K000000000000000000029S1', 'lc-two-sum', 'sample', 1, E'[2,7,11,15]\n9', '[0,1]'),
-    ('01K000000000000000000029S2', 'lc-two-sum', 'sample', 2, E'[3,2,4]\n6', '[1,2]'),
-    ('01K000000000000000000029H1', 'lc-two-sum', 'hidden', 1, E'[-3,4,3,90]\n0', '[0,2]'),
-    ('01K000000000000000000029E1', 'lc-two-sum', 'edge', 1, E'[3,3]\n6', '[0,1]'),
-    ('01K000000000000000000029E2', 'lc-two-sum', 'edge', 2, E'[1000000000,-1000000000,5]\n0', '[0,1]'),
-    ('01K000000000000000000030S1', 'lc-reverse-linked-list', 'sample', 1, '[1,2,3,4,5]', '[5,4,3,2,1]'),
-    ('01K000000000000000000030S2', 'lc-reverse-linked-list', 'sample', 2, '[1,2]', '[2,1]'),
-    ('01K000000000000000000030H1', 'lc-reverse-linked-list', 'hidden', 1, '[-5,0,5,10,-10]', '[-10,10,5,0,-5]'),
-    ('01K000000000000000000030E1', 'lc-reverse-linked-list', 'edge', 1, '[]', '[]'),
-    ('01K000000000000000000030E2', 'lc-reverse-linked-list', 'edge', 2, '[42]', '[42]')
-) AS tc(id, slug, kind, ordinal, input, expected)
-JOIN seed_fn_problems seed ON seed.slug = tc.slug
-JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
-JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = p.id
-WHERE p.status = 'staging' AND p.current_version_id IS NULL
-ON CONFLICT DO NOTHING;
-
-UPDATE problem p
-SET current_version_id = v.id, status = 'published'
-FROM seed_fn_problems seed
 JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = seed.id
 WHERE p.id = seed.id AND p.slug = seed.slug AND p.status = 'staging' AND p.current_version_id IS NULL;
 
