@@ -700,4 +700,36 @@ func leetgoRun(raw string) (string, error) {
 			t.Fatalf("Go ListNode AC = %+v, %v", report, err)
 		}
 	})
+
+	t.Run("ReferenceSolutions/range-sum-queries", func(t *testing.T) {
+		cases := []judge.TestCase{
+			{Kind: "sample", Ordinal: 1, Input: "5 3\n3 -2 4 1 -1\n0 4\n1 3\n2 2", Expected: "5\n3\n4"},
+			{Kind: "sample", Ordinal: 2, Input: "1 1\n-7\n0 0", Expected: "-7"},
+			{Kind: "hidden", Ordinal: 1, Input: "6 4\n-5 10 -3 7 -2 4\n0 5\n1 4\n0 0\n3 5", Expected: "11\n12\n-5\n9"},
+			{Kind: "edge", Ordinal: 1, Input: "4 2\n1000000000 1000000000 1000000000 1000000000\n0 3\n1 3", Expected: "4000000000\n3000000000"},
+			{Kind: "edge", Ordinal: 2, Input: "3 2\n-1000000000 0 -1000000000\n0 2\n1 1", Expected: "-2000000000\n0"},
+		}
+		for _, tc := range []struct {
+			lang string
+			file string
+		}{
+			{lang: "go", file: "../../db/seed/solutions/range-sum-queries/solution.go"},
+			{lang: "python", file: "../../db/seed/solutions/range-sum-queries/solution.py"},
+		} {
+			src, err := os.ReadFile(tc.file)
+			if err != nil {
+				t.Fatalf("read %s: %v", tc.file, err)
+			}
+			report, err := runner.Judge(t.Context(), judge.Request{
+				Language:    tc.lang,
+				Source:      string(src),
+				Cases:       cases,
+				CPULimit:    2 * time.Second,
+				MemoryLimit: 64 << 20,
+			})
+			if err != nil || report.Verdict != "AC" || report.PassedCases != int32(len(cases)) {
+				t.Fatalf("reference solution %s (%s) = %+v (failed=%+v), err=%v", tc.lang, tc.file, report, report.FailedCase, err)
+			}
+		}
+	})
 }
