@@ -23,7 +23,7 @@ type Problem struct {
 	Title         string
 	Difficulty    int16
 	StatementMD   string
-	Mode          string
+	Modes         []string
 	TimeLimitMS   int32
 	MemoryLimitKB int32
 	Samples       []ProblemSample
@@ -42,7 +42,7 @@ type ProblemSample struct {
 }
 
 type ProblemRunConfig struct {
-	Mode          string
+	Modes         []string
 	TimeLimitMS   int32
 	MemoryLimitKB int32
 	Samples       []ProblemSample
@@ -50,12 +50,13 @@ type ProblemRunConfig struct {
 }
 
 type ProblemUpdate struct {
-	StatementMD *string
-	Samples     []ProblemSample   // nil 表示沿用当前公开样例。
-	HiddenCases *[]ProblemSample  // nil 表示沿用当前隐藏用例；指向空切片表示清空。
-	EdgeCases   *[]ProblemSample  // nil 表示沿用当前边界用例；指向空切片表示清空。
-	Templates   map[string]string // nil 表示沿用当前模板。
-	Drivers     map[string]string // nil 表示沿用当前服务端驱动。
+	StatementMD        *string
+	Samples            []ProblemSample   // nil 表示沿用当前公开样例。
+	HiddenCases        *[]ProblemSample  // nil 表示沿用当前隐藏用例；指向空切片表示清空。
+	EdgeCases          *[]ProblemSample  // nil 表示沿用当前边界用例；指向空切片表示清空。
+	Templates          map[string]string // nil 表示沿用当前模板。
+	Drivers            map[string]string // nil 表示沿用当前服务端驱动。
+	EnableFunctionMode *bool             // nil 表示保持当前模式开关不变。
 }
 
 type ProblemSummary struct {

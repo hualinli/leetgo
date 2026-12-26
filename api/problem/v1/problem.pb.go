@@ -171,11 +171,11 @@ func (x *GetProblemRunConfigRequest) GetSlug() string {
 
 type GetProblemRunConfigResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Mode          string                 `protobuf:"bytes,1,opt,name=mode,proto3" json:"mode,omitempty"`
 	TimeLimitMs   int32                  `protobuf:"varint,2,opt,name=time_limit_ms,json=timeLimitMs,proto3" json:"time_limit_ms,omitempty"`
 	MemoryLimitKb int32                  `protobuf:"varint,3,opt,name=memory_limit_kb,json=memoryLimitKb,proto3" json:"memory_limit_kb,omitempty"`
 	Samples       []*Sample              `protobuf:"bytes,4,rep,name=samples,proto3" json:"samples,omitempty"`
 	Drivers       map[string]string      `protobuf:"bytes,5,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Modes         []string               `protobuf:"bytes,6,rep,name=modes,proto3" json:"modes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -210,13 +210,6 @@ func (*GetProblemRunConfigResponse) Descriptor() ([]byte, []int) {
 	return file_problem_v1_problem_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *GetProblemRunConfigResponse) GetMode() string {
-	if x != nil {
-		return x.Mode
-	}
-	return ""
-}
-
 func (x *GetProblemRunConfigResponse) GetTimeLimitMs() int32 {
 	if x != nil {
 		return x.TimeLimitMs
@@ -245,6 +238,13 @@ func (x *GetProblemRunConfigResponse) GetDrivers() map[string]string {
 	return nil
 }
 
+func (x *GetProblemRunConfigResponse) GetModes() []string {
+	if x != nil {
+		return x.Modes
+	}
+	return nil
+}
+
 type RunSampleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 不传 slug 和 sample_number 时，以 stdin（默认空）作为标准输入自由运行。
@@ -257,8 +257,10 @@ type RunSampleRequest struct {
 	Language string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
 	// 自由运行（不传 slug 和 sample_number）或 custom_input=true 时的自定义输入，最多 64 KiB。
 	Stdin string `protobuf:"bytes,5,opt,name=stdin,proto3" json:"stdin,omitempty"`
-	// 为 true 时携带 slug 和 stdin（要求 sample_number=0）使用题目当前版本的 driver 运行一次。
-	CustomInput   bool `protobuf:"varint,6,opt,name=custom_input,json=customInput,proto3" json:"custom_input,omitempty"`
+	// 为 true 时携带 slug 和 stdin（要求 sample_number=0）使用题目当前版本运行一次自定义输入。
+	CustomInput bool `protobuf:"varint,6,opt,name=custom_input,json=customInput,proto3" json:"custom_input,omitempty"`
+	// 运行模式：stdin_stdout（默认）或 function（仅支持已开启核心代码模式的题目）。
+	Mode          string `protobuf:"bytes,7,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -333,6 +335,13 @@ func (x *RunSampleRequest) GetCustomInput() bool {
 		return x.CustomInput
 	}
 	return false
+}
+
+func (x *RunSampleRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
 }
 
 type RunSampleResult struct {
@@ -976,12 +985,12 @@ type CreateProblemRequest struct {
 	HiddenCases []*Sample `protobuf:"bytes,10,rep,name=hidden_cases,json=hiddenCases,proto3" json:"hidden_cases,omitempty"`
 	// 可选的边界测试用例，按请求顺序保存。
 	EdgeCases []*Sample `protobuf:"bytes,11,rep,name=edge_cases,json=edgeCases,proto3" json:"edge_cases,omitempty"`
-	// 判题模式：stdin_stdout（默认）或 function。
-	Mode string `protobuf:"bytes,12,opt,name=mode,proto3" json:"mode,omitempty"`
-	// 服务端驱动代码，仅在 mode=function 时必填（须包含 python 和 go）。
-	Drivers       map[string]string `protobuf:"bytes,13,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 服务端驱动代码，仅在 enable_function_mode=true 时必填（须包含 python 和 go）。
+	Drivers map[string]string `protobuf:"bytes,13,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// 是否同时开启核心代码（LeetCode）模式。所有题目默认支持 stdin_stdout（ACM）模式。
+	EnableFunctionMode bool `protobuf:"varint,14,opt,name=enable_function_mode,json=enableFunctionMode,proto3" json:"enable_function_mode,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateProblemRequest) Reset() {
@@ -1091,18 +1100,18 @@ func (x *CreateProblemRequest) GetEdgeCases() []*Sample {
 	return nil
 }
 
-func (x *CreateProblemRequest) GetMode() string {
-	if x != nil {
-		return x.Mode
-	}
-	return ""
-}
-
 func (x *CreateProblemRequest) GetDrivers() map[string]string {
 	if x != nil {
 		return x.Drivers
 	}
 	return nil
+}
+
+func (x *CreateProblemRequest) GetEnableFunctionMode() bool {
+	if x != nil {
+		return x.EnableFunctionMode
+	}
+	return false
 }
 
 type UpdateProblemRequest struct {
@@ -1111,18 +1120,20 @@ type UpdateProblemRequest struct {
 	StatementMd string                 `protobuf:"bytes,2,opt,name=statement_md,json=statementMd,proto3" json:"statement_md,omitempty"`
 	// 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
 	Samples []*Sample `protobuf:"bytes,3,rep,name=samples,proto3" json:"samples,omitempty"`
-	// 必填，支持 statement_md、samples、hidden_cases、edge_cases、templates 和 drivers。
+	// 必填，支持 statement_md、samples、hidden_cases、edge_cases、templates、drivers 和 enable_function_mode。
 	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,4,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	// 选中此字段时按请求顺序替换整组隐藏用例，允许传空列表清空。
 	HiddenCases []*Sample `protobuf:"bytes,5,rep,name=hidden_cases,json=hiddenCases,proto3" json:"hidden_cases,omitempty"`
 	// 选中此字段时按请求顺序替换整组边界用例，允许传空列表清空。
 	EdgeCases []*Sample `protobuf:"bytes,6,rep,name=edge_cases,json=edgeCases,proto3" json:"edge_cases,omitempty"`
-	// 选中此字段时替换起始代码模板（function 模式下须同时包含 python 和 go）。
+	// 选中此字段时替换起始代码模板（开启 function 模式后须同时包含 python 和 go）。
 	Templates map[string]string `protobuf:"bytes,7,rep,name=templates,proto3" json:"templates,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// 选中此字段时替换服务端驱动代码（仅 function 模式支持，且须同时包含 python 和 go）。
-	Drivers       map[string]string `protobuf:"bytes,8,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 选中此字段时替换服务端驱动代码（仅开启 function 模式后有效，且须同时包含 python 和 go）。
+	Drivers map[string]string `protobuf:"bytes,8,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// 选中此字段时开关核心代码（LeetCode）模式。开启后须同时具备 python 和 go 的 templates 与 drivers。
+	EnableFunctionMode *bool `protobuf:"varint,9,opt,name=enable_function_mode,json=enableFunctionMode,proto3,oneof" json:"enable_function_mode,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpdateProblemRequest) Reset() {
@@ -1209,6 +1220,13 @@ func (x *UpdateProblemRequest) GetDrivers() map[string]string {
 		return x.Drivers
 	}
 	return nil
+}
+
+func (x *UpdateProblemRequest) GetEnableFunctionMode() bool {
+	if x != nil && x.EnableFunctionMode != nil {
+		return *x.EnableFunctionMode
+	}
+	return false
 }
 
 type DeleteProblemRequest struct {
@@ -1308,11 +1326,12 @@ type Problem struct {
 	TimeLimitMs   int32                  `protobuf:"varint,5,opt,name=time_limit_ms,json=timeLimitMs,proto3" json:"time_limit_ms,omitempty"`
 	MemoryLimitKb int32                  `protobuf:"varint,6,opt,name=memory_limit_kb,json=memoryLimitKb,proto3" json:"memory_limit_kb,omitempty"`
 	Samples       []*Sample              `protobuf:"bytes,7,rep,name=samples,proto3" json:"samples,omitempty"`
-	Mode          string                 `protobuf:"bytes,8,opt,name=mode,proto3" json:"mode,omitempty"`
 	// 按语言（例如 "python"）索引的起始代码模板。
 	Templates map[string]string `protobuf:"bytes,9,rep,name=templates,proto3" json:"templates,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// 展示编号，在首次发布时分配。
-	No            int32 `protobuf:"varint,10,opt,name=no,proto3" json:"no,omitempty"`
+	No int32 `protobuf:"varint,10,opt,name=no,proto3" json:"no,omitempty"`
+	// 题目支持的判题模式列表（stdin_stdout，及可选的 function）。
+	Modes         []string `protobuf:"bytes,11,rep,name=modes,proto3" json:"modes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1396,13 +1415,6 @@ func (x *Problem) GetSamples() []*Sample {
 	return nil
 }
 
-func (x *Problem) GetMode() string {
-	if x != nil {
-		return x.Mode
-	}
-	return ""
-}
-
 func (x *Problem) GetTemplates() map[string]string {
 	if x != nil {
 		return x.Templates
@@ -1417,6 +1429,13 @@ func (x *Problem) GetNo() int32 {
 	return 0
 }
 
+func (x *Problem) GetModes() []string {
+	if x != nil {
+		return x.Modes
+	}
+	return nil
+}
+
 type AdminProblem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
@@ -1426,7 +1445,6 @@ type AdminProblem struct {
 	TimeLimitMs   int32                  `protobuf:"varint,5,opt,name=time_limit_ms,json=timeLimitMs,proto3" json:"time_limit_ms,omitempty"`
 	MemoryLimitKb int32                  `protobuf:"varint,6,opt,name=memory_limit_kb,json=memoryLimitKb,proto3" json:"memory_limit_kb,omitempty"`
 	Samples       []*Sample              `protobuf:"bytes,7,rep,name=samples,proto3" json:"samples,omitempty"`
-	Mode          string                 `protobuf:"bytes,8,opt,name=mode,proto3" json:"mode,omitempty"`
 	// 按语言（例如 "python"）索引的起始代码模板。
 	Templates map[string]string `protobuf:"bytes,9,rep,name=templates,proto3" json:"templates,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// 展示编号，在首次发布时分配。
@@ -1437,7 +1455,9 @@ type AdminProblem struct {
 	Version int32         `protobuf:"varint,13,opt,name=version,proto3" json:"version,omitempty"`
 	Status  ProblemStatus `protobuf:"varint,14,opt,name=status,proto3,enum=problem.v1.ProblemStatus" json:"status,omitempty"`
 	// 按语言索引的服务端驱动代码（仅管理员可见）。
-	Drivers       map[string]string `protobuf:"bytes,15,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Drivers map[string]string `protobuf:"bytes,15,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// 题目支持的判题模式列表（stdin_stdout，及可选的 function）。
+	Modes         []string `protobuf:"bytes,16,rep,name=modes,proto3" json:"modes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1521,13 +1541,6 @@ func (x *AdminProblem) GetSamples() []*Sample {
 	return nil
 }
 
-func (x *AdminProblem) GetMode() string {
-	if x != nil {
-		return x.Mode
-	}
-	return ""
-}
-
 func (x *AdminProblem) GetTemplates() map[string]string {
 	if x != nil {
 		return x.Templates
@@ -1573,6 +1586,13 @@ func (x *AdminProblem) GetStatus() ProblemStatus {
 func (x *AdminProblem) GetDrivers() map[string]string {
 	if x != nil {
 		return x.Drivers
+	}
+	return nil
+}
+
+func (x *AdminProblem) GetModes() []string {
+	if x != nil {
+		return x.Modes
 	}
 	return nil
 }
@@ -1637,23 +1657,24 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\x18problem/v1/problem.proto\x12\n" +
 	"problem.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\"0\n" +
 	"\x1aGetProblemRunConfigRequest\x12\x12\n" +
-	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xb7\x02\n" +
-	"\x1bGetProblemRunConfigResponse\x12\x12\n" +
-	"\x04mode\x18\x01 \x01(\tR\x04mode\x12\"\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xc5\x02\n" +
+	"\x1bGetProblemRunConfigResponse\x12\"\n" +
 	"\rtime_limit_ms\x18\x02 \x01(\x05R\vtimeLimitMs\x12&\n" +
 	"\x0fmemory_limit_kb\x18\x03 \x01(\x05R\rmemoryLimitKb\x12,\n" +
 	"\asamples\x18\x04 \x03(\v2\x12.problem.v1.SampleR\asamples\x12N\n" +
-	"\adrivers\x18\x05 \x03(\v24.problem.v1.GetProblemRunConfigResponse.DriversEntryR\adrivers\x1a:\n" +
+	"\adrivers\x18\x05 \x03(\v24.problem.v1.GetProblemRunConfigResponse.DriversEntryR\adrivers\x12\x14\n" +
+	"\x05modes\x18\x06 \x03(\tR\x05modes\x1a:\n" +
 	"\fDriversEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb8\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x01\x10\x02R\x04mode\"\xcc\x01\n" +
 	"\x10RunSampleRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12#\n" +
 	"\rsample_number\x18\x03 \x01(\x05R\fsampleNumber\x12\x1a\n" +
 	"\blanguage\x18\x04 \x01(\tR\blanguage\x12\x14\n" +
 	"\x05stdin\x18\x05 \x01(\tR\x05stdin\x12!\n" +
-	"\fcustom_input\x18\x06 \x01(\bR\vcustomInput\"\xd4\x01\n" +
+	"\fcustom_input\x18\x06 \x01(\bR\vcustomInput\x12\x12\n" +
+	"\x04mode\x18\a \x01(\tR\x04mode\"\xd4\x01\n" +
 	"\x0fRunSampleResult\x12\x18\n" +
 	"\averdict\x18\x01 \x01(\tR\averdict\x12\x16\n" +
 	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +
@@ -1701,7 +1722,7 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\x11GetProblemRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\",\n" +
 	"\x16GetAdminProblemRequest\x12\x12\n" +
-	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xb9\x05\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xe3\x05\n" +
 	"\x14CreateProblemRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
@@ -1717,15 +1738,15 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\fhidden_cases\x18\n" +
 	" \x03(\v2\x12.problem.v1.SampleR\vhiddenCases\x121\n" +
 	"\n" +
-	"edge_cases\x18\v \x03(\v2\x12.problem.v1.SampleR\tedgeCases\x12\x12\n" +
-	"\x04mode\x18\f \x01(\tR\x04mode\x12G\n" +
-	"\adrivers\x18\r \x03(\v2-.problem.v1.CreateProblemRequest.DriversEntryR\adrivers\x1a<\n" +
+	"edge_cases\x18\v \x03(\v2\x12.problem.v1.SampleR\tedgeCases\x12G\n" +
+	"\adrivers\x18\r \x03(\v2-.problem.v1.CreateProblemRequest.DriversEntryR\adrivers\x120\n" +
+	"\x14enable_function_mode\x18\x0e \x01(\bR\x12enableFunctionMode\x1a<\n" +
 	"\x0eTemplatesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
 	"\fDriversEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb4\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\f\x10\rR\x04mode\"\x84\x05\n" +
 	"\x14UpdateProblemRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12!\n" +
 	"\fstatement_md\x18\x02 \x01(\tR\vstatementMd\x12,\n" +
@@ -1736,17 +1757,19 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\n" +
 	"edge_cases\x18\x06 \x03(\v2\x12.problem.v1.SampleR\tedgeCases\x12M\n" +
 	"\ttemplates\x18\a \x03(\v2/.problem.v1.UpdateProblemRequest.TemplatesEntryR\ttemplates\x12G\n" +
-	"\adrivers\x18\b \x03(\v2-.problem.v1.UpdateProblemRequest.DriversEntryR\adrivers\x1a<\n" +
+	"\adrivers\x18\b \x03(\v2-.problem.v1.UpdateProblemRequest.DriversEntryR\adrivers\x125\n" +
+	"\x14enable_function_mode\x18\t \x01(\bH\x00R\x12enableFunctionMode\x88\x01\x01\x1a<\n" +
 	"\x0eTemplatesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
 	"\fDriversEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"*\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x17\n" +
+	"\x15_enable_function_mode\"*\n" +
 	"\x14DeleteProblemRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\"+\n" +
 	"\x15RestoreProblemRequest\x12\x12\n" +
-	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xac\x03\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xba\x03\n" +
 	"\aProblem\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
@@ -1756,14 +1779,14 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\fstatement_md\x18\x04 \x01(\tR\vstatementMd\x12\"\n" +
 	"\rtime_limit_ms\x18\x05 \x01(\x05R\vtimeLimitMs\x12&\n" +
 	"\x0fmemory_limit_kb\x18\x06 \x01(\x05R\rmemoryLimitKb\x12,\n" +
-	"\asamples\x18\a \x03(\v2\x12.problem.v1.SampleR\asamples\x12\x12\n" +
-	"\x04mode\x18\b \x01(\tR\x04mode\x12@\n" +
+	"\asamples\x18\a \x03(\v2\x12.problem.v1.SampleR\asamples\x12@\n" +
 	"\ttemplates\x18\t \x03(\v2\".problem.v1.Problem.TemplatesEntryR\ttemplates\x12\x0e\n" +
 	"\x02no\x18\n" +
-	" \x01(\x05R\x02no\x1a<\n" +
+	" \x01(\x05R\x02no\x12\x14\n" +
+	"\x05modes\x18\v \x03(\tR\x05modes\x1a<\n" +
 	"\x0eTemplatesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xea\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\b\x10\tR\x04mode\"\xf8\x05\n" +
 	"\fAdminProblem\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
@@ -1773,8 +1796,7 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\fstatement_md\x18\x04 \x01(\tR\vstatementMd\x12\"\n" +
 	"\rtime_limit_ms\x18\x05 \x01(\x05R\vtimeLimitMs\x12&\n" +
 	"\x0fmemory_limit_kb\x18\x06 \x01(\x05R\rmemoryLimitKb\x12,\n" +
-	"\asamples\x18\a \x03(\v2\x12.problem.v1.SampleR\asamples\x12\x12\n" +
-	"\x04mode\x18\b \x01(\tR\x04mode\x12E\n" +
+	"\asamples\x18\a \x03(\v2\x12.problem.v1.SampleR\asamples\x12E\n" +
 	"\ttemplates\x18\t \x03(\v2'.problem.v1.AdminProblem.TemplatesEntryR\ttemplates\x12\x0e\n" +
 	"\x02no\x18\n" +
 	" \x01(\x05R\x02no\x125\n" +
@@ -1783,13 +1805,14 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"edge_cases\x18\f \x03(\v2\x12.problem.v1.SampleR\tedgeCases\x12\x18\n" +
 	"\aversion\x18\r \x01(\x05R\aversion\x121\n" +
 	"\x06status\x18\x0e \x01(\x0e2\x19.problem.v1.ProblemStatusR\x06status\x12?\n" +
-	"\adrivers\x18\x0f \x03(\v2%.problem.v1.AdminProblem.DriversEntryR\adrivers\x1a<\n" +
+	"\adrivers\x18\x0f \x03(\v2%.problem.v1.AdminProblem.DriversEntryR\adrivers\x12\x14\n" +
+	"\x05modes\x18\x10 \x03(\tR\x05modes\x1a<\n" +
 	"\x0eTemplatesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
 	"\fDriversEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"G\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\b\x10\tR\x04mode\"G\n" +
 	"\x06Sample\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\tR\x05input\x12'\n" +
 	"\x0fexpected_output\x18\x02 \x01(\tR\x0eexpectedOutput*j\n" +
@@ -1931,6 +1954,7 @@ func file_problem_v1_problem_proto_init() {
 	if File_problem_v1_problem_proto != nil {
 		return
 	}
+	file_problem_v1_problem_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

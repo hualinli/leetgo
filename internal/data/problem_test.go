@@ -22,7 +22,7 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 	repo := NewProblemRepo(data)
 	problem := biz.Problem{
 		Slug: "add-two-numbers", Title: "两数相加", Difficulty: 1, StatementMD: "输出两数之和。\n",
-		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536,
+		Modes: []string{"stdin_stdout"}, TimeLimitMS: 1000, MemoryLimitKB: 65536,
 		Templates: map[string]string{"python": "import sys\n"},
 		Samples: []biz.ProblemSample{
 			{Input: " 1 2\n", ExpectedOutput: "3\n"},
@@ -105,7 +105,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	repo := NewProblemRepo(data)
 	original := biz.Problem{
 		Slug: "versioned-sum", Title: "求和", Difficulty: 1, StatementMD: "原题面。",
-		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536,
+		Modes: []string{"stdin_stdout"}, TimeLimitMS: 1000, MemoryLimitKB: 65536,
 		Templates: map[string]string{"go": "package main\n"},
 		Samples:   []biz.ProblemSample{{Input: "1 2\n", ExpectedOutput: "3\n"}},
 	}
@@ -337,7 +337,7 @@ func TestUpdateRejectsOversizedCombinedProblemCasesPostgres(t *testing.T) {
 	ctx := t.Context()
 	repo := NewProblemRepo(data)
 	problem := biz.Problem{
-		Slug: "large-case-set", Title: "大用例", Mode: "stdin_stdout", Difficulty: 1,
+		Slug: "large-case-set", Title: "大用例", Modes: []string{"stdin_stdout"}, Difficulty: 1,
 		StatementMD: "测试", TimeLimitMS: 1500, MemoryLimitKB: 65536,
 		Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
 	}
@@ -372,7 +372,7 @@ func TestUpdateRejectsOversizedCombinedProblemCasesPostgres(t *testing.T) {
 	}
 }
 
-func TestFunctionModeProblemPostgres(t *testing.T) {
+func TestDualModeProblemPostgres(t *testing.T) {
 	dsn := isolatedTestDSN(t)
 	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
 	if err != nil {
@@ -382,10 +382,10 @@ func TestFunctionModeProblemPostgres(t *testing.T) {
 	ctx := t.Context()
 	repo := NewProblemRepo(data)
 
-	// 创建 ACM 题目用于验证禁止更新 drivers。
+	// 创建仅 ACM 题目用于验证禁止更新 drivers 与禁止 function 模式提交。
 	acm := biz.Problem{
 		Slug: "acm-only", Title: "ACM 题", Difficulty: 1, StatementMD: "ACM",
-		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536,
+		Modes: []string{"stdin_stdout"}, TimeLimitMS: 1000, MemoryLimitKB: 65536,
 		Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
 	}
 	if _, err := repo.CreatePublished(ctx, acm, nil); err != nil {
@@ -397,19 +397,41 @@ func TestFunctionModeProblemPostgres(t *testing.T) {
 		t.Fatalf("updating drivers on ACM problem = %v, want invalid content", err)
 	}
 
+	subRepo := NewSubmissionRepo(data)
+	userRepo := NewUserRepo(data)
+	user, err := userRepo.CreateUser(ctx, &biz.User{Email: "fn-tester@example.com", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: acm.Slug, Mode: "function", Language: "python", Source: "class Solution: pass",
+	}); !errors.Is(err, biz.ErrSubmissionUnsupportedMode) {
+		t.Fatalf("submitting function mode on ACM-only problem = %v, want ErrSubmissionUnsupportedMode", err)
+	}
+
+	// 开启 function 模式但缺少 drivers/templates 应被拒绝。
+	enable := true
+	disable := false
+	if _, err := repo.UpdatePublished(ctx, acm.Slug, biz.ProblemUpdate{
+		EnableFunctionMode: &enable,
+	}); !errors.Is(err, biz.ErrProblemInvalidContent("")) {
+		t.Fatalf("enabling function mode without templates/drivers = %v, want invalid content", err)
+	}
+
+	// 创建双模式题目。
 	fn := biz.Problem{
-		Slug: "fn-two-sum", Title: "两数之和", Difficulty: 1, StatementMD: "核心代码题",
-		Mode: "function", TimeLimitMS: 2000, MemoryLimitKB: 65536,
-		Templates: map[string]string{"python": "def two_sum(): pass", "go": "func twoSum() []int { return nil }"},
-		Drivers:   map[string]string{"python": "def run(m, s): return '[0,1]'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"[0,1]\", nil }"},
-		Samples:   []biz.ProblemSample{{Input: "[2,7]\n9", ExpectedOutput: "[0,1]"}},
+		Slug: "fn-two-sum", Title: "两数之和", Difficulty: 1, StatementMD: "双模式题",
+		Modes: []string{"stdin_stdout", "function"}, TimeLimitMS: 2000, MemoryLimitKB: 65536,
+		Templates: map[string]string{"python": "class Solution:\n    pass", "go": "func twoSum() []int { return nil }"},
+		Drivers:   map[string]string{"python": "def run(m, s): return '0 1'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"0 1\", nil }"},
+		Samples:   []biz.ProblemSample{{Input: "2 9\n2 7", ExpectedOutput: "0 1"}},
 	}
 	if _, err := repo.CreatePublished(ctx, fn, []string{"数组"}); err != nil {
 		t.Fatal(err)
 	}
 
 	cfg, err := repo.GetPublishedRunConfig(ctx, fn.Slug)
-	if err != nil || cfg.Mode != "function" || !reflect.DeepEqual(cfg.Drivers, fn.Drivers) || len(cfg.Samples) != 1 {
+	if err != nil || !reflect.DeepEqual(cfg.Modes, []string{"stdin_stdout", "function"}) || !reflect.DeepEqual(cfg.Drivers, fn.Drivers) || len(cfg.Samples) != 1 {
 		t.Fatalf("run config = %+v, %v", cfg, err)
 	}
 	admin, err := repo.GetAdmin(ctx, fn.Slug)
@@ -417,8 +439,8 @@ func TestFunctionModeProblemPostgres(t *testing.T) {
 		t.Fatalf("admin = %+v, %v", admin, err)
 	}
 
-	// 更新 templates 和 drivers 应递增版本并保留新值。
-	newDrivers := map[string]string{"python": "def run(m, s): return '[1,2]'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"[1,2]\", nil }"}
+	// 更新 drivers 应递增版本并保留新值。
+	newDrivers := map[string]string{"python": "def run(m, s): return '1 2'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"1 2\", nil }"}
 	if _, err := repo.UpdatePublished(ctx, fn.Slug, biz.ProblemUpdate{Drivers: newDrivers}); err != nil {
 		t.Fatal(err)
 	}
@@ -427,24 +449,52 @@ func TestFunctionModeProblemPostgres(t *testing.T) {
 		t.Fatalf("admin v2 = %+v, %v", adminV2, err)
 	}
 
-	// function 模式缺少一种语言 driver 时应拒绝更新。
+	// 双模式题缺少一种语言 driver 时应拒绝更新。
 	if _, err := repo.UpdatePublished(ctx, fn.Slug, biz.ProblemUpdate{Drivers: map[string]string{"python": "only py"}}); !errors.Is(err, biz.ErrProblemInvalidContent("")) {
 		t.Fatalf("single-lang driver update = %v, want invalid content", err)
 	}
 
-	// 验证正式判题 GetJudgeTask 正确带出当前提交语言对应的 driver。
-	subRepo := NewSubmissionRepo(data)
-	userRepo := NewUserRepo(data)
-	user, err := userRepo.CreateUser(ctx, &biz.User{Email: "fn-tester@example.com", PasswordHash: "hash"})
-	if err != nil {
-		t.Fatal(err)
+	// 同一题目分别以 function 与 stdin_stdout 提交：仅 function 模式返回 driver。
+	fnSub, fnJobID, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: fn.Slug, Mode: "function", Language: "go", Source: "func twoSum() []int { return []int{1,2} }", RequestID: "dual-req-1",
+	})
+	if err != nil || fnSub.Mode != "function" {
+		t.Fatalf("create function submission = %+v, %v", fnSub, err)
 	}
-	_, jobID, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{Slug: fn.Slug, Language: "go", Source: "func twoSum() []int { return []int{1,2} }"})
-	if err != nil {
-		t.Fatal(err)
+	fnTask, err := subRepo.GetJudgeTask(ctx, fnJobID)
+	if err != nil || fnTask.Mode != "function" || fnTask.Driver != newDrivers["go"] {
+		t.Fatalf("function judge task = %+v, %v, want driver %q", fnTask, err, newDrivers["go"])
 	}
-	task, err := subRepo.GetJudgeTask(ctx, jobID)
-	if err != nil || task.Mode != "function" || task.Driver != newDrivers["go"] {
-		t.Fatalf("judge task = %+v, %v, want driver %q", task, err, newDrivers["go"])
+
+	// 同 request_id 不同 mode 应返回 409 Conflict。
+	if _, _, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: fn.Slug, Mode: "stdin_stdout", Language: "go", Source: "func twoSum() []int { return []int{1,2} }", RequestID: "dual-req-1",
+	}); !errors.Is(err, biz.ErrSubmissionRequestIDConflict) {
+		t.Fatalf("same request_id different mode = %v, want ErrSubmissionRequestIDConflict", err)
+	}
+
+	acmSub, acmJobID, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: fn.Slug, Mode: "stdin_stdout", Language: "go", Source: "package main\nfunc main(){}",
+	})
+	if err != nil || acmSub.Mode != "stdin_stdout" {
+		t.Fatalf("create acm submission = %+v, %v", acmSub, err)
+	}
+	acmTask, err := subRepo.GetJudgeTask(ctx, acmJobID)
+	if err != nil || acmTask.Mode != "stdin_stdout" || acmTask.Driver != "" {
+		t.Fatalf("acm judge task = %+v, %v, want empty driver", acmTask, err)
+	}
+
+	// 关闭 function 模式后 modes 回到 ["stdin_stdout"]，drivers 被清空。
+	if _, err := repo.UpdatePublished(ctx, fn.Slug, biz.ProblemUpdate{EnableFunctionMode: &disable}); err != nil {
+		t.Fatalf("disable function mode: %v", err)
+	}
+	adminV3, err := repo.GetAdmin(ctx, fn.Slug)
+	if err != nil || adminV3.Version != 3 || !reflect.DeepEqual(adminV3.Modes, []string{"stdin_stdout"}) || len(adminV3.Drivers) != 0 {
+		t.Fatalf("admin v3 after disable = %+v, %v", adminV3, err)
+	}
+	// 历史上已创建的 function 提交在旧版本上仍可读到原 driver。
+	fnTaskAfterDisable, err := subRepo.GetJudgeTask(ctx, fnJobID)
+	if err != nil || fnTaskAfterDisable.Mode != "function" || fnTaskAfterDisable.Driver != newDrivers["go"] {
+		t.Fatalf("old version function task after disable = %+v, %v", fnTaskAfterDisable, err)
 	}
 }

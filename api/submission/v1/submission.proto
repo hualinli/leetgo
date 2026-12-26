@@ -45,6 +45,8 @@ message CreateSubmissionRequest {
   string source = 3;
   // 可选的客户端幂等键（1~64 位字母、数字、下划线或连字符）。
   string request_id = 4;
+  // 提交模式：stdin_stdout（默认）或 function。
+  string mode = 5;
 }
 
 message GetSubmissionRequest {
@@ -106,6 +108,7 @@ message CreateOwnedSubmissionRequest {
   string language = 3;
   string source = 4;
   string request_id = 5;
+  string mode = 6;
 }
 
 message GetOwnedSubmissionRequest {
@@ -160,6 +163,7 @@ message SubmissionSummary {
   optional int32 passed_cases = 10;
   optional int32 total_cases = 11;
   google.protobuf.Timestamp judged_at = 12;
+  string mode = 13;
 }
 
 message GetJudgeTaskRequest {
@@ -242,4 +246,5 @@ message Submission {
   string compile_output = 13;
   FailedCase failed_case = 14;
   google.protobuf.Timestamp judged_at = 15;
+  string mode = 16;
 }

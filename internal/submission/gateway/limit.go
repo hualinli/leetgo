@@ -53,7 +53,7 @@ func (l SubmitLease) ReleaseRequestID(ctx context.Context) error {
 
 // SubmitGuard 在提交请求发往 core 前执行防抖、幂等放行与频率限制。
 type SubmitGuard interface {
-	Acquire(ctx context.Context, userID, slug, language, source, requestID string) (SubmitLease, error)
+	Acquire(ctx context.Context, userID, slug, mode, language, source, requestID string) (SubmitLease, error)
 }
 
 // 单条 Lua 脚本完成：
@@ -121,12 +121,12 @@ func newSubmitLimiter(client *redis.Client, limit int, rateWindow, debounceWindo
 	}
 }
 
-func (l *submitLimiter) Acquire(ctx context.Context, userID, slug, language, source, requestID string) (SubmitLease, error) {
+func (l *submitLimiter) Acquire(ctx context.Context, userID, slug, mode, language, source, requestID string) (SubmitLease, error) {
 	if l.redis == nil {
 		return SubmitLease{}, fmt.Errorf("submit limiter redis client is nil")
 	}
 	rateKey := "judge:submit-rate:" + userID
-	debounceKey := "judge:submit-debounce:" + userID + ":" + submissionFingerprint(slug, language, source)
+	debounceKey := "judge:submit-debounce:" + userID + ":" + submissionFingerprint(slug, mode, language, source)
 	keys := []string{rateKey, debounceKey}
 	var reqKey string
 	var reqTTL time.Duration
@@ -192,10 +192,10 @@ func normalizeSource(source string) string {
 	return strings.Join(lines, "\n")
 }
 
-func submissionFingerprint(slug, language, source string) string {
+func submissionFingerprint(slug, mode, language, source string) string {
 	normalized := normalizeSource(source)
 	h := sha256.New()
 	// 用长度前缀分隔各字段，防止字段拼接产生歧义。
-	fmt.Fprintf(h, "%d:%s\n%d:%s\n%d:%s", len(slug), slug, len(language), language, len(normalized), normalized)
+	fmt.Fprintf(h, "%d:%s\n%d:%s\n%d:%s\n%d:%s", len(slug), slug, len(mode), mode, len(language), language, len(normalized), normalized)
 	return hex.EncodeToString(h.Sum(nil))
 }

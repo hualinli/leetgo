@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/data/sqlc"
@@ -47,6 +48,10 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 	if err != nil {
 		return 0, err
 	}
+	modesJSON, err := encodeProblemModes(problem.Modes)
+	if err != nil {
+		return 0, err
+	}
 
 	problemID, versionID := newRecordID(), newRecordID()
 	var no int32
@@ -59,7 +64,7 @@ func (r *problemRepo) CreatePublished(ctx context.Context, problem biz.Problem, 
 			return err
 		}
 		if err := queries.InsertFirstProblemVersion(ctx, sqlc.InsertFirstProblemVersionParams{
-			ID: versionID, ProblemID: problemID, StatementMd: problem.StatementMD, RunMode: problem.Mode,
+			ID: versionID, ProblemID: problemID, StatementMd: problem.StatementMD, Modes: modesJSON,
 			TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 			Templates: templatesJSON, Drivers: driversJSON,
 		}); err != nil {
@@ -104,19 +109,47 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 		if err != nil {
 			return err
 		}
-		mode, err := queries.GetProblemVersionMode(ctx, current.CurrentVersionID.String)
+		cfg, err := queries.GetProblemVersionConfig(ctx, current.CurrentVersionID.String)
+		if err != nil {
+			return err
+		}
+		currentModes, err := decodeProblemModes(cfg.Modes)
+		if err != nil {
+			return err
+		}
+		currentTemplates, err := decodeCodeMap(cfg.Templates, "templates")
+		if err != nil {
+			return err
+		}
+		currentDrivers, err := decodeCodeMap(cfg.Drivers, "drivers")
 		if err != nil {
 			return err
 		}
 
-		if update.Drivers != nil && mode != "function" {
-			return biz.ErrProblemInvalidContent("drivers can only be updated for function mode problems")
+		currentlyFunction := slices.Contains(currentModes, "function")
+		targetFunction := currentlyFunction
+		if update.EnableFunctionMode != nil {
+			targetFunction = *update.EnableFunctionMode
 		}
-		if mode == "function" {
-			if update.Templates != nil && !hasBothLanguages(update.Templates) {
+
+		effectiveTemplates := currentTemplates
+		if update.Templates != nil {
+			effectiveTemplates = update.Templates
+		}
+		effectiveDrivers := currentDrivers
+		if update.Drivers != nil {
+			effectiveDrivers = update.Drivers
+		}
+
+		if !targetFunction {
+			if update.Drivers != nil && len(update.Drivers) > 0 {
+				return biz.ErrProblemInvalidContent("drivers can only be updated when function mode is enabled")
+			}
+		} else {
+			if !hasBothLanguages(effectiveTemplates) {
 				return biz.ErrProblemInvalidContent("function mode problems require python and go templates")
 			}
-			if update.Drivers != nil && !hasBothLanguages(update.Drivers) {
+			if !hasBothLanguages(effectiveDrivers) {
 				return biz.ErrProblemInvalidContent("function mode problems require python and go drivers")
 			}
 		}
@@ -125,6 +158,17 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 		var statement pgtype.Text
 		if update.StatementMD != nil {
 			statement = pgtype.Text{String: *update.StatementMD, Valid: true}
+		}
+		var modesJSON []byte
+		if update.EnableFunctionMode != nil {
+			targetModes := []string{"stdin_stdout"}
+			if targetFunction {
+				targetModes = append(targetModes, "function")
+			}
+			modesJSON, err = encodeProblemModes(targetModes)
+			if err != nil {
+				return err
+			}
 		}
 		var templatesJSON []byte
 		if update.Templates != nil {
@@ -139,9 +183,11 @@ func (r *problemRepo) UpdatePublished(ctx context.Context, slug string, update b
 			if err != nil {
 				return err
 			}
+		} else if currentlyFunction && !targetFunction {
+			driversJSON = []byte("{}")
 		}
 		if err := queries.InsertNextProblemVersion(ctx, sqlc.InsertNextProblemVersionParams{
-			ID: versionID, PreviousID: previousID, StatementMd: statement,
+			ID: versionID, PreviousID: previousID, StatementMd: statement, Modes: modesJSON,
 			Templates: templatesJSON, Drivers: driversJSON,
 		}); err != nil {
 			return err
@@ -277,6 +323,10 @@ func (r *problemRepo) GetPublishedRunConfig(ctx context.Context, slug string) (*
 	if err != nil {
 		return nil, err
 	}
+	modes, err := decodeProblemModes(row.Modes)
+	if err != nil {
+		return nil, err
+	}
 	var drivers map[string]string
 	if len(row.Drivers) > 0 {
 		if err := json.Unmarshal(row.Drivers, &drivers); err != nil {
@@ -284,7 +334,7 @@ func (r *problemRepo) GetPublishedRunConfig(ctx context.Context, slug string) (*
 		}
 	}
 	return &biz.ProblemRunConfig{
-		Mode:          row.Mode,
+		Modes:         modes,
 		TimeLimitMS:   row.TimeLimitMs,
 		MemoryLimitKB: row.MemoryLimitKb,
 		Samples:       samples,
@@ -313,7 +363,7 @@ func getPublishedProblem(ctx context.Context, queries *sqlc.Queries, slug string
 	}
 	return buildProblemSummaryVersion(
 		row.Slug, row.Title, row.Difficulty, row.No,
-		row.StatementMd, row.Mode, row.TimeLimitMs, row.MemoryLimitKb,
+		row.StatementMd, row.Modes, row.TimeLimitMs, row.MemoryLimitKb,
 		row.Samples, row.Templates,
 	)
 }
@@ -328,7 +378,7 @@ func getEditableProblem(ctx context.Context, queries *sqlc.Queries, slug string)
 	}
 	return buildProblemSummaryVersion(
 		row.Slug, row.Title, row.Difficulty, row.No,
-		row.StatementMd, row.Mode, row.TimeLimitMs, row.MemoryLimitKb,
+		row.StatementMd, row.Modes, row.TimeLimitMs, row.MemoryLimitKb,
 		row.Samples, row.Templates,
 	)
 }
@@ -351,10 +401,15 @@ func buildProblemSummaryVersion(
 	slug, title string,
 	difficulty int16,
 	no pgtype.Int4,
-	statementMD, mode string,
+	statementMD string,
+	modesRaw []byte,
 	timeLimitMS, memoryLimitKB int32,
 	samplesRaw, templatesRaw []byte,
 ) (*biz.Problem, error) {
+	modes, err := decodeProblemModes(modesRaw)
+	if err != nil {
+		return nil, err
+	}
 	samples, err := decodeProblemCases(samplesRaw, "samples")
 	if err != nil {
 		return nil, err
@@ -366,7 +421,7 @@ func buildProblemSummaryVersion(
 
 	return &biz.Problem{
 		Slug: slug, Title: title, Difficulty: difficulty,
-		StatementMD: statementMD, Mode: mode, TimeLimitMS: timeLimitMS, MemoryLimitKB: memoryLimitKB,
+		StatementMD: statementMD, Modes: modes, TimeLimitMS: timeLimitMS, MemoryLimitKB: memoryLimitKB,
 		Samples: samples, Templates: templates, No: no.Int32,
 	}, nil
 }
@@ -374,7 +429,7 @@ func buildProblemSummaryVersion(
 func adminProblemToBiz(row sqlc.GetAdminProblemRow) (*biz.Problem, error) {
 	problem, err := buildProblemSummaryVersion(
 		row.Slug, row.Title, row.Difficulty, row.No,
-		row.StatementMd, row.Mode, row.TimeLimitMs, row.MemoryLimitKb,
+		row.StatementMd, row.Modes, row.TimeLimitMs, row.MemoryLimitKb,
 		row.Samples, row.Templates,
 	)
 	if err != nil {
@@ -402,6 +457,38 @@ func adminProblemToBiz(row sqlc.GetAdminProblemRow) (*biz.Problem, error) {
 	problem.Version = row.Ver
 	problem.Status = row.Status
 	return problem, nil
+}
+
+func encodeProblemModes(modes []string) ([]byte, error) {
+	if len(modes) == 0 {
+		modes = []string{"stdin_stdout"}
+	}
+	return json.Marshal(modes)
+}
+
+func decodeProblemModes(raw []byte) ([]string, error) {
+	var modes []string
+	if err := json.Unmarshal(raw, &modes); err != nil {
+		return nil, fmt.Errorf("decode problem modes: %w", err)
+	}
+	if len(modes) == 0 {
+		return []string{"stdin_stdout"}, nil
+	}
+	return modes, nil
+}
+
+func decodeCodeMap(raw []byte, kind string) (map[string]string, error) {
+	if len(raw) == 0 {
+		return map[string]string{}, nil
+	}
+	var m map[string]string
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("decode problem %s: %w", kind, err)
+	}
+	if m == nil {
+		return map[string]string{}, nil
+	}
+	return m, nil
 }
 
 func hasBothLanguages(values map[string]string) bool {

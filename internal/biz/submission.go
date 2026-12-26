@@ -20,6 +20,7 @@ var (
 	ErrSubmissionInvalidCursor       = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_CURSOR.String(), "invalid submission cursor")
 	ErrSubmissionInvalidRequestID    = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID.String(), "invalid submission request ID")
 	ErrSubmissionRequestIDConflict   = errors.Conflict(v1.ErrorReason_ERROR_REASON_SUBMISSION_REQUEST_ID_CONFLICT.String(), "request ID was already used for a different submission")
+	ErrSubmissionUnsupportedMode     = errors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_MODE.String(), "unsupported submission mode")
 )
 
 type UserProblemStatus struct {
@@ -41,6 +42,7 @@ type SubmissionSummary struct {
 	Slug             string
 	ProblemVersionID string
 	Language         string
+	Mode             string
 	State            string
 	Verdict          string
 	CreatedAt        time.Time
@@ -66,6 +68,7 @@ type Submission struct {
 	Slug             string
 	ProblemVersionID string
 	Language         string
+	Mode             string
 	Source           string
 	RequestID        string
 	State            string

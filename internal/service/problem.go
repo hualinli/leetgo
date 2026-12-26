@@ -39,7 +39,7 @@ func (s *ProblemService) GetProblem(ctx context.Context, req *v1.GetProblemReque
 
 	return &v1.Problem{
 		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
-		StatementMd: problem.StatementMD, Mode: problem.Mode, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
+		StatementMd: problem.StatementMD, Modes: problem.Modes, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 		Samples: problemSamplesToProto(problem.Samples), Templates: problem.Templates, No: problem.No,
 	}, nil
 }
@@ -54,7 +54,7 @@ func (s *ProblemService) GetProblemRunConfig(ctx context.Context, req *v1.GetPro
 		return nil, err
 	}
 	return &v1.GetProblemRunConfigResponse{
-		Mode:          cfg.Mode,
+		Modes:         cfg.Modes,
 		TimeLimitMs:   cfg.TimeLimitMS,
 		MemoryLimitKb: cfg.MemoryLimitKB,
 		Samples:       problemSamplesToProto(cfg.Samples),
@@ -74,7 +74,7 @@ func (s *ProblemService) GetAdminProblem(ctx context.Context, req *v1.GetAdminPr
 
 	return &v1.AdminProblem{
 		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
-		StatementMd: problem.StatementMD, Mode: problem.Mode, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
+		StatementMd: problem.StatementMD, Modes: problem.Modes, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 		Samples: problemSamplesToProto(problem.Samples), Templates: problem.Templates, No: problem.No,
 		HiddenCases: problemSamplesToProto(problem.HiddenCases),
 		EdgeCases:   problemSamplesToProto(problem.EdgeCases),
@@ -136,7 +136,7 @@ func (s *ProblemService) CreateProblem(ctx context.Context, req *v1.CreateProble
 	}
 	return &v1.Problem{
 		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
-		StatementMd: problem.StatementMD, Mode: problem.Mode, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
+		StatementMd: problem.StatementMD, Modes: problem.Modes, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 		Samples: req.GetSamples(), Templates: problem.Templates, No: no,
 	}, nil
 }
@@ -156,7 +156,7 @@ func (s *ProblemService) UpdateProblem(ctx context.Context, req *v1.UpdateProble
 	}
 	return &v1.Problem{
 		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
-		StatementMd: problem.StatementMD, Mode: problem.Mode, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
+		StatementMd: problem.StatementMD, Modes: problem.Modes, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 		Samples: problemSamplesToProto(problem.Samples), Templates: problem.Templates, No: problem.No,
 	}, nil
 }
@@ -234,13 +234,8 @@ func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error)
 		}
 		tags = append(tags, tag)
 	}
-	mode := req.GetMode()
-	if mode == "" {
-		mode = "stdin_stdout"
-	}
-	if mode != "stdin_stdout" && mode != "function" {
-		return biz.Problem{}, nil, biz.ErrProblemInvalidContent("mode must be stdin_stdout or function")
-	}
+	enableFunction := req.GetEnableFunctionMode()
+	modes := []string{"stdin_stdout"}
 	templates, err := convertProblemCodeMap(req.GetTemplates(), "templates", 0)
 	if err != nil {
 		return biz.Problem{}, nil, err
@@ -249,16 +244,17 @@ func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error)
 	if err != nil {
 		return biz.Problem{}, nil, err
 	}
-	if mode == "stdin_stdout" && len(drivers) > 0 {
-		return biz.Problem{}, nil, biz.ErrProblemInvalidContent("drivers are only supported for function mode problems")
+	if !enableFunction && len(drivers) > 0 {
+		return biz.Problem{}, nil, biz.ErrProblemInvalidContent("drivers are only supported when function mode is enabled")
 	}
-	if mode == "function" {
+	if enableFunction {
 		if templates["python"] == "" || templates["go"] == "" {
 			return biz.Problem{}, nil, biz.ErrProblemInvalidContent("function mode problems require python and go templates")
 		}
 		if drivers["python"] == "" || drivers["go"] == "" {
 			return biz.Problem{}, nil, biz.ErrProblemInvalidContent("function mode problems require python and go drivers")
 		}
+		modes = append(modes, "function")
 	}
 	samples, err := convertProblemCases(req.GetSamples(), true)
 	if err != nil {
@@ -274,7 +270,7 @@ func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error)
 	}
 	return biz.Problem{
 		Slug: req.GetSlug(), Title: title, Difficulty: int16(difficulty), StatementMD: req.GetStatementMd(),
-		Mode: mode, TimeLimitMS: req.GetTimeLimitMs(), MemoryLimitKB: req.GetMemoryLimitKb(),
+		Modes: modes, TimeLimitMS: req.GetTimeLimitMs(), MemoryLimitKB: req.GetMemoryLimitKb(),
 		Samples: samples, Templates: templates, Drivers: drivers, HiddenCases: hiddenCases, EdgeCases: edgeCases,
 	}, tags, nil
 }
@@ -287,9 +283,9 @@ func convertProblemUpdate(req *v1.UpdateProblemRequest) (biz.ProblemUpdate, erro
 	}
 	for _, path := range paths {
 		switch path {
-		case "statement_md", "samples", "hidden_cases", "edge_cases", "templates", "drivers":
+		case "statement_md", "samples", "hidden_cases", "edge_cases", "templates", "drivers", "enable_function_mode":
 		default:
-			return biz.ProblemUpdate{}, biz.ErrProblemInvalidContent("only statement_md, samples, hidden_cases, edge_cases, templates and drivers can be updated")
+			return biz.ProblemUpdate{}, biz.ErrProblemInvalidContent("only statement_md, samples, hidden_cases, edge_cases, templates, drivers and enable_function_mode can be updated")
 		}
 	}
 	patch := &v1.UpdateProblemRequest{}
@@ -335,6 +331,10 @@ func convertProblemUpdate(req *v1.UpdateProblemRequest) (biz.ProblemUpdate, erro
 			return biz.ProblemUpdate{}, err
 		}
 		update.Drivers = drivers
+	}
+	if slices.Contains(paths, "enable_function_mode") {
+		enabled := patch.GetEnableFunctionMode()
+		update.EnableFunctionMode = &enabled
 	}
 	return update, nil
 }

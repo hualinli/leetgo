@@ -123,6 +123,7 @@ func (s *SubmissionService) ListOwnedSubmissions(ctx context.Context, req *v1.Li
 			Slug:             item.Slug,
 			ProblemVersionId: item.ProblemVersionID,
 			Language:         item.Language,
+			Mode:             item.Mode,
 			State:            item.State,
 			Verdict:          item.Verdict,
 			CreatedAt:        timestamppb.New(item.CreatedAt),
@@ -204,6 +205,7 @@ func submissionProto(s *biz.Submission) *v1.Submission {
 		Slug:             s.Slug,
 		ProblemVersionId: s.ProblemVersionID,
 		Language:         s.Language,
+		Mode:             s.Mode,
 		Source:           s.Source,
 		State:            s.State,
 		Verdict:          s.Verdict,
@@ -324,11 +326,18 @@ func convertSubmission(req *v1.CreateOwnedSubmissionRequest) (biz.Submission, er
 	if len(source) > 64<<10 || !validProblemText(source) {
 		return biz.Submission{}, biz.ErrSubmissionInvalidSource
 	}
+	mode := req.GetMode()
+	if mode == "" {
+		mode = "stdin_stdout"
+	}
+	if mode != "stdin_stdout" && mode != "function" {
+		return biz.Submission{}, biz.ErrSubmissionUnsupportedMode
+	}
 	requestID := req.GetRequestId()
 	if requestID != "" && !submissionRequestIDPattern.MatchString(requestID) {
 		return biz.Submission{}, biz.ErrSubmissionInvalidRequestID
 	}
-	return biz.Submission{Slug: slug, Language: language, Source: source, RequestID: requestID}, nil
+	return biz.Submission{Slug: slug, Language: language, Mode: mode, Source: source, RequestID: requestID}, nil
 }
 
 func convertProblemStatusSlugs(raw []string) ([]string, error) {

@@ -27,24 +27,27 @@ func TestNormalizeSourceAndFingerprint(t *testing.T) {
 	if got := normalizeSource(base); got != sameNormalized {
 		t.Fatalf("normalizeSource = %q, want %q", got, sameNormalized)
 	}
-	if submissionFingerprint("sum", "python", base) != submissionFingerprint("sum", "python", sameNormalized) {
+	if submissionFingerprint("sum", "stdin_stdout", "python", base) != submissionFingerprint("sum", "stdin_stdout", "python", sameNormalized) {
 		t.Fatal("trailing whitespace or CRLF changed fingerprint")
 	}
 
 	// 注释与空行语义保留，改变注释或空行应得到不同指纹。
 	commentChanged := "print(1)\n# 另一条注释\n\nprint(2)"
 	blankLineRemoved := "print(1)\n# 注释\nprint(2)"
-	if submissionFingerprint("sum", "python", base) == submissionFingerprint("sum", "python", commentChanged) {
+	if submissionFingerprint("sum", "stdin_stdout", "python", base) == submissionFingerprint("sum", "stdin_stdout", "python", commentChanged) {
 		t.Fatal("comment change unexpectedly produced identical fingerprint")
 	}
-	if submissionFingerprint("sum", "python", base) == submissionFingerprint("sum", "python", blankLineRemoved) {
+	if submissionFingerprint("sum", "stdin_stdout", "python", base) == submissionFingerprint("sum", "stdin_stdout", "python", blankLineRemoved) {
 		t.Fatal("blank line change unexpectedly produced identical fingerprint")
 	}
-	if submissionFingerprint("sum", "python", base) == submissionFingerprint("other-sum", "python", base) {
+	if submissionFingerprint("sum", "stdin_stdout", "python", base) == submissionFingerprint("other-sum", "stdin_stdout", "python", base) {
 		t.Fatal("different slug produced identical fingerprint")
 	}
-	if submissionFingerprint("sum", "python", base) == submissionFingerprint("sum", "go", base) {
+	if submissionFingerprint("sum", "stdin_stdout", "python", base) == submissionFingerprint("sum", "stdin_stdout", "go", base) {
 		t.Fatal("different language produced identical fingerprint")
+	}
+	if submissionFingerprint("sum", "stdin_stdout", "python", base) == submissionFingerprint("sum", "function", "python", base) {
+		t.Fatal("different mode produced identical fingerprint")
 	}
 }
 
@@ -79,6 +82,7 @@ func TestSubmissionsCreateGuard(t *testing.T) {
 		reason string
 	}{
 		{"invalid slug", &v1.CreateSubmissionRequest{Slug: "Bad_Slug", Language: "python", Source: "print(1)"}, problemv1.ErrorReason_PROBLEM_INVALID_SLUG.String()},
+		{"unsupported mode", &v1.CreateSubmissionRequest{Slug: "sum", Mode: "interactive", Language: "python", Source: "print(1)"}, v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_MODE.String()},
 		{"unsupported lang", &v1.CreateSubmissionRequest{Slug: "sum", Language: "rust", Source: "fn main(){}"}, v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE.String()},
 		{"empty source", &v1.CreateSubmissionRequest{Slug: "sum", Language: "python", Source: "   \n"}, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String()},
 		{"null byte in source", &v1.CreateSubmissionRequest{Slug: "sum", Language: "python", Source: "print(\x00)"}, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String()},
@@ -206,47 +210,52 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupKeys(
 			rateKey,
-			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "python", src1),
-			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "python", src2),
-			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "python", src3),
-			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "python", src4),
+			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "stdin_stdout", "python", src1),
+			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "function", "python", src1),
+			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "stdin_stdout", "python", src2),
+			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "stdin_stdout", "python", src3),
+			"judge:submit-debounce:"+userID+":"+submissionFingerprint(slug, "stdin_stdout", "python", src4),
 		)
 	})
 
 	// 1. 首次提交放行。
-	lease1, err := limiter.Acquire(ctx, userID, slug, "python", src1, "req-1")
+	lease1, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1, "req-1")
 	if err != nil || lease1.Rejected != RejectNone {
 		t.Fatalf("first acquire = %+v, %v", lease1, err)
 	}
 	t.Cleanup(func() { cleanupKeys("judge:submit-req:" + userID + ":req-1") })
 
 	// 1b. 相同 request_id 重试穿透防抖且不消耗限流配额（配额此时仍仅用了 1/3）。
-	retryLease, err := limiter.Acquire(ctx, userID, slug, "python", src1Variant, "req-1")
+	retryLease, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1Variant, "req-1")
 	if err != nil || retryLease.Rejected != RejectNone {
 		t.Fatalf("same request_id retry = %+v, %v", retryLease, err)
 	}
 
 	// 2. 相同源码（含 CRLF/行尾空白变体）但换新 request_id 仍触发防抖拒绝，且不消耗限流配额。
 	for range 3 {
-		dupLease, err := limiter.Acquire(ctx, userID, slug, "python", src1Variant, "req-dup")
+		dupLease, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1Variant, "req-dup")
 		if err != nil || dupLease.Rejected != RejectDuplicate || dupLease.RetryAfter <= 0 {
 			t.Fatalf("duplicate acquire = %+v, %v", dupLease, err)
 		}
 	}
 
-	// 3. 接着再提交两段不同代码应均能通过，把配额推到 3/3；第 4 段不同代码应触发限流 429。
-	for _, src := range []string{src2, src3} {
-		lease, err := limiter.Acquire(ctx, userID, slug, "python", src, "")
-		if err != nil || lease.Rejected != RejectNone {
-			t.Fatalf("acquire(%q) = %+v, %v", src, lease, err)
-		}
+	// 2b. 同题同语言同代码但切换 mode 不应触发防抖（配额升为 2/3）。
+	fnModeLease, err := limiter.Acquire(ctx, userID, slug, "function", "python", src1, "")
+	if err != nil || fnModeLease.Rejected != RejectNone {
+		t.Fatalf("different mode acquire = %+v, %v", fnModeLease, err)
 	}
-	rateLease, err := limiter.Acquire(ctx, userID, slug, "python", src4, "")
+
+	// 3. 接着再提交 1 段不同代码应把配额推到 3/3；第 4 段不同代码应触发限流 429。
+	lease2, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src2, "")
+	if err != nil || lease2.Rejected != RejectNone {
+		t.Fatalf("acquire(%q) = %+v, %v", src2, lease2, err)
+	}
+	rateLease, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src4, "")
 	if err != nil || rateLease.Rejected != RejectRateLimited || rateLease.RetryAfter <= 0 {
 		t.Fatalf("rate limited acquire = %+v, %v", rateLease, err)
 	}
 	// 即使配额已满，已有 request_id 的重试仍应放行到 core。
-	retryAfterLimit, err := limiter.Acquire(ctx, userID, slug, "python", src1, "req-1")
+	retryAfterLimit, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1, "req-1")
 	if err != nil || retryAfterLimit.Rejected != RejectNone {
 		t.Fatalf("same request_id after rate limit = %+v, %v", retryAfterLimit, err)
 	}
@@ -256,12 +265,12 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	// 先确保防抖已过期、rateWindow 也让它自然刷新。
 	time.Sleep(650 * time.Millisecond)
 
-	oldLease, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
+	oldLease, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1, "")
 	if err != nil || oldLease.Rejected != RejectNone {
 		t.Fatalf("re-acquire src1 = %+v, %v", oldLease, err)
 	}
 	time.Sleep(250 * time.Millisecond) // src1 防抖过期
-	newLease, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
+	newLease, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1, "")
 	if err != nil || newLease.Rejected != RejectNone {
 		t.Fatalf("acquire new src1 = %+v, %v", newLease, err)
 	}
@@ -269,7 +278,7 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	if err := oldLease.ReleaseDebounce(ctx); err != nil {
 		t.Fatalf("release stale lease: %v", err)
 	}
-	stillDebounced, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
+	stillDebounced, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1, "")
 	if err != nil || stillDebounced.Rejected != RejectDuplicate {
 		t.Fatalf("stale release cleared new debounce: %+v, %v", stillDebounced, err)
 	}
@@ -277,14 +286,14 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	if err := newLease.ReleaseDebounce(ctx); err != nil {
 		t.Fatalf("release active lease: %v", err)
 	}
-	afterRelease, err := limiter.Acquire(ctx, userID, slug, "python", src1, "")
+	afterRelease, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1, "")
 	if err != nil || afterRelease.Rejected != RejectNone {
 		t.Fatalf("acquire after active release = %+v, %v", afterRelease, err)
 	}
 
 	// 5. 多 goroutine 并发提交相同代码：严格只有 1 个通过，其余全部防抖拒绝。
 	concurrentUser := "conc-" + uuid.NewString()
-	concurrentDebKey := "judge:submit-debounce:" + concurrentUser + ":" + submissionFingerprint(slug, "go", src1)
+	concurrentDebKey := "judge:submit-debounce:" + concurrentUser + ":" + submissionFingerprint(slug, "stdin_stdout", "go", src1)
 	concurrentRateKey := "judge:submit-rate:" + concurrentUser
 	t.Cleanup(func() { cleanupKeys(concurrentRateKey, concurrentDebKey) })
 
@@ -297,7 +306,7 @@ func TestSubmitLimiterRedis(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			lease, err := limiter.Acquire(ctx, concurrentUser, slug, "go", src1, "")
+			lease, err := limiter.Acquire(ctx, concurrentUser, slug, "stdin_stdout", "go", src1, "")
 			if err != nil {
 				t.Errorf("concurrent acquire error: %v", err)
 				return
@@ -331,7 +340,7 @@ type stubSubmitGuard struct {
 	err   error
 }
 
-func (g *stubSubmitGuard) Acquire(context.Context, string, string, string, string, string) (SubmitLease, error) {
+func (g *stubSubmitGuard) Acquire(context.Context, string, string, string, string, string, string) (SubmitLease, error) {
 	g.calls++
 	if g.err != nil {
 		return SubmitLease{}, g.err

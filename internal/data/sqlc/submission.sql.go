@@ -97,10 +97,13 @@ SELECT j.id AS job_id,
        s.lang,
        s.code,
        s.state,
-       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       s.mode,
        v.time_limit_ms,
        v.memory_limit_kb,
-       COALESCE(v.drivers->>s.lang, '')::text AS driver
+       CASE
+           WHEN s.mode = 'function' THEN COALESCE(v.drivers->>s.lang, '')
+           ELSE ''
+       END::text AS driver
 FROM judge_job j
 JOIN submission s ON s.id = j.submission_id
 JOIN problem_version v ON v.id = s.problem_version_id
@@ -139,7 +142,7 @@ func (q *Queries) GetJudgeTask(ctx context.Context, id string) (GetJudgeTaskRow,
 }
 
 const getOwnedSubmission = `-- name: GetOwnedSubmission :one
-SELECT s.id, s.user_id, s.problem_id, s.problem_version_id, s.lang, s.code, s.state, s.verdict, s.created_at, s.time_ms, s.memory_kb, s.passed_cases, s.total_cases, s.compile_output, s.failed_case, s.judged_at, s.request_id, p.slug
+SELECT s.id, s.user_id, s.problem_id, s.problem_version_id, s.lang, s.code, s.state, s.verdict, s.created_at, s.time_ms, s.memory_kb, s.passed_cases, s.total_cases, s.compile_output, s.failed_case, s.judged_at, s.request_id, s.mode, p.slug
 FROM submission s
 JOIN problem p ON p.id = s.problem_id
 WHERE s.id = $1 AND s.user_id = $2
@@ -176,13 +179,14 @@ func (q *Queries) GetOwnedSubmission(ctx context.Context, arg GetOwnedSubmission
 		&i.Submission.FailedCase,
 		&i.Submission.JudgedAt,
 		&i.Submission.RequestID,
+		&i.Submission.Mode,
 		&i.Slug,
 	)
 	return i, err
 }
 
 const getOwnedSubmissionByRequestID = `-- name: GetOwnedSubmissionByRequestID :one
-SELECT s.id, s.user_id, s.problem_id, s.problem_version_id, s.lang, s.code, s.state, s.verdict, s.created_at, s.time_ms, s.memory_kb, s.passed_cases, s.total_cases, s.compile_output, s.failed_case, s.judged_at, s.request_id, p.slug
+SELECT s.id, s.user_id, s.problem_id, s.problem_version_id, s.lang, s.code, s.state, s.verdict, s.created_at, s.time_ms, s.memory_kb, s.passed_cases, s.total_cases, s.compile_output, s.failed_case, s.judged_at, s.request_id, s.mode, p.slug
 FROM submission s
 JOIN problem p ON p.id = s.problem_id
 WHERE s.user_id = $1 AND s.request_id = $2
@@ -219,8 +223,31 @@ func (q *Queries) GetOwnedSubmissionByRequestID(ctx context.Context, arg GetOwne
 		&i.Submission.FailedCase,
 		&i.Submission.JudgedAt,
 		&i.Submission.RequestID,
+		&i.Submission.Mode,
 		&i.Slug,
 	)
+	return i, err
+}
+
+const getPublishedProblemVersionForSubmit = `-- name: GetPublishedProblemVersionForSubmit :one
+SELECT p.id AS problem_id,
+       p.current_version_id,
+       COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes
+FROM problem p
+JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status = 'published'
+`
+
+type GetPublishedProblemVersionForSubmitRow struct {
+	ProblemID        string      `db:"problem_id" json:"problem_id"`
+	CurrentVersionID pgtype.Text `db:"current_version_id" json:"current_version_id"`
+	Modes            []byte      `db:"modes" json:"modes"`
+}
+
+func (q *Queries) GetPublishedProblemVersionForSubmit(ctx context.Context, slug string) (GetPublishedProblemVersionForSubmitRow, error) {
+	row := q.db.QueryRow(ctx, getPublishedProblemVersionForSubmit, slug)
+	var i GetPublishedProblemVersionForSubmitRow
+	err := row.Scan(&i.ProblemID, &i.CurrentVersionID, &i.Modes)
 	return i, err
 }
 
@@ -239,31 +266,41 @@ func (q *Queries) GetSubmissionStateByJob(ctx context.Context, id string) (strin
 }
 
 const insertSubmission = `-- name: InsertSubmission :one
-INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, code, request_id)
-SELECT $1, $2, p.id, p.current_version_id, $3, $4,
-       $5::varchar(64)
-FROM problem p
-WHERE p.slug = $6 AND p.status = 'published'
-RETURNING id, user_id, problem_id, problem_version_id, lang, code, state, verdict, created_at, time_ms, memory_kb, passed_cases, total_cases, compile_output, failed_case, judged_at, request_id
+INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, mode, code, request_id)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    $8::varchar(64)
+)
+RETURNING id, user_id, problem_id, problem_version_id, lang, code, state, verdict, created_at, time_ms, memory_kb, passed_cases, total_cases, compile_output, failed_case, judged_at, request_id, mode
 `
 
 type InsertSubmissionParams struct {
-	ID        string      `db:"id" json:"id"`
-	UserID    uuid.UUID   `db:"user_id" json:"user_id"`
-	Lang      string      `db:"lang" json:"lang"`
-	Code      string      `db:"code" json:"code"`
-	RequestID pgtype.Text `db:"request_id" json:"request_id"`
-	Slug      string      `db:"slug" json:"slug"`
+	ID               string      `db:"id" json:"id"`
+	UserID           uuid.UUID   `db:"user_id" json:"user_id"`
+	ProblemID        string      `db:"problem_id" json:"problem_id"`
+	ProblemVersionID string      `db:"problem_version_id" json:"problem_version_id"`
+	Lang             string      `db:"lang" json:"lang"`
+	Mode             string      `db:"mode" json:"mode"`
+	Code             string      `db:"code" json:"code"`
+	RequestID        pgtype.Text `db:"request_id" json:"request_id"`
 }
 
 func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionParams) (Submission, error) {
 	row := q.db.QueryRow(ctx, insertSubmission,
 		arg.ID,
 		arg.UserID,
+		arg.ProblemID,
+		arg.ProblemVersionID,
 		arg.Lang,
+		arg.Mode,
 		arg.Code,
 		arg.RequestID,
-		arg.Slug,
 	)
 	var i Submission
 	err := row.Scan(
@@ -284,6 +321,7 @@ func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionPara
 		&i.FailedCase,
 		&i.JudgedAt,
 		&i.RequestID,
+		&i.Mode,
 	)
 	return i, err
 }
@@ -293,6 +331,7 @@ SELECT s.id,
        p.slug,
        s.problem_version_id,
        s.lang,
+       s.mode,
        s.state,
        s.verdict,
        s.created_at,
@@ -326,6 +365,7 @@ type ListOwnedSubmissionsRow struct {
 	Slug             string             `db:"slug" json:"slug"`
 	ProblemVersionID string             `db:"problem_version_id" json:"problem_version_id"`
 	Lang             string             `db:"lang" json:"lang"`
+	Mode             string             `db:"mode" json:"mode"`
 	State            string             `db:"state" json:"state"`
 	Verdict          pgtype.Text        `db:"verdict" json:"verdict"`
 	CreatedAt        time.Time          `db:"created_at" json:"created_at"`
@@ -356,6 +396,7 @@ func (q *Queries) ListOwnedSubmissions(ctx context.Context, arg ListOwnedSubmiss
 			&i.Slug,
 			&i.ProblemVersionID,
 			&i.Lang,
+			&i.Mode,
 			&i.State,
 			&i.Verdict,
 			&i.CreatedAt,

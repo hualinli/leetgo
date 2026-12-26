@@ -588,8 +588,6 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/problem.v1.Sample'
-                mode:
-                    type: string
                 templates:
                     type: object
                     additionalProperties:
@@ -619,6 +617,11 @@ components:
                     additionalProperties:
                         type: string
                     description: 按语言索引的服务端驱动代码（仅管理员可见）。
+                modes:
+                    type: array
+                    items:
+                        type: string
+                    description: 题目支持的判题模式列表（stdin_stdout，及可选的 function）。
         problem.v1.AdminProblemSummary:
             type: object
             properties:
@@ -682,14 +685,14 @@ components:
                     items:
                         $ref: '#/components/schemas/problem.v1.Sample'
                     description: 可选的边界测试用例，按请求顺序保存。
-                mode:
-                    type: string
-                    description: 判题模式：stdin_stdout（默认）或 function。
                 drivers:
                     type: object
                     additionalProperties:
                         type: string
-                    description: 服务端驱动代码，仅在 mode=function 时必填（须包含 python 和 go）。
+                    description: 服务端驱动代码，仅在 enable_function_mode=true 时必填（须包含 python 和 go）。
+                enableFunctionMode:
+                    type: boolean
+                    description: 是否同时开启核心代码（LeetCode）模式。所有题目默认支持 stdin_stdout（ACM）模式。
         problem.v1.ListAdminProblemsResponse:
             type: object
             properties:
@@ -734,8 +737,6 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/problem.v1.Sample'
-                mode:
-                    type: string
                 templates:
                     type: object
                     additionalProperties:
@@ -745,6 +746,11 @@ components:
                     type: integer
                     description: 展示编号，在首次发布时分配。
                     format: int32
+                modes:
+                    type: array
+                    items:
+                        type: string
+                    description: 题目支持的判题模式列表（stdin_stdout，及可选的 function）。
         problem.v1.ProblemSummary:
             type: object
             properties:
@@ -799,7 +805,10 @@ components:
                     description: 自由运行（不传 slug 和 sample_number）或 custom_input=true 时的自定义输入，最多 64 KiB。
                 customInput:
                     type: boolean
-                    description: 为 true 时携带 slug 和 stdin（要求 sample_number=0）使用题目当前版本的 driver 运行一次。
+                    description: 为 true 时携带 slug 和 stdin（要求 sample_number=0）使用题目当前版本运行一次自定义输入。
+                mode:
+                    type: string
+                    description: 运行模式：stdin_stdout（默认）或 function（仅支持已开启核心代码模式的题目）。
         problem.v1.RunSampleResult:
             type: object
             properties:
@@ -840,7 +849,7 @@ components:
                     description: 选中此字段时按请求顺序替换整组公开样例，至少提供一个。
                 updateMask:
                     type: string
-                    description: 必填，支持 statement_md、samples、hidden_cases、edge_cases、templates 和 drivers。
+                    description: 必填，支持 statement_md、samples、hidden_cases、edge_cases、templates、drivers 和 enable_function_mode。
                     format: field-mask
                 hiddenCases:
                     type: array
@@ -856,12 +865,15 @@ components:
                     type: object
                     additionalProperties:
                         type: string
-                    description: 选中此字段时替换起始代码模板（function 模式下须同时包含 python 和 go）。
+                    description: 选中此字段时替换起始代码模板（开启 function 模式后须同时包含 python 和 go）。
                 drivers:
                     type: object
                     additionalProperties:
                         type: string
-                    description: 选中此字段时替换服务端驱动代码（仅 function 模式支持，且须同时包含 python 和 go）。
+                    description: 选中此字段时替换服务端驱动代码（仅开启 function 模式后有效，且须同时包含 python 和 go）。
+                enableFunctionMode:
+                    type: boolean
+                    description: 选中此字段时开关核心代码（LeetCode）模式。开启后须同时具备 python 和 go 的 templates 与 drivers。
         submission.v1.CreateSubmissionRequest:
             type: object
             properties:
@@ -876,6 +888,9 @@ components:
                 requestId:
                     type: string
                     description: 可选的客户端幂等键（1~64 位字母、数字、下划线或连字符）。
+                mode:
+                    type: string
+                    description: 提交模式：stdin_stdout（默认）或 function。
         submission.v1.FailedCase:
             type: object
             properties:
@@ -951,6 +966,8 @@ components:
                 judgedAt:
                     type: string
                     format: date-time
+                mode:
+                    type: string
         submission.v1.SubmissionSummary:
             type: object
             properties:
@@ -986,6 +1003,8 @@ components:
                 judgedAt:
                     type: string
                     format: date-time
+                mode:
+                    type: string
         submission.v1.UserProblemStatus:
             type: object
             properties:

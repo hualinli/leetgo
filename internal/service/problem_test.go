@@ -45,7 +45,7 @@ func TestCreateProblemValidatesBeforePublishing(t *testing.T) {
 		})
 	}
 	got, err := svc.CreateProblem(t.Context(), valid)
-	if err != nil || got.GetNo() != 42 || got.GetMode() != "stdin_stdout" || got.GetTitle() != "两数相加" || repo.calls != 1 {
+	if err != nil || got.GetNo() != 42 || len(got.GetModes()) != 1 || got.GetModes()[0] != "stdin_stdout" || got.GetTitle() != "两数相加" || repo.calls != 1 {
 		t.Fatalf("create problem = %v, %v, publish calls = %d", got, err, repo.calls)
 	}
 	if len(repo.tags) != 1 || repo.tags[0] != "数学" {
@@ -118,7 +118,7 @@ func TestUpdateProblemSelectsOnlyMaskedContent(t *testing.T) {
 func TestGetAdminProblem(t *testing.T) {
 	repo := &adminProblemRepo{problem: &biz.Problem{
 		Slug: "sum", Title: "两数相加", Difficulty: 1, StatementMD: "求两数之和",
-		Mode: "stdin_stdout", TimeLimitMS: 1000, MemoryLimitKB: 65536, No: 7, Version: 3, Status: "archived",
+		Modes: []string{"stdin_stdout"}, TimeLimitMS: 1000, MemoryLimitKB: 65536, No: 7, Version: 3, Status: "archived",
 		Templates:   map[string]string{"python": "pass\n"},
 		Samples:     []biz.ProblemSample{{Input: "1 2\n", ExpectedOutput: "3\n"}},
 		HiddenCases: []biz.ProblemSample{{Input: "10 20\n", ExpectedOutput: "30\n"}},
@@ -240,21 +240,21 @@ func TestConvertProblemFunctionModeAndPublicIsolation(t *testing.T) {
 		t.Fatal("expected ACM problem with drivers to fail validation")
 	}
 
-	// function 模式必须同时提供 python/go 的 templates 和 drivers。
+	// 开启 function 模式必须同时提供 python/go 的 templates 和 drivers。
 	fnMissing := *base
-	fnMissing.Mode = "function"
-	fnMissing.Templates = map[string]string{"python": "def add(): pass"}
+	fnMissing.EnableFunctionMode = true
+	fnMissing.Templates = map[string]string{"python": "class Solution: pass"}
 	fnMissing.Drivers = map[string]string{"python": "def run(m, s): return '3'", "go": "package main"}
 	if _, _, err := convertProblem(&fnMissing); err == nil {
 		t.Fatal("expected function problem missing go template to fail validation")
 	}
 
 	fnValid := *base
-	fnValid.Mode = "function"
-	fnValid.Templates = map[string]string{"python": "def add(): pass", "go": "func add() int { return 0 }"}
+	fnValid.EnableFunctionMode = true
+	fnValid.Templates = map[string]string{"python": "class Solution: pass", "go": "func add() int { return 0 }"}
 	fnValid.Drivers = map[string]string{"python": "def run(m, s): return '3'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"3\", nil }"}
 	got, _, err := convertProblem(&fnValid)
-	if err != nil || got.Mode != "function" || got.Drivers["python"] == "" || got.Drivers["go"] == "" {
+	if err != nil || len(got.Modes) != 2 || got.Modes[0] != "stdin_stdout" || got.Modes[1] != "function" || got.Drivers["python"] == "" || got.Drivers["go"] == "" {
 		t.Fatalf("convertProblem(fnValid) = %+v, %v", got, err)
 	}
 }

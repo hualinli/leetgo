@@ -1,6 +1,6 @@
 -- name: GetPublishedProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
-       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
                             ORDER BY c.ordinal)
@@ -13,7 +13,7 @@ WHERE p.slug = $1 AND p.status = 'published';
 
 -- name: GetEditableProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates,
-       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
                             ORDER BY c.ordinal)
@@ -26,7 +26,7 @@ WHERE p.slug = $1 AND p.status IN ('published', 'archived');
 
 -- name: GetPublishedProblemRunConfig :one
 SELECT v.time_limit_ms, v.memory_limit_kb, v.drivers,
-       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
                             ORDER BY c.ordinal)
@@ -39,7 +39,7 @@ WHERE p.slug = $1 AND p.status = 'published';
 
 -- name: GetAdminProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, p.status, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates, v.drivers,
-       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes,
        COALESCE((
            SELECT jsonb_agg(jsonb_build_object('input', c.input, 'expected_output', c.expected)
                             ORDER BY c.ordinal)
@@ -88,7 +88,7 @@ VALUES ($1, $2, $3, $4, $5, 'staging');
 -- name: InsertFirstProblemVersion :exec
 INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates, drivers)
 VALUES (sqlc.arg(id), sqlc.arg(problem_id), 1, sqlc.arg(statement_md),
-        jsonb_build_object('mode', sqlc.arg(run_mode)::text), sqlc.arg(time_limit_ms),
+        jsonb_build_object('modes', sqlc.arg(modes)::jsonb), sqlc.arg(time_limit_ms),
         sqlc.arg(memory_limit_kb), sqlc.arg(templates), sqlc.arg(drivers));
 
 -- name: InsertProblemTestCase :exec
@@ -105,8 +105,10 @@ SELECT id, current_version_id FROM problem
 WHERE slug = $1 AND status IN ('published', 'archived')
 FOR UPDATE;
 
--- name: GetProblemVersionMode :one
-SELECT COALESCE(contract_json->>'mode', '')::text AS mode
+-- name: GetProblemVersionConfig :one
+SELECT COALESCE(contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes,
+       templates,
+       drivers
 FROM problem_version
 WHERE id = $1;
 
@@ -115,7 +117,12 @@ INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, t
 SELECT sqlc.arg(id), src.problem_id,
        (SELECT max(ver) + 1 FROM problem_version WHERE problem_id = src.problem_id),
        COALESCE(sqlc.narg(statement_md)::text, src.statement_md),
-       src.contract_json, src.time_limit_ms, src.memory_limit_kb,
+       CASE
+           WHEN sqlc.narg(modes)::jsonb IS NOT NULL
+               THEN (src.contract_json - 'mode') || jsonb_build_object('modes', sqlc.narg(modes)::jsonb)
+           ELSE src.contract_json
+       END,
+       src.time_limit_ms, src.memory_limit_kb,
        COALESCE(sqlc.narg(templates)::jsonb, src.templates),
        COALESCE(sqlc.narg(drivers)::jsonb, src.drivers)
 FROM problem_version src

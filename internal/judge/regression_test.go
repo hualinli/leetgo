@@ -497,34 +497,40 @@ func main() {
 	})
 
 	t.Run("FunctionMode", func(t *testing.T) {
-		pyTwoSumDriver := `import json
-def run(mod, raw_input: str) -> str:
-    lines = [l.strip() for l in raw_input.strip().splitlines() if l.strip()]
-    nums, target = json.loads(lines[0]), json.loads(lines[1])
+		pyTwoSumDriver := `def run(mod, raw_input: str) -> str:
+    tokens = raw_input.split()
+    n, target = int(tokens[0]), int(tokens[1])
+    nums = [int(tokens[2 + i]) for i in range(n)]
     ans = mod.Solution().twoSum(nums, target)
-    return json.dumps(sorted(ans), separators=(",", ":"))
+    a, b = sorted([int(ans[0]), int(ans[1])])
+    return f"{a} {b}"
 `
 		goTwoSumDriver := `package main
 import (
-	"encoding/json"
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 func leetgoRun(raw string) (string, error) {
-	lines := strings.Split(strings.TrimSpace(raw), "\n")
-	var nums []int
-	var target int
-	if err := json.Unmarshal([]byte(lines[0]), &nums); err != nil { return "", err }
-	if err := json.Unmarshal([]byte(lines[1]), &target); err != nil { return "", err }
+	fields := strings.Fields(raw)
+	n, err := strconv.Atoi(fields[0])
+	if err != nil { return "", err }
+	target, err := strconv.Atoi(fields[1])
+	if err != nil { return "", err }
+	nums := make([]int, n)
+	for i := range n {
+		nums[i], err = strconv.Atoi(fields[2+i])
+		if err != nil { return "", err }
+	}
 	ans := twoSum(nums, target)
 	sort.Ints(ans)
-	b, err := json.Marshal(ans)
-	return string(b), err
+	return fmt.Sprintf("%d %d", ans[0], ans[1]), nil
 }
 `
 		cases := []judge.TestCase{
-			{Kind: "sample", Ordinal: 1, Input: "[2,7,11,15]\n9", Expected: "[0,1]"},
-			{Kind: "hidden", Ordinal: 1, Input: "[3,2,4]\n6", Expected: "[1,2]"},
+			{Kind: "sample", Ordinal: 1, Input: "4 9\n2 7 11 15", Expected: "0 1"},
+			{Kind: "hidden", Ordinal: 1, Input: "3 6\n3 2 4", Expected: "1 2"},
 		}
 
 		// Python AC + stdout 调试输出隔离到 stderr。
@@ -606,15 +612,16 @@ func twoSum(nums []int, target int) []int {
 			t.Fatalf("Go function RE = %+v, %v", report, err)
 		}
 
-		// Python PRELUDE 与 Go ListNode 自定义数据结构（反转链表）。
-		pyListDriver := `import json
-class ListNode:
+		// Python PRELUDE 与 Go ListNode 自定义数据结构（反转链表，ACM 纯文本输入/输出）。
+		pyListDriver := `class ListNode:
     def __init__(self, val=0, next=None):
         self.val = val
         self.next = next
 PRELUDE = {"ListNode": ListNode}
 def run(mod, raw_input: str) -> str:
-    vals = json.loads(raw_input.strip() or "[]")
+    tokens = raw_input.split()
+    n = int(tokens[0])
+    vals = [int(tokens[1 + i]) for i in range(n)]
     dummy = ListNode(0)
     cur = dummy
     for v in vals:
@@ -623,9 +630,9 @@ def run(mod, raw_input: str) -> str:
     head = mod.Solution().reverseList(dummy.next)
     out = []
     while head is not None:
-        out.append(head.val)
+        out.append(str(head.val))
         head = head.next
-    return json.dumps(out, separators=(",", ":"))
+    return " ".join(out)
 `
 		pyListSol := `class Solution:
     def reverseList(self, head: ListNode | None) -> ListNode | None:
@@ -639,8 +646,8 @@ def run(mod, raw_input: str) -> str:
         return prev
 `
 		listCases := []judge.TestCase{
-			{Kind: "sample", Ordinal: 1, Input: "[1,2,3,4,5]", Expected: "[5,4,3,2,1]"},
-			{Kind: "edge", Ordinal: 1, Input: "[]", Expected: "[]"},
+			{Kind: "sample", Ordinal: 1, Input: "5\n1 2 3 4 5", Expected: "5 4 3 2 1"},
+			{Kind: "edge", Ordinal: 1, Input: "0", Expected: ""},
 		}
 		if report, err := runner.Judge(t.Context(), judge.Request{
 			Language: "python", Source: pyListSol, Driver: pyListDriver, Cases: listCases, CPULimit: time.Second, MemoryLimit: 64 << 20,
@@ -649,7 +656,7 @@ def run(mod, raw_input: str) -> str:
 		}
 		goListDriver := `package main
 import (
-	"encoding/json"
+	"strconv"
 	"strings"
 )
 type ListNode struct {
@@ -657,23 +664,23 @@ type ListNode struct {
 	Next *ListNode
 }
 func leetgoRun(raw string) (string, error) {
-	var vals []int
-	if s := strings.TrimSpace(raw); s != "" {
-		if err := json.Unmarshal([]byte(s), &vals); err != nil { return "", err }
-	}
+	fields := strings.Fields(raw)
+	n, err := strconv.Atoi(fields[0])
+	if err != nil { return "", err }
 	dummy := &ListNode{}
 	cur := dummy
-	for _, v := range vals {
+	for i := range n {
+		v, err := strconv.Atoi(fields[1+i])
+		if err != nil { return "", err }
 		cur.Next = &ListNode{Val: v}
 		cur = cur.Next
 	}
 	head := reverseList(dummy.Next)
-	out := []int{}
+	out := []string{}
 	for c := head; c != nil; c = c.Next {
-		out = append(out, c.Val)
+		out = append(out, strconv.Itoa(c.Val))
 	}
-	b, err := json.Marshal(out)
-	return string(b), err
+	return strings.Join(out, " "), nil
 }
 `
 		goListSol := `func reverseList(head *ListNode) *ListNode {

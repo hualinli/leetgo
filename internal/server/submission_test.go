@@ -284,7 +284,7 @@ type stubSubmissionGuard struct {
 	lease submissiongateway.SubmitLease
 }
 
-func (g *stubSubmissionGuard) Acquire(context.Context, string, string, string, string, string) (submissiongateway.SubmitLease, error) {
+func (g *stubSubmissionGuard) Acquire(context.Context, string, string, string, string, string, string) (submissiongateway.SubmitLease, error) {
 	return g.lease, nil
 }
 

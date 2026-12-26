@@ -1,9 +1,23 @@
--- name: InsertSubmission :one
-INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, code, request_id)
-SELECT sqlc.arg(id), sqlc.arg(user_id), p.id, p.current_version_id, sqlc.arg(lang), sqlc.arg(code),
-       sqlc.narg(request_id)::varchar(64)
+-- name: GetPublishedProblemVersionForSubmit :one
+SELECT p.id AS problem_id,
+       p.current_version_id,
+       COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes
 FROM problem p
-WHERE p.slug = sqlc.arg(slug) AND p.status = 'published'
+JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status = 'published';
+
+-- name: InsertSubmission :one
+INSERT INTO submission (id, user_id, problem_id, problem_version_id, lang, mode, code, request_id)
+VALUES (
+    sqlc.arg(id),
+    sqlc.arg(user_id),
+    sqlc.arg(problem_id),
+    sqlc.arg(problem_version_id),
+    sqlc.arg(lang),
+    sqlc.arg(mode),
+    sqlc.arg(code),
+    sqlc.narg(request_id)::varchar(64)
+)
 RETURNING *;
 
 -- name: GetOwnedSubmissionByRequestID :one
@@ -25,10 +39,13 @@ SELECT j.id AS job_id,
        s.lang,
        s.code,
        s.state,
-       COALESCE(v.contract_json->>'mode', '')::text AS mode,
+       s.mode,
        v.time_limit_ms,
        v.memory_limit_kb,
-       COALESCE(v.drivers->>s.lang, '')::text AS driver
+       CASE
+           WHEN s.mode = 'function' THEN COALESCE(v.drivers->>s.lang, '')
+           ELSE ''
+       END::text AS driver
 FROM judge_job j
 JOIN submission s ON s.id = j.submission_id
 JOIN problem_version v ON v.id = s.problem_version_id
@@ -102,6 +119,7 @@ SELECT s.id,
        p.slug,
        s.problem_version_id,
        s.lang,
+       s.mode,
        s.state,
        s.verdict,
        s.created_at,

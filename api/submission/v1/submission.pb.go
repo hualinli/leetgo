@@ -32,7 +32,9 @@ type CreateSubmissionRequest struct {
 	// 源码最多 65536 字节。
 	Source string `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
 	// 可选的客户端幂等键（1~64 位字母、数字、下划线或连字符）。
-	RequestId     string `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	RequestId string `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// 提交模式：stdin_stdout（默认）或 function。
+	Mode          string `protobuf:"bytes,5,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -91,6 +93,13 @@ func (x *CreateSubmissionRequest) GetSource() string {
 func (x *CreateSubmissionRequest) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
+	}
+	return ""
+}
+
+func (x *CreateSubmissionRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
 	}
 	return ""
 }
@@ -350,6 +359,7 @@ type CreateOwnedSubmissionRequest struct {
 	Language      string                 `protobuf:"bytes,3,opt,name=language,proto3" json:"language,omitempty"`
 	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
 	RequestId     string                 `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Mode          string                 `protobuf:"bytes,6,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -415,6 +425,13 @@ func (x *CreateOwnedSubmissionRequest) GetSource() string {
 func (x *CreateOwnedSubmissionRequest) GetRequestId() string {
 	if x != nil {
 		return x.RequestId
+	}
+	return ""
+}
+
+func (x *CreateOwnedSubmissionRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
 	}
 	return ""
 }
@@ -789,6 +806,7 @@ type SubmissionSummary struct {
 	PassedCases   *int32                 `protobuf:"varint,10,opt,name=passed_cases,json=passedCases,proto3,oneof" json:"passed_cases,omitempty"`
 	TotalCases    *int32                 `protobuf:"varint,11,opt,name=total_cases,json=totalCases,proto3,oneof" json:"total_cases,omitempty"`
 	JudgedAt      *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=judged_at,json=judgedAt,proto3" json:"judged_at,omitempty"`
+	Mode          string                 `protobuf:"bytes,13,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -905,6 +923,13 @@ func (x *SubmissionSummary) GetJudgedAt() *timestamppb.Timestamp {
 		return x.JudgedAt
 	}
 	return nil
+}
+
+func (x *SubmissionSummary) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
 }
 
 type GetJudgeTaskRequest struct {
@@ -1490,6 +1515,7 @@ type Submission struct {
 	CompileOutput string                 `protobuf:"bytes,13,opt,name=compile_output,json=compileOutput,proto3" json:"compile_output,omitempty"`
 	FailedCase    *FailedCase            `protobuf:"bytes,14,opt,name=failed_case,json=failedCase,proto3" json:"failed_case,omitempty"`
 	JudgedAt      *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=judged_at,json=judgedAt,proto3" json:"judged_at,omitempty"`
+	Mode          string                 `protobuf:"bytes,16,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1629,17 +1655,25 @@ func (x *Submission) GetJudgedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Submission) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
 var File_submission_v1_submission_proto protoreflect.FileDescriptor
 
 const file_submission_v1_submission_proto_rawDesc = "" +
 	"\n" +
-	"\x1esubmission/v1/submission.proto\x12\rsubmission.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18problem/v1/problem.proto\"\x80\x01\n" +
+	"\x1esubmission/v1/submission.proto\x12\rsubmission.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18problem/v1/problem.proto\"\x94\x01\n" +
 	"\x17CreateSubmissionRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x16\n" +
 	"\x06source\x18\x03 \x01(\tR\x06source\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x04 \x01(\tR\trequestId\"&\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\x12\x12\n" +
+	"\x04mode\x18\x05 \x01(\tR\x04mode\"&\n" +
 	"\x14GetSubmissionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"J\n" +
 	"\x1aListProblemStatusesRequest\x12\x16\n" +
@@ -1653,14 +1687,15 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\x17ListSubmissionsResponse\x12B\n" +
 	"\vsubmissions\x18\x01 \x03(\v2 .submission.v1.SubmissionSummaryR\vsubmissions\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"\x9e\x01\n" +
+	"nextCursor\"\xb2\x01\n" +
 	"\x1cCreateOwnedSubmissionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x1a\n" +
 	"\blanguage\x18\x03 \x01(\tR\blanguage\x12\x16\n" +
 	"\x06source\x18\x04 \x01(\tR\x06source\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x05 \x01(\tR\trequestId\"D\n" +
+	"request_id\x18\x05 \x01(\tR\trequestId\x12\x12\n" +
+	"\x04mode\x18\x06 \x01(\tR\x04mode\"D\n" +
 	"\x19GetOwnedSubmissionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"h\n" +
@@ -1686,7 +1721,7 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\x1cListOwnedSubmissionsResponse\x12B\n" +
 	"\vsubmissions\x18\x01 \x03(\v2 .submission.v1.SubmissionSummaryR\vsubmissions\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"\xee\x03\n" +
+	"nextCursor\"\x82\x04\n" +
 	"\x11SubmissionSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12,\n" +
@@ -1702,7 +1737,8 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	" \x01(\x05H\x02R\vpassedCases\x88\x01\x01\x12$\n" +
 	"\vtotal_cases\x18\v \x01(\x05H\x03R\n" +
 	"totalCases\x88\x01\x01\x127\n" +
-	"\tjudged_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\bjudgedAtB\n" +
+	"\tjudged_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\bjudgedAt\x12\x12\n" +
+	"\x04mode\x18\r \x01(\tR\x04modeB\n" +
 	"\n" +
 	"\b_time_msB\f\n" +
 	"\n" +
@@ -1761,7 +1797,7 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\bexpected\x18\x04 \x01(\tR\bexpected\x12\x16\n" +
 	"\x06actual\x18\x05 \x01(\tR\x06actual\x12\x16\n" +
 	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12\x1c\n" +
-	"\ttruncated\x18\a \x01(\bR\ttruncated\"\xe2\x04\n" +
+	"\ttruncated\x18\a \x01(\bR\ttruncated\"\xf6\x04\n" +
 	"\n" +
 	"Submission\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -1782,7 +1818,8 @@ const file_submission_v1_submission_proto_rawDesc = "" +
 	"\x0ecompile_output\x18\r \x01(\tR\rcompileOutput\x12:\n" +
 	"\vfailed_case\x18\x0e \x01(\v2\x19.submission.v1.FailedCaseR\n" +
 	"failedCase\x127\n" +
-	"\tjudged_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\bjudgedAtB\n" +
+	"\tjudged_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\bjudgedAt\x12\x12\n" +
+	"\x04mode\x18\x10 \x01(\tR\x04modeB\n" +
 	"\n" +
 	"\b_time_msB\f\n" +
 	"\n" +

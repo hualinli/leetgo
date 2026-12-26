@@ -71,7 +71,7 @@ func TestSubmissionRepoPostgres(t *testing.T) {
 	problems := NewProblemRepo(data)
 	const slug = "sum"
 	_, err = problems.CreatePublished(ctx, biz.Problem{
-		Slug: slug, Title: "求和", Difficulty: 1, StatementMD: "原题面", Mode: "stdin_stdout",
+		Slug: slug, Title: "求和", Difficulty: 1, StatementMD: "原题面", Modes: []string{"stdin_stdout"},
 		TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1 2", ExpectedOutput: "3"}},
 	}, nil)
 	if err != nil {
@@ -361,7 +361,7 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 	problems := NewProblemRepo(data)
 	const slug = "judge-sum"
 	if _, err := problems.CreatePublished(ctx, biz.Problem{
-		Slug: slug, Title: "判题求和", Difficulty: 1, StatementMD: "求两数和", Mode: "stdin_stdout",
+		Slug: slug, Title: "判题求和", Difficulty: 1, StatementMD: "求两数和", Modes: []string{"stdin_stdout"},
 		TimeLimitMS: 1500, MemoryLimitKB: 65536,
 		Samples: []biz.ProblemSample{
 			{Input: "1 2\n", ExpectedOutput: "3\n"},
@@ -432,7 +432,7 @@ func TestSubmissionJudgeLifecyclePostgres(t *testing.T) {
 
 	// 另建一个含外部 ref 的题目版本，验证不会静默返回空字符串。
 	if _, err := problems.CreatePublished(ctx, biz.Problem{
-		Slug: "ref-only-problem", Title: "引用用例", Difficulty: 1, StatementMD: "测试", Mode: "stdin_stdout",
+		Slug: "ref-only-problem", Title: "引用用例", Difficulty: 1, StatementMD: "测试", Modes: []string{"stdin_stdout"},
 		TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -714,7 +714,7 @@ func TestUserProblemStatusLifecyclePostgres(t *testing.T) {
 			diff = 2
 		}
 		if _, err := problems.CreatePublished(ctx, biz.Problem{
-			Slug: slug, Title: "标题-" + slug, Difficulty: diff, StatementMD: "题面", Mode: "stdin_stdout",
+			Slug: slug, Title: "标题-" + slug, Difficulty: diff, StatementMD: "题面", Modes: []string{"stdin_stdout"},
 			TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
 		}, nil); err != nil {
 			t.Fatal(err)
@@ -918,7 +918,7 @@ func TestSubmissionListPaginationPostgres(t *testing.T) {
 	problems := NewProblemRepo(data)
 	for _, slug := range []string{"page-a", "page-b"} {
 		if _, err := problems.CreatePublished(ctx, biz.Problem{
-			Slug: slug, Title: slug, Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
+			Slug: slug, Title: slug, Difficulty: 1, StatementMD: "题面", Modes: []string{"stdin_stdout"},
 			TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
 		}, nil); err != nil {
 			t.Fatal(err)
@@ -1084,6 +1084,33 @@ func TestSubmissionIdempotencyAndStaleReconcilePostgres(t *testing.T) {
 		}
 	}
 
+	// 验证 v18 迁移 17 -> 18 -> 17 -> 18 往返（contract_json mode->modes 与 submission.mode）。
+	pid, vid := newRecordID(), newRecordID()
+	if _, err := data.pool.Exec(ctx, `INSERT INTO problem (id, slug, title, difficulty, tags, status) VALUES ($1, 'mig-dual', '双模迁移', 1, '[]'::jsonb, 'staging')`, pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.pool.Exec(ctx, `INSERT INTO problem_version (id, problem_id, ver, statement_md, contract_json, time_limit_ms, memory_limit_kb, templates, drivers)
+		VALUES ($1, $2, 1, '题面', '{"mode":"function"}'::jsonb, 1000, 65536, '{"python":"pass","go":"func f(){}"}'::jsonb, '{"python":"d","go":"d"}'::jsonb)`, vid, pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(18); err != nil {
+		t.Fatalf("migrate 17 -> 18: %v", err)
+	}
+	var modesJSON string
+	if err := data.pool.QueryRow(ctx, `SELECT contract_json::text FROM problem_version WHERE id = $1`, vid).Scan(&modesJSON); err != nil || modesJSON != `{"modes": ["stdin_stdout", "function"]}` {
+		t.Fatalf("v18 contract_json = %q, err = %v", modesJSON, err)
+	}
+	if err := m.Migrate(17); err != nil {
+		t.Fatalf("downgrade 18 -> 17: %v", err)
+	}
+	var modeJSON string
+	if err := data.pool.QueryRow(ctx, `SELECT contract_json::text FROM problem_version WHERE id = $1`, vid).Scan(&modeJSON); err != nil || modeJSON != `{"mode": "function"}` {
+		t.Fatalf("v17 contract_json after downgrade = %q, err = %v", modeJSON, err)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+
 	users := NewUserRepo(data)
 	u1, err := users.CreateUser(ctx, &biz.User{Email: "idem-u1@example.com", Nickname: "u1", PasswordHash: "hash"})
 	if err != nil {
@@ -1095,7 +1122,7 @@ func TestSubmissionIdempotencyAndStaleReconcilePostgres(t *testing.T) {
 	}
 	problems := NewProblemRepo(data)
 	if _, err := problems.CreatePublished(ctx, biz.Problem{
-		Slug: "idem-sum", Title: "幂等测试", Difficulty: 1, StatementMD: "题面", Mode: "stdin_stdout",
+		Slug: "idem-sum", Title: "幂等测试", Difficulty: 1, StatementMD: "题面", Modes: []string{"stdin_stdout"},
 		TimeLimitMS: 1000, MemoryLimitKB: 65536, Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
 	}, nil); err != nil {
 		t.Fatal(err)

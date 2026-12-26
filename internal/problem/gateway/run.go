@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	if err != nil {
 		return nil, err
 	}
-	source, language, stdin, err := validateRunRequest(req)
+	source, language, mode, stdin, err := validateRunRequest(req)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +56,9 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 		return nil, kerrors.New(429, v1.ErrorReason_RUN_RATE_LIMITED.String(), "运行次数过多，请稍后再试")
 	}
 	if req.GetSlug() == "" && req.GetSampleNumber() == 0 {
+		if mode == "function" {
+			return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "free run does not support function mode")
+		}
 		if language == "go" {
 			return g.runGoOnceWithDriver(ctx, source, "", stdin, freeRunCPUTime, freeRunMemoryBytes)
 		}
@@ -65,9 +69,8 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	if err != nil {
 		return nil, err
 	}
-	mode := cfg.GetMode()
-	if mode != "stdin_stdout" && mode != "function" {
-		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "this problem does not support sample runs")
+	if !slices.Contains(cfg.GetModes(), mode) {
+		return nil, kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "this problem does not support the requested run mode")
 	}
 	effectiveLang := language
 	if effectiveLang == "" {
@@ -101,29 +104,36 @@ func (g *Runs) RunSample(ctx context.Context, req *v1.RunSampleRequest) (*v1.Run
 	return runResponse(result, sample.GetExpectedOutput(), err)
 }
 
-func validateRunRequest(req *v1.RunSampleRequest) (source, language, stdin string, err error) {
+func validateRunRequest(req *v1.RunSampleRequest) (source, language, mode, stdin string, err error) {
 	source = req.GetSource()
 	if len(source) > maxRunSourceBytes || strings.TrimSpace(source) == "" {
-		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SOURCE.String(), "code must contain between 1 and 65536 bytes")
+		return "", "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SOURCE.String(), "code must contain between 1 and 65536 bytes")
 	}
 	language = req.GetLanguage()
 	if language != "" && language != "python" && language != "go" {
-		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
+		return "", "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
+	}
+	mode = req.GetMode()
+	if mode == "" {
+		mode = "stdin_stdout"
+	}
+	if mode != "stdin_stdout" && mode != "function" {
+		return "", "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE.String(), "mode must be stdin_stdout or function")
 	}
 	stdin = req.GetStdin()
 	if len(stdin) > maxRunStdinBytes || strings.ContainsRune(stdin, 0) {
-		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin must not exceed 65536 bytes or contain NUL")
+		return "", "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin must not exceed 65536 bytes or contain NUL")
 	}
 	if req.GetCustomInput() {
 		if req.GetSlug() == "" || req.GetSampleNumber() != 0 {
-			return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "custom input requires slug and sample_number=0")
+			return "", "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "custom input requires slug and sample_number=0")
 		}
-		return source, language, stdin, nil
+		return source, language, mode, stdin, nil
 	}
 	if stdin != "" && (req.GetSlug() != "" || req.GetSampleNumber() != 0) {
-		return "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin is only supported for free runs")
+		return "", "", "", "", kerrors.BadRequest(v1.ErrorReason_RUN_INVALID_SAMPLE.String(), "stdin is only supported for free runs")
 	}
-	return source, language, stdin, nil
+	return source, language, mode, stdin, nil
 }
 
 // runGoOnceWithDriver compiles source (optionally with a problem driver) and executes it once with stdin.

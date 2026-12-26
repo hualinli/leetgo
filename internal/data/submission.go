@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,10 @@ type storedFailedCase struct {
 }
 
 func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID, submission biz.Submission) (*biz.Submission, string, error) {
+	mode := submission.Mode
+	if mode == "" {
+		mode = "stdin_stdout"
+	}
 	jobID := newRecordID()
 	var requestID pgtype.Text
 	if submission.RequestID != "" {
@@ -43,10 +48,21 @@ func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID,
 	var row sqlc.Submission
 	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
 		queries := r.data.queries.WithTx(tx)
-		var err error
+		target, err := queries.GetPublishedProblemVersionForSubmit(ctx, submission.Slug)
+		if err != nil {
+			return err
+		}
+		modes, err := decodeProblemModes(target.Modes)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(modes, mode) {
+			return biz.ErrSubmissionUnsupportedMode
+		}
 		row, err = queries.InsertSubmission(ctx, sqlc.InsertSubmissionParams{
-			ID: newRecordID(), UserID: userID, Slug: submission.Slug, Lang: submission.Language,
-			Code: submission.Source, RequestID: requestID,
+			ID: newRecordID(), UserID: userID, ProblemID: target.ProblemID,
+			ProblemVersionID: target.CurrentVersionID.String, Lang: submission.Language,
+			Mode: mode, Code: submission.Source, RequestID: requestID,
 		})
 		if err != nil {
 			return err
@@ -65,7 +81,7 @@ func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID,
 		if lookupErr != nil {
 			return nil, "", lookupErr
 		}
-		if existing.Slug != submission.Slug || existing.Submission.Lang != submission.Language || existing.Submission.Code != submission.Source {
+		if existing.Slug != submission.Slug || existing.Submission.Lang != submission.Language || existing.Submission.Mode != mode || existing.Submission.Code != submission.Source {
 			return nil, "", biz.ErrSubmissionRequestIDConflict
 		}
 		converted, convErr := submissionToBiz(existing.Submission, existing.Slug)
@@ -119,6 +135,7 @@ func (r *submissionRepo) ListOwnedSubmissions(ctx context.Context, userID uuid.U
 			Slug:             row.Slug,
 			ProblemVersionID: row.ProblemVersionID,
 			Language:         row.Lang,
+			Mode:             row.Mode,
 			State:            row.State,
 			Verdict:          row.Verdict.String,
 			CreatedAt:        row.CreatedAt,
@@ -283,6 +300,7 @@ func submissionToBiz(row sqlc.Submission, slug string) (*biz.Submission, error) 
 		Slug:             slug,
 		ProblemVersionID: row.ProblemVersionID,
 		Language:         row.Lang,
+		Mode:             row.Mode,
 		Source:           row.Code,
 		State:            row.State,
 		Verdict:          row.Verdict.String,

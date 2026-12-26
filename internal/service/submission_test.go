@@ -47,7 +47,7 @@ type fakeSubmissionRepo struct {
 
 func (r *fakeSubmissionRepo) CreateSubmission(_ context.Context, _ uuid.UUID, s biz.Submission) (*biz.Submission, string, error) {
 	r.created = append(r.created, s)
-	return &biz.Submission{ID: validRecordID, Slug: s.Slug, Language: s.Language, Source: s.Source, State: "queued", CreatedAt: time.Now().UTC()}, "", nil
+	return &biz.Submission{ID: validRecordID, Slug: s.Slug, Language: s.Language, Mode: s.Mode, Source: s.Source, State: "queued", CreatedAt: time.Now().UTC()}, "", nil
 }
 
 func (r *fakeSubmissionRepo) GetOwnedSubmission(context.Context, uuid.UUID, string) (*biz.Submission, error) {
@@ -511,7 +511,12 @@ func TestCreateSubmissionRequestIDValidation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("valid request_id failed: %v", err)
 	}
-	if len(repo.created) != 1 || repo.created[0].RequestID != "req_123-abc" {
+	if len(repo.created) != 1 || repo.created[0].RequestID != "req_123-abc" || repo.created[0].Mode != "stdin_stdout" {
 		t.Fatalf("unexpected created submissions: %+v", repo.created)
+	}
+	if _, err := svc.CreateOwnedSubmission(t.Context(), &v1.CreateOwnedSubmissionRequest{
+		UserId: userID, Slug: "two-sum", Mode: "unknown", Language: "python", Source: "print(1)",
+	}); !errors.IsBadRequest(err) || errors.Reason(err) != v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_MODE.String() {
+		t.Fatalf("unsupported mode -> %v, want UNSUPPORTED_MODE", err)
 	}
 }

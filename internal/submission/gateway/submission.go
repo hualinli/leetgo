@@ -38,12 +38,13 @@ func (g *Submissions) CreateSubmission(ctx context.Context, req *v1.CreateSubmis
 	if err != nil {
 		return nil, err
 	}
-	if err := validateCreateSubmission(req); err != nil {
+	mode, err := validateCreateSubmission(req)
+	if err != nil {
 		return nil, err
 	}
 	var lease SubmitLease
 	if g.guard != nil {
-		lease, err = g.guard.Acquire(ctx, userID, req.GetSlug(), req.GetLanguage(), req.GetSource(), req.GetRequestId())
+		lease, err = g.guard.Acquire(ctx, userID, req.GetSlug(), mode, req.GetLanguage(), req.GetSource(), req.GetRequestId())
 		if err != nil {
 			log.Warn("check submission guard", "err", err)
 			return nil, kerrors.ServiceUnavailable(v1.ErrorReason_ERROR_REASON_SUBMISSION_LIMIT_UNAVAILABLE.String(), "submission rate limit unavailable")
@@ -58,7 +59,7 @@ func (g *Submissions) CreateSubmission(ctx context.Context, req *v1.CreateSubmis
 		}
 	}
 	created, err := g.client.CreateOwnedSubmission(ctx, &v1.CreateOwnedSubmissionRequest{
-		UserId: userID, Slug: req.GetSlug(), Language: req.GetLanguage(), Source: req.GetSource(), RequestId: req.GetRequestId(),
+		UserId: userID, Slug: req.GetSlug(), Mode: mode, Language: req.GetLanguage(), Source: req.GetSource(), RequestId: req.GetRequestId(),
 	})
 	if err != nil {
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
@@ -127,23 +128,30 @@ func (g *Submissions) subject(ctx context.Context) (string, error) {
 	return g.auth.Subject(ctx)
 }
 
-func validateCreateSubmission(req *v1.CreateSubmissionRequest) error {
+func validateCreateSubmission(req *v1.CreateSubmissionRequest) (string, error) {
 	slug := req.GetSlug()
 	if len(slug) > 64 || !problemSlugPattern.MatchString(slug) {
-		return kerrors.BadRequest(problemv1.ErrorReason_PROBLEM_INVALID_SLUG.String(), "invalid problem slug")
+		return "", kerrors.BadRequest(problemv1.ErrorReason_PROBLEM_INVALID_SLUG.String(), "invalid problem slug")
+	}
+	mode := req.GetMode()
+	if mode == "" {
+		mode = "stdin_stdout"
+	}
+	if mode != "stdin_stdout" && mode != "function" {
+		return "", kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_MODE.String(), "unsupported submission mode")
 	}
 	language := req.GetLanguage()
 	if language != "go" && language != "python" {
-		return kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
+		return "", kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_LANGUAGE.String(), "supported languages are python and go")
 	}
 	source := req.GetSource()
 	if len(source) > maxSubmissionSourceBytes || strings.TrimSpace(source) == "" || strings.ContainsRune(source, 0) {
-		return kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String(), "invalid submission source")
+		return "", kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_SOURCE.String(), "invalid submission source")
 	}
 	if requestID := req.GetRequestId(); requestID != "" && !submissionRequestIDPattern.MatchString(requestID) {
-		return kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID.String(), "invalid submission request ID")
+		return "", kerrors.BadRequest(v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_REQUEST_ID.String(), "invalid submission request ID")
 	}
-	return nil
+	return mode, nil
 }
 
 func setRetryAfter(ctx context.Context, d time.Duration) {

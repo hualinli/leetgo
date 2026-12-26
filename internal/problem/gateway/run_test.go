@@ -68,13 +68,17 @@ func TestValidateRunRequest(t *testing.T) {
 		{name: "python free run with stdin", req: &v1.RunSampleRequest{Source: "print(input())", Stdin: "hello\nworld\n"}},
 		{name: "go free run with stdin", req: &v1.RunSampleRequest{Source: "package main", Language: "go", Stdin: "42"}},
 		{name: "sample run with empty stdin", req: &v1.RunSampleRequest{Source: "print(1)", Slug: "two-sum", SampleNumber: 1}},
-		{name: "function custom input run", req: &v1.RunSampleRequest{Source: "def solve(): pass", Slug: "lc-two-sum", CustomInput: true, Stdin: "[2,7]\n9"}},
+		{name: "function custom input run", req: &v1.RunSampleRequest{Source: "class Solution: pass", Slug: "two-sum", Mode: "function", CustomInput: true, Stdin: "2 9\n2 7"}},
 	}
 	for _, tc := range validCases {
 		t.Run(tc.name, func(t *testing.T) {
-			source, lang, stdin, err := validateRunRequest(tc.req)
-			if err != nil || source != tc.req.GetSource() || lang != tc.req.GetLanguage() || stdin != tc.req.GetStdin() {
-				t.Fatalf("validateRunRequest = (%q, %q, %q, %v)", source, lang, stdin, err)
+			source, lang, mode, stdin, err := validateRunRequest(tc.req)
+			wantMode := tc.req.GetMode()
+			if wantMode == "" {
+				wantMode = "stdin_stdout"
+			}
+			if err != nil || source != tc.req.GetSource() || lang != tc.req.GetLanguage() || mode != wantMode || stdin != tc.req.GetStdin() {
+				t.Fatalf("validateRunRequest = (%q, %q, %q, %q, %v)", source, lang, mode, stdin, err)
 			}
 		})
 	}
@@ -87,16 +91,17 @@ func TestValidateRunRequest(t *testing.T) {
 		{name: "blank source", req: &v1.RunSampleRequest{Source: "  \n\t"}, reason: v1.ErrorReason_RUN_INVALID_SOURCE},
 		{name: "oversized source", req: &v1.RunSampleRequest{Source: strings.Repeat("a", maxRunSourceBytes+1)}, reason: v1.ErrorReason_RUN_INVALID_SOURCE},
 		{name: "unsupported language", req: &v1.RunSampleRequest{Source: "fn main(){}", Language: "rust"}, reason: v1.ErrorReason_RUN_UNSUPPORTED_LANGUAGE},
+		{name: "unsupported mode", req: &v1.RunSampleRequest{Source: "print(1)", Mode: "interactive"}, reason: v1.ErrorReason_RUN_UNSUPPORTED_RUN_MODE},
 		{name: "oversized stdin", req: &v1.RunSampleRequest{Source: "print(1)", Stdin: strings.Repeat("x", maxRunStdinBytes+1)}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 		{name: "nul stdin", req: &v1.RunSampleRequest{Source: "print(1)", Stdin: "1\x002"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 		{name: "stdin with slug", req: &v1.RunSampleRequest{Source: "print(1)", Slug: "two-sum", Stdin: "1 2"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 		{name: "stdin with sample number", req: &v1.RunSampleRequest{Source: "print(1)", SampleNumber: 1, Stdin: "1 2"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 		{name: "custom input without slug", req: &v1.RunSampleRequest{Source: "print(1)", CustomInput: true, Stdin: "1 2"}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
-		{name: "custom input with sample number", req: &v1.RunSampleRequest{Source: "print(1)", Slug: "lc-two-sum", SampleNumber: 1, CustomInput: true}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
+		{name: "custom input with sample number", req: &v1.RunSampleRequest{Source: "print(1)", Slug: "two-sum", SampleNumber: 1, CustomInput: true}, reason: v1.ErrorReason_RUN_INVALID_SAMPLE},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, _, err := validateRunRequest(tc.req)
+			_, _, _, _, err := validateRunRequest(tc.req)
 			got := kerrors.FromError(err)
 			if got == nil || got.Code != 400 || got.Reason != tc.reason.String() {
 				t.Fatalf("validateRunRequest error = %v, want %s", err, tc.reason)
@@ -215,11 +220,11 @@ func TestRunSampleFunctionModeUsesDriverAndCustomInput(t *testing.T) {
 	})
 	runner := judge.NewRunner(conn, "", "/usr/bin/python3")
 	runs := NewRuns(fakeInternalProblemClient{cfg: &v1.GetProblemRunConfigResponse{
-		Mode:          "function",
+		Modes:         []string{"stdin_stdout", "function"},
 		TimeLimitMs:   2000,
 		MemoryLimitKb: 65536,
-		Samples:       []*v1.Sample{{Input: "[2,7]\n9", ExpectedOutput: "[0,1]"}},
-		Drivers:       map[string]string{"python": "def run(m, s): return '[0,1]'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"[0,1]\", nil }"},
+		Samples:       []*v1.Sample{{Input: "2 9\n2 7", ExpectedOutput: "0 1"}},
+		Drivers:       map[string]string{"python": "def run(m, s): return '0 1'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"0 1\", nil }"},
 	}}, nil, runner, nil)
 
 	// 直接验证 runner 与 driver 透传（限流器需 Redis，这里覆盖网关调用逻辑与校验）。
