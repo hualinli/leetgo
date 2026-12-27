@@ -77,7 +77,7 @@ func TestSubmissionAPI(t *testing.T) {
 	guard := &stubSubmissionGuard{}
 	gateway := submissiongateway.NewSubmissions(v1.NewInternalSubmissionServiceClient(conn), auth, guard)
 	submissionEvents := submissiongateway.NewSubmissionEvents(gateway, &events.Redis{})
-	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway, submissionEvents)
+	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway, submissionEvents, nil)
 	publicGRPC := NewAPIGRPCServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway)
 	t.Run("health", func(t *testing.T) {
 		rec := httptest.NewRecorder()

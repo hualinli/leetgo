@@ -407,8 +407,14 @@ export async function authorizedRequest<T>(
   return withAuthorization((accessToken) => apiRequest<T>(path, { ...options, accessToken }), options.signal)
 }
 
-export function authorizedEventStream(path: string, signal: AbortSignal): Promise<Response> {
+export function authorizedEventStream(
+  path: string,
+  signal: AbortSignal,
+  options: { method?: 'GET' | 'POST'; body?: unknown } = {},
+): Promise<Response> {
   return withAuthorization((accessToken) => apiFetch(path, {
+    method: options.method,
+    body: options.body,
     accessToken,
     signal,
     headers: { Accept: 'text/event-stream' },

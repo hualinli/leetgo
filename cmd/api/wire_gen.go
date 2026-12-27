@@ -8,6 +8,7 @@ package main
 
 import (
 	"github.com/go-kratos/kratos/v3"
+	gateway4 "github.com/hualinli/leetgo/internal/agent/gateway"
 	"github.com/hualinli/leetgo/internal/auth/biz"
 	"github.com/hualinli/leetgo/internal/auth/data"
 	"github.com/hualinli/leetgo/internal/auth/gateway"
@@ -76,9 +77,19 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs, submissions)
 	redis := events.NewRedis(client)
 	submissionEvents := gateway3.NewSubmissionEvents(submissions, redis)
-	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions, submissionEvents)
+	agentServiceClient, cleanup5, err := newAgentClient()
+	if err != nil {
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	diagnoser := gateway4.NewDiagnoser(agentServiceClient, authService)
+	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions, submissionEvents, diagnoser)
 	app := newApp(grpcServer, httpServer)
 	return app, func() {
+		cleanup5()
 		cleanup4()
 		cleanup3()
 		cleanup2()

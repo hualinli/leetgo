@@ -10,6 +10,7 @@ import {
   submissionVerdictLabels,
   verdictTone,
   type ProblemMode,
+  type SubmissionFailedCase,
 } from '../submission'
 import { useProblemSubmissions, useSubmissionDetail } from '../submission-queries'
 import type { EditorSlot } from './code-editor'
@@ -21,12 +22,14 @@ export function SubmissionHistoryPanel({
   accountId,
   dirtySlots,
   onRestoreSubmission,
+  onRerunFailedCase,
   onLoginRequired,
 }: {
   slug: string
   accountId?: string
   dirtySlots?: Partial<Record<EditorSlot, boolean>>
   onRestoreSubmission?: (mode: ProblemMode, language: Language, source: string) => void
+  onRerunFailedCase?: (failedCase: SubmissionFailedCase) => void
   onLoginRequired: () => void
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -50,6 +53,7 @@ export function SubmissionHistoryPanel({
         accountId={accountId}
         dirtySlots={dirtySlots}
         onRestoreSubmission={onRestoreSubmission}
+        onRerunFailedCase={onRerunFailedCase}
         onBack={() => setSelectedId(null)}
       />
     )
@@ -150,12 +154,14 @@ function SubmissionDetailView({
   accountId,
   dirtySlots,
   onRestoreSubmission,
+  onRerunFailedCase,
   onBack,
 }: {
   submissionId: string
   accountId: string
   dirtySlots?: Partial<Record<EditorSlot, boolean>>
   onRestoreSubmission?: (mode: ProblemMode, language: Language, source: string) => void
+  onRerunFailedCase?: (failedCase: SubmissionFailedCase) => void
   onBack: () => void
 }) {
   const detailQuery = useSubmissionDetail(submissionId, accountId)
@@ -251,7 +257,7 @@ function SubmissionDetailView({
             )}
           </div>
 
-          <SubmissionDiagnostics receipt={detailQuery.data} />
+          <SubmissionDiagnostics receipt={detailQuery.data} onRerunFailedCase={onRerunFailedCase} />
 
           <section aria-label="提交代码" className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

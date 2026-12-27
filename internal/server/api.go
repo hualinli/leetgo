@@ -9,6 +9,7 @@ import (
 	v1 "github.com/hualinli/leetgo/api/auth/v1"
 	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
+	agentgateway "github.com/hualinli/leetgo/internal/agent/gateway"
 	authservice "github.com/hualinli/leetgo/internal/auth/service"
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/problem/gateway"
@@ -30,10 +31,10 @@ func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	submissionv1.RegisterSubmissionServiceServer(srv, submissions)
 	return srv
 }
-func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents) *http.Server {
+func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents, diagnoser *agentgateway.Diagnoser) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(recovery.Recovery()),
-		http.Filter(limitBody(maxRequestBodyBytes)),
+		http.Filter(agentgateway.PreserveRequestContext, limitBody(maxRequestBodyBytes)),
 	}
 	if c.GetHttp().GetAddr() != "" {
 		opts = append(opts, http.Address(c.GetHttp().GetAddr()))
@@ -51,6 +52,9 @@ func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	submissionv1.RegisterSubmissionServiceHTTPServer(srv, submissions)
 	if events != nil {
 		srv.Route("").GET("/v1/submissions/{id}/events", events.Stream)
+	}
+	if diagnoser != nil {
+		srv.Route("").POST("/v1/submissions/{id}/diagnose", diagnoser.Stream)
 	}
 	return srv
 }

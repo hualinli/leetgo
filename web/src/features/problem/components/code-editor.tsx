@@ -32,6 +32,11 @@ export type CodeRestoreRequest = {
   source: string
 }
 
+export type CodeRerunRequest = {
+  token: number
+  failedCase: SubmissionFailedCase
+}
+
 type SubmitCooldown = {
   until: number
   kind: 'duplicate' | 'rate_limit'
@@ -92,6 +97,7 @@ export function CodeEditor({
   samples,
   signedIn,
   restoreRequest,
+  rerunRequest,
   onDirtySlotsChange,
   onLoginRequired,
   onSubmissionCreated,
@@ -106,6 +112,7 @@ export function CodeEditor({
   samples?: SampleItem[]
   signedIn: boolean
   restoreRequest?: CodeRestoreRequest | null
+  rerunRequest?: CodeRerunRequest | null
   onDirtySlotsChange?: (dirty: Partial<Record<EditorSlot, boolean>>) => void
   onLoginRequired: () => void
   onSubmissionCreated?: (receipt: SubmissionReceipt) => void
@@ -155,6 +162,7 @@ export function CodeEditor({
   const [streamGeneration, setStreamGeneration] = useState(0)
   const [syncedAccountId, setSyncedAccountId] = useState(accountId)
   const [appliedRestoreToken, setAppliedRestoreToken] = useState<number | null>(null)
+  const appliedRerunTokenRef = useRef<number | null>(null)
   const activeSubmission = useRef(false)
   const pendingRequests = useRef<Partial<Record<EditorSlot, PendingRequest>>>({})
 
@@ -265,6 +273,13 @@ export function CodeEditor({
     saveCodeDraft(accountId, slug, nextMode, restoreRequest.language, restoreRequest.source, defaultSources[key])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, restoreRequest, slug])
+
+  useEffect(() => {
+    if (!rerunRequest || rerunRequest.token === appliedRerunTokenRef.current) return
+    appliedRerunTokenRef.current = rerunRequest.token
+    rerunFailedCase(rerunRequest.failedCase)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rerunRequest])
 
   const hasActiveCooldown = Object.values(cooldowns).some((entry) => entry && entry.until > nowMs)
   useEffect(() => {

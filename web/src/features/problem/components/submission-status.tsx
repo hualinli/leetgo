@@ -9,6 +9,7 @@ import {
   type SubmissionReceipt,
   type VerdictTone,
 } from '../submission'
+import { WADiagnosisPanel } from './wa-diagnosis-panel'
 
 export function OutputBlock({ label, value }: { label: string; value?: string }) {
   return (
@@ -83,6 +84,10 @@ export function SubmissionDiagnostics({ receipt, onRerunFailedCase }: {
             <OutputBlock label="标准错误" value={failedCase.stderr} />
           )}
         </section>
+      )}
+
+      {!pending && receipt.state === 'judged' && receipt.verdict === 'WA' && receipt.id && (
+        <WADiagnosisPanel submissionId={receipt.id} onRerunFailedCase={onRerunFailedCase} />
       )}
     </>
   )

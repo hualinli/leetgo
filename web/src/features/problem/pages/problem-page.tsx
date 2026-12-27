@@ -7,14 +7,14 @@ import { TabButton } from '../../../components/ui/tabs'
 import { cn } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
 import type { Problem } from '../api'
-import type { CodeRestoreRequest, EditorSlot } from '../components/code-editor'
+import type { CodeRerunRequest, CodeRestoreRequest, EditorSlot } from '../components/code-editor'
 import { ProblemMarkdown } from '../components/markdown'
 import { ProblemStatusBadge } from '../components/problem-status-badge'
 import type { Language } from '../components/source-editor'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
 import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
-import type { ProblemMode } from '../submission'
+import type { ProblemMode, SubmissionFailedCase } from '../submission'
 import { invalidateProblemSubmissions } from '../submission-queries'
 
 const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
@@ -63,11 +63,14 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const [editorIdentity, setEditorIdentity] = useState({ accountId, revision: 0 })
   const [dirtySlots, setDirtySlots] = useState<Partial<Record<EditorSlot, boolean>>>({})
   const [restoreRequest, setRestoreRequest] = useState<CodeRestoreRequest | null>(null)
+  const [rerunRequest, setRerunRequest] = useState<CodeRerunRequest | null>(null)
   const restoreCounterRef = useRef(0)
+  const rerunCounterRef = useRef(0)
   const [previousSlug, setPreviousSlug] = useState(problem.slug)
   if (previousSlug !== problem.slug) {
     setPreviousSlug(problem.slug)
     setRestoreRequest(null)
+    setRerunRequest(null)
     setDirtySlots({})
   }
   if (editorIdentity.accountId !== accountId) {
@@ -76,6 +79,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
     setEditorIdentity({ accountId, revision: editorIdentity.revision + (switchedAccount ? 1 : 0) })
     if (switchedAccount) {
       setRestoreRequest(null)
+      setRerunRequest(null)
       setDirtySlots({})
     }
   }
@@ -92,6 +96,10 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   function handleRestoreSubmission(mode: ProblemMode, language: Language, source: string) {
     restoreCounterRef.current += 1
     setRestoreRequest({ token: restoreCounterRef.current, mode, language, source })
+  }
+  function handleRerunFailedCase(failedCase: SubmissionFailedCase) {
+    rerunCounterRef.current += 1
+    setRerunRequest({ token: rerunCounterRef.current, failedCase })
   }
   const tabKey = `${problem.slug}:${accountId ?? ''}`
   const [selectedTabState, setSelectedTabState] = useState<{ key: string; tab: ProblemTab }>({
@@ -230,6 +238,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 accountId={accountId}
                 dirtySlots={dirtySlots}
                 onRestoreSubmission={handleRestoreSubmission}
+                onRerunFailedCase={handleRerunFailedCase}
                 onLoginRequired={openLogin}
               />
             </div>
@@ -289,6 +298,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               samples={problem.samples}
               signedIn={Boolean(accountId)}
               restoreRequest={restoreRequest}
+              rerunRequest={rerunRequest}
               onDirtySlotsChange={handleDirtySlotsChange}
               onLoginRequired={openLogin}
               onSubmissionCreated={() => {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
 	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
 	v1 "github.com/hualinli/leetgo/api/user/v1"
@@ -120,4 +121,17 @@ func newJudgeRunner() (*judge.Runner, func(), error) {
 		return nil, nil, fmt.Errorf("configure go-judge client: %w", err)
 	}
 	return judge.NewRunner(conn, os.Getenv("GO_JUDGE_TOKEN"), path), func() { conn.Close() }, nil
+}
+
+// newAgentClient 按 AGENT_ADDR 懒连接内部 agent；未配置时返回 nil，保证刷题和判题完全不受影响。
+func newAgentClient() (agentv1.AgentServiceClient, func(), error) {
+	addr := strings.TrimSpace(os.Getenv("AGENT_ADDR"))
+	if addr == "" {
+		return nil, func() {}, nil
+	}
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, nil, fmt.Errorf("configure agent client: %w", err)
+	}
+	return agentv1.NewAgentServiceClient(conn), func() { conn.Close() }, nil
 }
