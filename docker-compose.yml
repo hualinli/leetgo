@@ -119,6 +119,7 @@ services:
       RABBITMQ_URL: *broker
       GO_JUDGE_ADDR: go-judge:5051
       GO_JUDGE_TOKEN: "${GO_JUDGE_TOKEN:-leetgo-dev-judge-token}"
+      AGENT_ADDR: "${AGENT_ADDR:-agent:9002}"
       JWT_SECRET: "${JWT_SECRET:-}"
       TRUSTED_PROXIES: "127.0.0.1/32,::1/128,172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
     ports:
@@ -165,6 +166,35 @@ services:
     healthcheck:
       <<: *probe
       test: ["CMD", "./healthcheck", "-http", "http://127.0.0.1:8082/healthz"]
+
+  agent:
+    <<: *app
+    command: ["./agent"]
+    environment:
+      CORE_ADDR: core:9001
+      REDIS_ADDR: redis:6379
+      GO_JUDGE_ADDR: go-judge:5051
+      GO_JUDGE_TOKEN: "${GO_JUDGE_TOKEN:-leetgo-dev-judge-token}"
+      AGENT_LISTEN_ADDR: "0.0.0.0:9002"
+      HEALTH_ADDR: "127.0.0.1:8083"
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      AGENT_MAX_ROUNDS: "${AGENT_MAX_ROUNDS:-5}"
+      AGENT_MAX_VERIFY_CALLS: "${AGENT_MAX_VERIFY_CALLS:-2}"
+      AGENT_MAX_COMPARE_CALLS: "${AGENT_MAX_COMPARE_CALLS:-3}"
+      AGENT_TIMEOUT_SECONDS: "${AGENT_TIMEOUT_SECONDS:-50}"
+      AGENT_DAILY_QUOTA: "${AGENT_DAILY_QUOTA:-20}"
+    depends_on:
+      core:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      go-judge:
+        condition: service_healthy
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "./healthcheck", "-grpc", "127.0.0.1:9002", "-http", "http://127.0.0.1:8083/healthz"]
 
   web:
     profiles: ["app"]

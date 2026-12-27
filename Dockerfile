@@ -22,6 +22,6 @@ EXPOSE 9000
 EXPOSE 9001
 VOLUME /data/conf
 
-# The image contains api, core, judge-worker and mail-worker. Override the command to run
+# The image contains api, core, judge-worker, mail-worker and agent. Override the command to run
 # another process, e.g. `docker run ... ./core -conf /data/conf/core/config.yaml`.
 CMD ["./api", "-conf", "/data/conf/api/config.yaml"]
