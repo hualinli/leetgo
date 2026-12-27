@@ -68,7 +68,7 @@
 ### Feature 清单（建议顺序）
 
 1. **全栈容器编排与执行器加固（已完成）**：Compose 的 `app` profile 已包含中间件、加固后的 `go-judge`（锁定 `sha256` digest、开启 `-auth-token` 与 `-tmp-fs-param=size=64m,nr_inodes=4096`）、一次性迁移、四个后端进程及 Nginx 前端容器 `web`（转发 `/v1` 并关闭 SSE 端点缓冲）。所有宿主机端口仅绑定 `127.0.0.1`，`core` / `judge-worker` / `mail-worker` 不暴露宿主机端口。
-2. **CI（已配置，待远程验收）**：[GitHub Actions](../.github/workflows/ci.yml) 并行执行 Go 竞态测试与构建、PostgreSQL / Redis / RabbitMQ 集成测试、Buf 契约检查与生成物校验、前端类型检查与测试、Lint 和构建。详见[运行与部署指南](guide/deploy.md#持续集成)。
+2. **CI（已完成首次远程全绿）**：[GitHub Actions](../.github/workflows/ci.yml) 并行执行 Go 竞态测试与构建、PostgreSQL / Redis / RabbitMQ 集成测试、Buf 契约检查与生成物校验、前端类型检查与测试、Lint 和构建。详见[运行与部署指南](guide/deploy.md#持续集成)。
 3. **独立迁移入口（已完成）**：`core -migrate-only` 执行内嵌迁移后退出。生产环境按[独立迁移步骤](guide/deploy.md#独立迁移)先备份，再迁移，成功后以 `CORE_AUTO_MIGRATE=false` 启动服务。
 4. **可观测与 Worker 健康检查（已完成）**：已确认暂不引入 Prometheus + Grafana，复用结构化日志 + SQL + RabbitMQ 管理 API 完成压测统计；已补齐 `judge-worker` 与 `mail-worker` 的消费就绪健康检查探针（`HEALTH_ADDR` + `GET /healthz`）。
 5. **压测与故障注入（已完成）**：按 [`design/benchmark.md`](design/benchmark.md) 跑完 S1～S5 全部场景与 F1/F2/F4/F5 故障注入，产出 [`benchmark/2026-12-26-m2.5-benchmark-and-fault-injection.md`](benchmark/2026-12-26-m2.5-benchmark-and-fault-injection.md)，并完成 **H3 SSE 实例级单订阅扇出优化**（200 并发下 Redis 连接数 -89.7%、`api` 内存 -54.6%、推送 P50 降至 1.5ms）。
@@ -199,5 +199,5 @@
 | M2.6 | 重判规则 | 默认保留历史裁决，实施前明确目标版本、是否更新做题状态及授权范围 |
 | M2.6 | 巡检、背压和告警阈值 | 根据正常排队时间、压测容量和恢复耗时确定 |
 | M2.6 | 恢复目标与数据保留 | 明确可接受的数据丢失窗口（RPO）、恢复时间目标（RTO）及各类数据的保留期限 |
-| M3 | WA 诊断模型与单次预算 | 先定模型轮数、沙箱执行次数与总耗时上限，再根据评测调整 |
+| M3 | WA 诊断模型与单次预算 | 已敲定默认值：OpenAI 兼容接口（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`），最多 5 轮推理 / 2 次 `verify_fix` / 3 次 `compare_case` / 50s 超时 / 20 次/日配额 + Redis `k=1` 递进记忆（环境变量可调），SSE 推送进度 |
 | 远期 | 自动化出题校验模式默认值 | 默认单强模型 + 双解对拍 + 盲解验证，严格模式按需开双模型契约交叉比对 |

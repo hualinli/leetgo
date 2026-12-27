@@ -8,7 +8,7 @@
 
 ## 项目结构
 
-四个 Go 进程（`api` / `core` / `judge-worker` / `mail-worker`）+ 一个执行器（go-judge）+ 一个前端。
+五个 Go 进程（`api` / `core` / `judge-worker` / `mail-worker` / `agent`）+ 一个执行器（go-judge）+ 一个前端。
 
 `internal/` 下有**两条平行的分层链**，外加提交的跨进程薄链路，不要混：
 
@@ -16,22 +16,26 @@
 - `internal/auth/{biz,data,service,gateway}` —— api 进程内的鉴权子系统，通过 `gateway` 用 gRPC 访问 core。
 - `internal/submission/{gateway,queue,events}` —— 提交的跨进程薄链路：api 侧的 `gateway` 走内部 gRPC，core 侧的 `queue` 发布判题任务，`events` 用 Redis Pub/Sub 传递判题终态通知；提交数据仍在 `internal/{biz,data,service}`。
 
-`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/judge` 由 api（试跑）与 judge-worker（正式判题）共用；`internal/submission/queue` 由 core（发布）与 judge-worker（共用拓扑与消息体）共用；`internal/submission/events` 由 core（发布终态通知）与 api（SSE 订阅）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
+`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/judge` 由 api（试跑）、judge-worker（正式判题）与 agent（WA 对拍）共用；`internal/submission/queue` 由 core（发布）与 judge-worker（共用拓扑与消息体）共用；`internal/submission/events` 由 core（发布终态通知）与 api（SSE 订阅）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
 
 | 路径 | 内容 | 进程 |
 |---|---|---|
+| `api/agent/v1/` | 内部 AI 诊断契约：`InternalAgentCoreService`（core 提供，读取提交快照/标程与记账）与 `AgentService`（agent 提供，流式 WA 诊断），**永不出网** | core、agent、api |
 | `api/auth/v1/` | 公开鉴权契约：验证码、注册、登录、刷新、登出、账户资料、改密、管理员权限检查 | api |
 | `api/problem/v1/` | 公开题库契约：`ProblemService`（列表 / 详情 / 管理员发布、更新、下架）、`RunService`（试跑） | core 实现 `ProblemService`，api 同时注册两者 |
 | `api/submission/v1/` | 公开提交契约（创建 / 查询）与内部 `InternalSubmissionService`（core 提供，api 与 judge-worker 调用） | core 实现内部服务，api 注册公开服务 |
 | `api/user/v1/` | 内部用户契约：用户读写与凭据版本，**永不出网** | core 提供，api 的 `auth/gateway` 调用 |
+| `cmd/agent/` | 内部 AI 诊断进程（gRPC `:9002` + HTTP `/healthz`），无配置文件，只读环境变量（不连 PostgreSQL） | agent |
 | `cmd/api/` | 公开进程（HTTP `:8000` / gRPC `:9000`）。`wire.go` 只做装配，构造函数在 `providers.go` | api |
 | `cmd/core/` | 内部进程（gRPC `:9001`），唯一连 PostgreSQL 的进程，并发布判题任务 | core |
 | `cmd/judge-worker/` | MQ 判题消费进程，无配置文件，只读环境变量（不连 PostgreSQL） | judge-worker |
 | `cmd/mail-worker/` | MQ 消费进程，无配置文件，只读 `RABBITMQ_URL` | mail-worker |
-| `internal/biz/` | DO、用例、仓储接口、typed errors（user / problem / submission） | core |
+| `internal/biz/` | DO、用例、仓储接口、typed errors（user / problem / submission / agent） | core |
 | `internal/data/` | sqlc + pgx 仓储实现；`Data` 持有连接池并执行迁移 | core |
 | `internal/data/sqlc/` | 生成物（DO NOT EDIT），源自 `db/queries/*.sql` | core |
-| `internal/service/` | `user.v1` / `problem.v1` / `submission.v1` 的 gRPC 实现（DTO ↔ DO） | core |
+| `internal/service/` | `user.v1` / `problem.v1` / `submission.v1` / `agent.v1` 的 gRPC 实现（DTO ↔ DO） | core |
+| `internal/agent/` | WA 诊断 Eino `ChatModelAgent` 编排、题目输入校验、Redis 每日配额与 `compare_case` 沙箱对拍工具 | agent |
+| `internal/agent/gateway/` | `Diagnoser`：校验登录用户后将 `POST /v1/submissions/{id}/diagnose` 代理为内部 `AgentService` gRPC 流并输出 SSE | api |
 | `internal/auth/biz/` | 鉴权用例与端口接口（`Users` / `Sessions` / `Tokens` / `Mailer`）、typed errors | api |
 | `internal/auth/data/` | `Sessions`（Redis 会话与轮换记录）、`Tokens`（JWT 签发与校验） | api |
 | `internal/auth/service/` | `auth.v1` 实现；`problem/gateway` 与 `submission/gateway` 也用它校验身份 | api |
@@ -40,7 +44,7 @@
 | `internal/submission/gateway/` | `Submissions`：校验登录用户后调用 core 的 `InternalSubmissionService`；提交限流与防重（Redis Lua）；`SubmissionEvents`：判题终态 SSE 端点 | api |
 | `internal/submission/queue/` | 判题任务发布、补投与 RabbitMQ 拓扑声明 | core（发布）、judge-worker（共用拓扑） |
 | `internal/submission/events/` | 判题终态的 Redis Pub/Sub 发布与按提交订阅 | core（发布）、api（SSE 订阅） |
-| `internal/judge/` | go-judge gRPC 客户端、Python / Go 运行与正式判题逻辑。`judgepb/` 是 go-judge 的 proto 副本，不是自家契约 | api（试跑）、judge-worker（正式判题） |
+| `internal/judge/` | go-judge gRPC 客户端、Python / Go 运行、正式判题与可复用编译会话。`judgepb/` 是 go-judge 的 proto 副本，不是自家契约 | api（试跑）、judge-worker（正式判题）、agent（WA 对拍） |
 | `internal/judgeworker/` | 判题消费编排、按版本只读 LRU 用例缓存与优雅停机，只调 core 内部 gRPC 与 `internal/judge` | judge-worker |
 | `internal/mail/` | RabbitMQ 发布者、消费者与模拟发送器 | api（发布）、mail-worker（消费） |
 | `internal/server/` | 三个 server 构造函数；`officialjson.go` 注册官方 JSON 编解码器；`bodylimit.go` 限制请求体 | core、api |
