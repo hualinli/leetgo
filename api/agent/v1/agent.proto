@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "submission/v1/submission.proto";
+
+option go_package = "github.com/hualinli/leetgo/api/agent/v1;v1";
+
+// 仅供内部 agent 进程调用 core，永不出网。
+service InternalAgentCoreService {
+  // 按归属校验读取 WA 诊断所需的提交快照、题目版本信息与已审核参考标程。
+  rpc GetDiagnosisContext(GetDiagnosisContextRequest) returns (GetDiagnosisContextResponse);
+
+  // 记录单次 LLM 调用的成本、耗时与成败。
+  rpc RecordLlmCall(RecordLlmCallRequest) returns (RecordLlmCallResponse);
+}
+
+// 供 api 进程调用内部 agent 服务，通过 server-streaming 推送诊断进度与最终结果。
+service AgentService {
+  // 对用户指定的一次 WA 提交执行多轮工具对拍诊断。
+  rpc DiagnoseWa(DiagnoseWaRequest) returns (stream DiagnoseWaResponse);
+}
+
+message GetDiagnosisContextRequest {
+  string user_id = 1;
+  string submission_id = 2;
+}
+
+message ReferenceSolution {
+  string id = 1;
+  string kind = 2;
+  string language = 3;
+  string source = 4;
+}
+
+message GetDiagnosisContextResponse {
+  string submission_id = 1;
+  string problem_version_id = 2;
+  string slug = 3;
+  string title = 4;
+  string statement = 5;
+  int32 time_limit_ms = 6;
+  int32 memory_limit_kb = 7;
+  string language = 8;
+  string mode = 9;
+  string source = 10;
+  // function 模式下当前提交语言对应的服务端驱动代码。
+  string driver = 11;
+  string state = 12;
+  string verdict = 13;
+  submission.v1.FailedCase failed_case = 14;
+  ReferenceSolution reference_solution = 15;
+}
+
+message RecordLlmCallRequest {
+  string user_id = 1;
+  string submission_id = 2;
+  string problem_version_id = 3;
+  string purpose = 4;
+  string model = 5;
+  int32 prompt_tokens = 6;
+  int32 completion_tokens = 7;
+  int32 total_tokens = 8;
+  int32 latency_ms = 9;
+  // ok、error 或 cancelled。
+  string status = 10;
+  string error_message = 11;
+}
+
+message RecordLlmCallResponse {
+  string id = 1;
+}
+
+message DiagnoseWaRequest {
+  string user_id = 1;
+  string submission_id = 2;
+}
+
+message DiagnoseProgress {
+  // loading、thinking、verifying、comparing、finishing。
+  string stage = 1;
+  string message = 2;
+  int32 round = 3;
+  int32 max_rounds = 4;
+  int32 compare_calls = 5;
+  int32 max_compare_calls = 6;
+  int32 verify_calls = 7;
+  int32 max_verify_calls = 8;
+}
+
+message VerifyFixTrial {
+  int32 ordinal = 1;
+  bool accepted = 2;
+  string verdict = 3;
+  int32 passed_cases = 4;
+  int32 total_cases = 5;
+  string compile_output = 6;
+  string failed_summary = 7;
+}
+
+message CompareCaseTrial {
+  int32 ordinal = 1;
+  string input = 2;
+  bool valid = 3;
+  string validation_error = 4;
+  bool matched = 5;
+  bool verified_diff = 6;
+  string user_verdict = 7;
+  string ref_verdict = 8;
+  string expected = 9;
+  string actual = 10;
+  string user_stderr = 11;
+  bool truncated = 12;
+}
+
+message VerifiedCounterexample {
+  string input = 1;
+  string expected = 2;
+  string actual = 3;
+  string user_stderr = 4;
+  bool truncated = 5;
+}
+
+message DiagnoseResult {
+  string submission_id = 1;
+  string problem_version_id = 2;
+  bool found_counterexample = 3;
+  string summary = 4;
+  string root_cause = 5;
+  string suggestion = 6;
+  // 建议检查的源码 1-based 行号范围，0 表示未指定。
+  int32 line_start = 7;
+  int32 line_end = 8;
+  VerifiedCounterexample verified_counterexample = 9;
+  int32 rounds_used = 10;
+  int32 compare_calls_used = 11;
+  int32 prompt_tokens = 12;
+  int32 completion_tokens = 13;
+  int32 total_tokens = 14;
+  int32 duration_ms = 15;
+  bool budget_exhausted = 16;
+  // 后台 verify_fix 是否在全量用例上跑出 AC，用以区分确定性定位与未完全验证推测。
+  bool fix_verified = 17;
+  int32 verify_calls_used = 18;
+  // 默认展示的苏格拉底式思考引导（不直接剧透改法）。
+  string guidance = 19;
+  // 同一题目/版本/模式/语言下的连续 WA 排查次数（从 1 开始）。
+  int32 attempt_number = 20;
+}
+
+message DiagnoseWaResponse {
+  oneof event {
+    DiagnoseProgress progress = 1;
+    CompareCaseTrial case_trial = 2;
+    DiagnoseResult result = 3;
+    VerifyFixTrial verify_trial = 4;
+  }
+}

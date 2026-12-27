@@ -451,7 +451,7 @@ func TestProcessorInProcessCoreGRPCRoundTrip(t *testing.T) {
 		},
 	}
 	coreSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)), nil)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = coreSrv.Serve(listener) }()
 	t.Cleanup(coreSrv.Server.Stop)
@@ -530,7 +530,7 @@ func TestProcessorInProcessCoreGRPCRoundTrip(t *testing.T) {
 		cases: repo.cases,
 	}
 	raceSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(raceRepo, nil, nil)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(raceRepo, nil, nil)), nil)
 	raceLis := bufconn.Listen(1 << 20)
 	go func() { _ = raceSrv.Serve(raceLis) }()
 	t.Cleanup(raceSrv.Server.Stop)
@@ -633,7 +633,7 @@ func TestProcessorDeadLetterInProcessCoreGRPC(t *testing.T) {
 		},
 	}
 	coreSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)))
+		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)), nil)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = coreSrv.Serve(listener) }()
 	t.Cleanup(coreSrv.Server.Stop)

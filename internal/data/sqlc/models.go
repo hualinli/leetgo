@@ -18,6 +18,22 @@ type JudgeJob struct {
 	PublishedAt  pgtype.Timestamptz `db:"published_at" json:"published_at"`
 }
 
+type LlmCall struct {
+	ID               string      `db:"id" json:"id"`
+	UserID           uuid.UUID   `db:"user_id" json:"user_id"`
+	SubmissionID     pgtype.Text `db:"submission_id" json:"submission_id"`
+	ProblemVersionID pgtype.Text `db:"problem_version_id" json:"problem_version_id"`
+	Purpose          string      `db:"purpose" json:"purpose"`
+	Model            string      `db:"model" json:"model"`
+	PromptTokens     int32       `db:"prompt_tokens" json:"prompt_tokens"`
+	CompletionTokens int32       `db:"completion_tokens" json:"completion_tokens"`
+	TotalTokens      int32       `db:"total_tokens" json:"total_tokens"`
+	LatencyMs        int32       `db:"latency_ms" json:"latency_ms"`
+	Status           string      `db:"status" json:"status"`
+	ErrorMessage     string      `db:"error_message" json:"error_message"`
+	CreatedAt        time.Time   `db:"created_at" json:"created_at"`
+}
+
 type Problem struct {
 	ID               string      `db:"id" json:"id"`
 	Slug             string      `db:"slug" json:"slug"`
@@ -41,6 +57,16 @@ type ProblemVersion struct {
 	CreatedAt     time.Time `db:"created_at" json:"created_at"`
 	Templates     []byte    `db:"templates" json:"templates"`
 	Drivers       []byte    `db:"drivers" json:"drivers"`
+}
+
+type ReferenceSolution struct {
+	ID               string    `db:"id" json:"id"`
+	ProblemVersionID string    `db:"problem_version_id" json:"problem_version_id"`
+	Kind             string    `db:"kind" json:"kind"`
+	Lang             string    `db:"lang" json:"lang"`
+	Code             string    `db:"code" json:"code"`
+	Approved         bool      `db:"approved" json:"approved"`
+	CreatedAt        time.Time `db:"created_at" json:"created_at"`
 }
 
 type Submission struct {

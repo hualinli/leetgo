@@ -1,0 +1,6 @@
+BEGIN;
+
+DROP TABLE IF EXISTS llm_call;
+DROP TABLE IF EXISTS reference_solution;
+
+COMMIT;

@@ -64,7 +64,7 @@ func TestSubmissionAPI(t *testing.T) {
 				Language: "python", State: "judged", Verdict: "AC", CreatedAt: summaryTime,
 				TimeMS: &timeMS, MemoryKB: &memKB, PassedCases: &passedCases, TotalCases: &totalCases, JudgedAt: &cursorTime,
 			}},
-		}, dispatched, nil)))
+		}, dispatched, nil)), nil)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = core.Serve(listener) }()
 	t.Cleanup(core.Server.Stop)

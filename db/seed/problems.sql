@@ -1305,4 +1305,63 @@ FROM seed_problems seed
 JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = seed.id
 WHERE p.id = seed.id AND p.slug = seed.slug AND p.status = 'staging' AND p.current_version_id IS NULL;
 
+INSERT INTO reference_solution (id, problem_version_id, kind, lang, code, approved)
+SELECT rs.id, p.current_version_id, rs.kind, rs.lang, rs.code, true
+FROM (VALUES
+    ('01K000000000000000000001RG', 'range-sum-queries', 'optimal', 'go', $go_ref$package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+)
+
+func main() {
+	in := bufio.NewReaderSize(os.Stdin, 1<<20)
+	out := bufio.NewWriterSize(os.Stdout, 1<<20)
+	defer out.Flush()
+
+	var n, q int
+	if _, err := fmt.Fscan(in, &n, &q); err != nil {
+		return
+	}
+	pref := make([]int64, n+1)
+	for i := 1; i <= n; i++ {
+		var x int64
+		fmt.Fscan(in, &x)
+		pref[i] = pref[i-1] + x
+	}
+	for range q {
+		var l, r int
+		fmt.Fscan(in, &l, &r)
+		fmt.Fprintln(out, pref[r+1]-pref[l])
+	}
+}$go_ref$),
+    ('01K000000000000000000001RP', 'range-sum-queries', 'optimal', 'python', $py_ref$import sys
+
+
+def main() -> None:
+    data = list(map(int, sys.stdin.buffer.read().split()))
+    if len(data) < 2:
+        return
+    n, q = data[0], data[1]
+    pref = [0] * (n + 1)
+    for i in range(n):
+        pref[i + 1] = pref[i] + data[2 + i]
+    out = []
+    idx = 2 + n
+    for _ in range(q):
+        l, r = data[idx], data[idx + 1]
+        out.append(str(pref[r + 1] - pref[l]))
+        idx += 2
+    sys.stdout.write("\n".join(out) + "\n")
+
+
+if __name__ == "__main__":
+    main()$py_ref$)
+) AS rs(id, slug, kind, lang, code)
+JOIN problem p ON p.slug = rs.slug
+WHERE p.current_version_id IS NOT NULL
+ON CONFLICT (problem_version_id, kind, lang) DO NOTHING;
+
 COMMIT;
