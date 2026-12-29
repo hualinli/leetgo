@@ -151,6 +151,9 @@ func TestDiagnoseWAWithVerifyFixAndProgressiveMemory(t *testing.T) {
 	if !res1.GetFixVerified() || res1.GetVerifyCallsUsed() != 1 || res1.GetAttemptNumber() != 1 {
 		t.Fatalf("1st result unexpected: fixVerified=%t verifyCalls=%d attempt=%d", res1.GetFixVerified(), res1.GetVerifyCallsUsed(), res1.GetAttemptNumber())
 	}
+	if !strings.HasPrefix(res1.GetRootCause(), "模型推测（未经验证）：") {
+		t.Fatalf("candidate AC must leave the diagnosis tentative: %q", res1.GetRootCause())
+	}
 	if !strings.Contains(res1.GetGuidance(), "用手算走一遍") {
 		t.Fatalf("expected Socratic guidance, got %q", res1.GetGuidance())
 	}

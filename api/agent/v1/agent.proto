@@ -139,7 +139,7 @@ message DiagnoseResult {
   int32 total_tokens = 14;
   int32 duration_ms = 15;
   bool budget_exhausted = 16;
-  // 后台 verify_fix 是否在全量用例上跑出 AC，用以区分确定性定位与未完全验证推测。
+  // 是否有候选代码通过该版本全量用例。根因、行号和修改建议仍为模型推断。
   bool fix_verified = 17;
   int32 verify_calls_used = 18;
   // 默认展示的苏格拉底式思考引导（不直接剧透改法）。

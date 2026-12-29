@@ -46,17 +46,19 @@ describe('WADiagnosisPanel', () => {
       expect.any(AbortSignal),
       { method: 'POST' },
     )
-    expect(screen.getByText('后台已验证最小修复 AC')).toBeTruthy()
+    expect(screen.getByText('候选代码通过该版本测试')).toBeTruthy()
+    expect(screen.getByText(/原因、行号和修改建议均为 AI 推测/)).toBeTruthy()
+    expect(screen.queryByText(/根因定位|已验证最小修复/)).toBeNull()
     expect(screen.getByText('本题第 2 次连续排查')).toBeTruthy()
 
     // 定位与修改思路默认折叠隐藏（<details> 无 open 属性）。
-    const locationSummary = screen.getByText('查看具体问题定位（行号与错因）')
+    const locationSummary = screen.getByText('查看可能原因与建议检查的行号')
     const suggestionSummary = screen.getByText('卡住了？查看修改思路')
     expect((locationSummary.closest('details') as HTMLDetailsElement).open).toBe(false)
     expect((suggestionSummary.closest('details') as HTMLDetailsElement).open).toBe(false)
 
     // 展开后可看到明确行号定位与修改思路。
-    expect(screen.getByText('问题行号：第 12–14 行')).toBeTruthy()
+    expect(screen.getByText('建议检查：第 12–14 行')).toBeTruthy()
     expect(screen.getByText(/第 12 行使用了 pref\[r\]/)).toBeTruthy()
     expect(screen.getByText('把查询公式改成 pref[r+1] - pref[l]')).toBeTruthy()
 

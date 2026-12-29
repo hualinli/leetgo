@@ -940,7 +940,7 @@ type DiagnoseResult struct {
 	TotalTokens            int32                   `protobuf:"varint,14,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
 	DurationMs             int32                   `protobuf:"varint,15,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
 	BudgetExhausted        bool                    `protobuf:"varint,16,opt,name=budget_exhausted,json=budgetExhausted,proto3" json:"budget_exhausted,omitempty"`
-	// 后台 verify_fix 是否在全量用例上跑出 AC，用以区分确定性定位与未完全验证推测。
+	// 是否有候选代码通过该版本全量用例。根因、行号和修改建议仍为模型推断。
 	FixVerified     bool  `protobuf:"varint,17,opt,name=fix_verified,json=fixVerified,proto3" json:"fix_verified,omitempty"`
 	VerifyCallsUsed int32 `protobuf:"varint,18,opt,name=verify_calls_used,json=verifyCallsUsed,proto3" json:"verify_calls_used,omitempty"`
 	// 默认展示的苏格拉底式思考引导（不直接剧透改法）。
