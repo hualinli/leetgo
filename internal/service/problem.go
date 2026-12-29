@@ -10,7 +10,6 @@ import (
 
 	v1 "github.com/hualinli/leetgo/api/problem/v1"
 	"github.com/hualinli/leetgo/internal/biz"
-	"github.com/hualinli/leetgo/internal/judge"
 	"go.einride.tech/aip/fieldmask"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -364,8 +363,8 @@ func convertProblemCases(field string, cases []*v1.Sample) ([]biz.ProblemSample,
 		if tc == nil || strings.ContainsRune(tc.GetInput(), 0) || strings.ContainsRune(tc.GetExpectedOutput(), 0) {
 			return nil, biz.ErrProblemInvalidContent("invalid sample")
 		}
-		if len(tc.GetExpectedOutput()) > judge.OutputLimitBytes {
-			return nil, biz.ErrProblemInvalidContent(fmt.Sprintf("%s[%d].expected_output must not exceed %d bytes", field, i, judge.OutputLimitBytes))
+		if len(tc.GetExpectedOutput()) > biz.MaxExpectedOutputBytes {
+			return nil, biz.ErrProblemInvalidContent(fmt.Sprintf("%s[%d].expected_output must not exceed %d bytes", field, i, biz.MaxExpectedOutputBytes))
 		}
 		converted = append(converted, biz.ProblemSample{Input: tc.GetInput(), ExpectedOutput: tc.GetExpectedOutput()})
 	}
