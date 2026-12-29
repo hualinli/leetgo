@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	agentqueue "github.com/hualinli/leetgo/internal/agent/queue"
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/submission/queue"
@@ -11,6 +12,14 @@ import (
 
 func newSubmissionPublisher(c *conf.Data) (*queue.Publisher, func(), error) {
 	publisher, err := queue.NewPublisher(c.GetRabbitmqUrl())
+	if err != nil {
+		return nil, nil, err
+	}
+	return publisher, publisher.Close, nil
+}
+
+func newAuthoringPublisher(c *conf.Data) (*agentqueue.Publisher, func(), error) {
+	publisher, err := agentqueue.NewPublisher(c.GetRabbitmqUrl())
 	if err != nil {
 		return nil, nil, err
 	}

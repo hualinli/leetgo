@@ -1,16 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
-import { ArrowUpRight, BookOpen, Plus } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Plus, Sparkles } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { AppHeader } from '../../../components/app-header'
 import { Button } from '../../../components/ui/button'
 import { FormAlert } from '../../../components/ui/field'
 import { authorizedRequest, currentSessionSubject, subscribeToCrossTabAuth } from '../../auth/session'
+import { AuthoringPanel } from '../components/authoring-panel'
 import { ProblemEditPanel } from '../components/problem-edit-panel'
 import { ProblemEditor } from '../components/problem-editor'
 import { AdminStatusFilterTabs } from '../components/problem-status-tabs'
 import { AdminProblemTable, type AdminProblemList } from '../components/problem-table'
-import { loadProblemDraft } from '../problem-draft'
+import { loadProblemDraft, saveProblemDraft, type ProblemDraft } from '../problem-draft'
 import {
   adminProblemPath,
   adminProblemRestorePath,
@@ -41,6 +42,21 @@ function completedLinkLabel(action: CompletedChange['action']) {
 
 export function AdminPage() {
   const userId = useSyncExternalStore(subscribeToCrossTabAuth, currentSessionSubject)
+  const queryClient = useQueryClient()
+  const router = useRouter()
+  const [tab, setTab] = useState<'problems' | 'authoring'>('problems')
+  const [importedDraft, setImportedDraft] = useState<{ version: number; draft: ProblemDraft }>()
+
+  function handleLoadIntoEditor(draft: ProblemDraft) {
+    saveProblemDraft(userId, draft)
+    setImportedDraft((prev) => ({ version: (prev?.version ?? 0) + 1, draft }))
+    setTab('problems')
+  }
+
+  function handleAuthoringPublished() {
+    void queryClient.invalidateQueries({ queryKey: adminProblemsKey })
+    router.clearCache({ filter: (match) => match.routeId === '/' || match.routeId === '/problems/$slug' })
+  }
 
   return (
     <div className="min-h-dvh">
@@ -53,24 +69,64 @@ export function AdminPage() {
           </Link>
         </header>
 
-        <nav aria-label="后台导航" className="mt-6 border-b border-line">
-          <Link to="/admin" aria-current="page" className="-mb-px inline-flex items-center gap-2 border-b-2 border-accent px-3 pb-3 pt-2 text-sm font-semibold text-accent">
+        <nav aria-label="后台导航" className="mt-6 flex items-center gap-1 border-b border-line">
+          <Link
+            to="/admin"
+            aria-current={tab === 'problems' ? 'page' : undefined}
+            onClick={() => setTab('problems')}
+            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3 pb-3 pt-2 text-sm font-semibold transition ${
+              tab === 'problems'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
             <BookOpen className="size-4" aria-hidden="true" /> 题库管理
           </Link>
+          <button
+            type="button"
+            aria-current={tab === 'authoring' ? 'page' : undefined}
+            onClick={() => setTab('authoring')}
+            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3 pb-3 pt-2 text-sm font-semibold transition ${
+              tab === 'authoring'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            <Sparkles className="size-4" aria-hidden="true" /> AI 自动出题
+          </button>
         </nav>
 
         <div className="mt-6">
-          <ProblemManagement key={userId} userId={userId} />
+          {tab === 'problems' ? (
+            <ProblemManagement
+              key={`${userId ?? 'anon'}-${importedDraft?.version ?? 0}`}
+              userId={userId}
+              initialDraftOverride={importedDraft?.draft}
+            />
+          ) : (
+            <AuthoringPanel
+              key={userId}
+              userId={userId}
+              onLoadIntoEditor={handleLoadIntoEditor}
+              onPublished={handleAuthoringPublished}
+            />
+          )}
         </div>
       </main>
     </div>
   )
 }
 
-function ProblemManagement({ userId }: { userId: string | undefined }) {
+function ProblemManagement({
+  userId,
+  initialDraftOverride,
+}: {
+  userId: string | undefined
+  initialDraftOverride?: ProblemDraft
+}) {
   const queryClient = useQueryClient()
   const router = useRouter()
-  const [draft, setDraft] = useState(() => loadProblemDraft(userId))
+  const [draft, setDraft] = useState(() => initialDraftOverride ?? loadProblemDraft(userId))
   const [editor, setEditor] = useState<Editor | null>(draft ? 'create' : null)
   const [completed, setCompleted] = useState<CompletedChange>()
   const [archiveTarget, setArchiveTarget] = useState<string>()

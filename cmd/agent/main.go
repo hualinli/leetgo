@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -18,6 +19,8 @@ import (
 	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
 	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
 	"github.com/hualinli/leetgo/internal/agent"
+	"github.com/hualinli/leetgo/internal/agent/authoring"
+	agentqueue "github.com/hualinli/leetgo/internal/agent/queue"
 	authdata "github.com/hualinli/leetgo/internal/auth/data"
 	"github.com/hualinli/leetgo/internal/judge"
 	"google.golang.org/grpc"
@@ -38,6 +41,7 @@ func run() int {
 	goJudgeAddr := envOrDefault("GO_JUDGE_ADDR", "127.0.0.1:5051")
 	pythonPath := envOrDefault("GO_JUDGE_PYTHON", "/usr/bin/python3")
 	goJudgeToken := os.Getenv("GO_JUDGE_TOKEN")
+	rabbitURL := strings.TrimSpace(os.Getenv("RABBITMQ_URL"))
 
 	maxRounds := envIntOrDefault("AGENT_MAX_ROUNDS", 5)
 	maxVerifies := envIntOrDefault("AGENT_MAX_VERIFY_CALLS", 2)
@@ -45,6 +49,9 @@ func run() int {
 	timeoutSec := envIntOrDefault("AGENT_TIMEOUT_SECONDS", 50)
 	dailyQuota := envIntOrDefault("AGENT_DAILY_QUOTA", 20)
 	sandboxSlots := envIntOrDefault("AGENT_SANDBOX_SLOTS", 2)
+	authoringConcurrency := envIntOrDefault("AUTHORING_CONCURRENCY", 1)
+	authoringMaxRepair := envIntOrDefault("AUTHORING_MAX_REPAIR_ROUNDS", 2)
+	authoringTimeoutSec := envIntOrDefault("AUTHORING_TIMEOUT_SECONDS", 300)
 
 	coreConn, err := grpc.NewClient(coreAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -73,15 +80,30 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	chatModel, modelName, err := buildChatModel(ctx)
+	chatModel, modelName, err := buildChatModel(ctx, "LLM_MODEL", "", 45*time.Second)
 	if err != nil {
 		slog.Error("configure LLM chat model", "err", err)
 		return 1
 	}
+	authorModel, authorModelName, err := buildChatModel(ctx, "AUTHORING_LLM_MODEL", modelName, 180*time.Second)
+	if err != nil {
+		slog.Error("configure authoring LLM chat model", "err", err)
+		return 1
+	}
+	blindModel := authorModel
+	blindModelName := authorModelName
+	if override := strings.TrimSpace(os.Getenv("AUTHORING_BLIND_MODEL")); override != "" && override != authorModelName {
+		blindModel, blindModelName, err = buildChatModel(ctx, "AUTHORING_BLIND_MODEL", authorModelName, 180*time.Second)
+		if err != nil {
+			slog.Error("configure authoring blind LLM chat model", "err", err)
+			return 1
+		}
+	}
 
 	runner := judge.NewRunnerWithSlots(judgeConn, goJudgeToken, pythonPath, sandboxSlots)
+	coreAgentClient := agentv1.NewInternalAgentCoreServiceClient(coreConn)
 	diagnoser := agent.NewDiagnoser(
-		agentv1.NewInternalAgentCoreServiceClient(coreConn),
+		coreAgentClient,
 		agent.NewJudgeSandboxAdapter(runner),
 		agent.NewRedisQuota(redisClient, dailyQuota),
 		chatModel,
@@ -96,6 +118,38 @@ func run() int {
 		submissionv1.NewInternalSubmissionServiceClient(coreConn),
 		runner,
 	).WithMemory(agent.NewRedisMemory(redisClient))
+
+	var wg sync.WaitGroup
+	if rabbitURL != "" {
+		coreAuthoringClient := agentv1.NewInternalAuthoringServiceClient(coreConn)
+		pipeline, err := authoring.NewPipeline(
+			coreAgentClient,
+			coreAuthoringClient,
+			authoring.NewJudgeSandbox(runner),
+			authorModel,
+			blindModel,
+			authoring.Config{
+				ModelName:       authorModelName,
+				BlindModelName:  blindModelName,
+				MaxRepairRounds: authoringMaxRepair,
+				TotalTimeout:    time.Duration(authoringTimeoutSec) * time.Second,
+			},
+		)
+		if err != nil {
+			slog.Error("build authoring pipeline", "err", err)
+			return 1
+		}
+		worker := authoring.NewWorker(coreAuthoringClient, pipeline)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := agentqueue.Consume(ctx, rabbitURL, worker, agentqueue.ConsumerOptions{
+				Concurrency: authoringConcurrency,
+			}); err != nil && ctx.Err() == nil {
+				slog.Error("authoring queue consumer stopped", "err", err)
+			}
+		}()
+	}
 
 	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -141,6 +195,10 @@ func run() int {
 		"go_judge_addr", goJudgeAddr,
 		"llm_configured", chatModel != nil,
 		"llm_model", modelName,
+		"authoring_enabled", rabbitURL != "",
+		"authoring_model", authorModelName,
+		"authoring_blind_model", blindModelName,
+		"authoring_concurrency", authoringConcurrency,
 		"max_rounds", maxRounds,
 		"max_verify_calls", maxVerifies,
 		"max_compare_calls", maxCompares,
@@ -152,16 +210,20 @@ func run() int {
 		slog.Error("agent gRPC server exited", "err", err)
 		return 1
 	}
+	wg.Wait()
 	slog.Info("agent service stopped")
 	return 0
 }
 
-func buildChatModel(ctx context.Context) (model.ToolCallingChatModel, string, error) {
+func buildChatModel(ctx context.Context, modelEnvKey, fallbackModel string, timeout time.Duration) (model.ToolCallingChatModel, string, error) {
 	apiKey := strings.TrimSpace(os.Getenv("LLM_API_KEY"))
 	baseURL := strings.TrimSpace(os.Getenv("LLM_BASE_URL"))
-	modelName := strings.TrimSpace(os.Getenv("LLM_MODEL"))
+	modelName := strings.TrimSpace(os.Getenv(modelEnvKey))
+	if modelName == "" {
+		modelName = strings.TrimSpace(fallbackModel)
+	}
 	if apiKey == "" {
-		// 允许在未配置密钥时正常拉起服务，实际诊断请求返回 AGENT_NOT_CONFIGURED，保证刷题和判题不受影响。
+		// 允许在未配置密钥时正常拉起服务，实际诊断/出题请求返回未配置错误，保证刷题和判题不受影响。
 		return nil, modelName, nil
 	}
 	if modelName == "" {
@@ -171,7 +233,7 @@ func buildChatModel(ctx context.Context) (model.ToolCallingChatModel, string, er
 		APIKey:  apiKey,
 		BaseURL: baseURL,
 		Model:   modelName,
-		Timeout: 45 * time.Second,
+		Timeout: timeout,
 	})
 	if err != nil {
 		return nil, "", err

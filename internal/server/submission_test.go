@@ -64,7 +64,7 @@ func TestSubmissionAPI(t *testing.T) {
 				Language: "python", State: "judged", Verdict: "AC", CreatedAt: summaryTime,
 				TimeMS: &timeMS, MemoryKB: &memKB, PassedCases: &passedCases, TotalCases: &totalCases, JudgedAt: &cursorTime,
 			}},
-		}, dispatched, nil)), nil)
+		}, dispatched, nil)), nil, nil)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = core.Serve(listener) }()
 	t.Cleanup(core.Server.Stop)
@@ -77,8 +77,8 @@ func TestSubmissionAPI(t *testing.T) {
 	guard := &stubSubmissionGuard{}
 	gateway := submissiongateway.NewSubmissions(v1.NewInternalSubmissionServiceClient(conn), auth, guard)
 	submissionEvents := submissiongateway.NewSubmissionEvents(gateway, &events.Redis{})
-	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway, submissionEvents, nil)
-	publicGRPC := NewAPIGRPCServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway)
+	api := NewAPIHTTPServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway, submissionEvents, nil, nil)
+	publicGRPC := NewAPIGRPCServer(&conf.Server{}, auth, &problemgateway.Problems{}, &problemgateway.Runs{}, gateway, nil)
 	t.Run("health", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))

@@ -214,7 +214,7 @@ func TestConsumeRetryAndDeadLetterRabbitMQ(t *testing.T) {
 		notFound: make(chan string, 1),
 	}
 	coreSrv := server.NewCoreServer(&conf.Server{}, &service.UserService{}, &service.ProblemService{},
-		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)), nil)
+		service.NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil)), nil, nil)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = coreSrv.Serve(listener) }()
 	t.Cleanup(coreSrv.Server.Stop)

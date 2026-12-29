@@ -43,9 +43,10 @@ func ValidateProblemInput(slug, input string) error {
 }
 
 func validateRangeSumQueries(input string) error {
-	fields := strings.Fields(input)
-	if len(fields) < 2 {
-		return errors.New("expected at least two integers n and q")
+	lines := strings.Split(strings.TrimSuffix(input, "\n"), "\n")
+	fields := strings.Fields(lines[0])
+	if len(fields) != 2 {
+		return errors.New("first line must contain exactly n and q")
 	}
 	n, err := parseBoundedInt64(fields[0], 1, 200000, "n")
 	if err != nil {
@@ -56,24 +57,29 @@ func validateRangeSumQueries(input string) error {
 		return err
 	}
 
-	expectedTokens := 2 + int(n) + 2*int(q)
-	if len(fields) != expectedTokens {
-		return fmt.Errorf("expected %d integers (2 + n + 2*q for n=%d, q=%d), got %d", expectedTokens, n, q, len(fields))
+	if len(lines) != 2+int(q) {
+		return fmt.Errorf("expected a header, an array and %d query lines", q)
 	}
-
-	for i := 0; i < int(n); i++ {
-		if _, err := parseBoundedInt64(fields[2+i], -1_000_000_000, 1_000_000_000, fmt.Sprintf("a[%d]", i)); err != nil {
+	values := strings.Fields(lines[1])
+	if len(values) != int(n) {
+		return fmt.Errorf("second line must contain %d integers", n)
+	}
+	for i, value := range values {
+		if _, err := parseBoundedInt64(value, -1_000_000_000, 1_000_000_000, fmt.Sprintf("a[%d]", i)); err != nil {
 			return err
 		}
 	}
 
-	base := 2 + int(n)
-	for i := 0; i < int(q); i++ {
-		l, err := parseBoundedInt64(fields[base+2*i], 0, n-1, fmt.Sprintf("query[%d].l", i))
+	for i, line := range lines[2:] {
+		query := strings.Fields(line)
+		if len(query) != 2 {
+			return fmt.Errorf("query[%d] must contain exactly l and r", i)
+		}
+		l, err := parseBoundedInt64(query[0], 0, n-1, fmt.Sprintf("query[%d].l", i))
 		if err != nil {
 			return err
 		}
-		r, err := parseBoundedInt64(fields[base+2*i+1], 0, n-1, fmt.Sprintf("query[%d].r", i))
+		r, err := parseBoundedInt64(query[1], 0, n-1, fmt.Sprintf("query[%d].r", i))
 		if err != nil {
 			return err
 		}
@@ -88,6 +94,11 @@ func parseBoundedInt64(raw string, minVal, maxVal int64, name string) (int64, er
 	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("%s (%q) is not a valid integer", name, raw)
+	}
+	// Go 标程的 fmt.Fscan 会把带前导零的整数按八进制读取。
+	digits := strings.TrimLeft(raw, "+-")
+	if len(digits) > 1 && digits[0] == '0' {
+		return 0, fmt.Errorf("%s must not contain leading zeros", name)
 	}
 	if v < minVal || v > maxVal {
 		return 0, fmt.Errorf("%s (%d) out of range [%d, %d]", name, v, minVal, maxVal)

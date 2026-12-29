@@ -1,0 +1,216 @@
+package biz
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/uuid"
+	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
+)
+
+var (
+	ErrAuthoringNotFound     = errors.NotFound(agentv1.ErrorReason_ERROR_REASON_AGENT_AUTHORING_NOT_FOUND.String(), "authoring job not found")
+	ErrAuthoringInvalidState = errors.Conflict(agentv1.ErrorReason_ERROR_REASON_AGENT_AUTHORING_INVALID_STATE.String(), "authoring job is not in an actionable state")
+	ErrAuthoringInvalidInput = errors.BadRequest(agentv1.ErrorReason_ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT.String(), "invalid authoring request")
+)
+
+type AuthoringDraft struct {
+	Slug            string          `json:"slug"`
+	Title           string          `json:"title"`
+	Difficulty      int16           `json:"difficulty"`
+	Tags            []string        `json:"tags"`
+	StatementMD     string          `json:"statement_md"`
+	TimeLimitMS     int32           `json:"time_limit_ms"`
+	MemoryLimitKB   int32           `json:"memory_limit_kb"`
+	Samples         []ProblemSample `json:"samples"`
+	HiddenCases     []ProblemSample `json:"hidden_cases"`
+	EdgeCases       []ProblemSample `json:"edge_cases"`
+	OptimalLanguage string          `json:"optimal_language"`
+	OptimalSource   string          `json:"optimal_source"`
+	BruteLanguage   string          `json:"brute_language"`
+	BruteSource     string          `json:"brute_source"`
+	GeneratorSource string          `json:"generator_source"`
+	ContractJSON    string          `json:"contract_json"`
+}
+
+type AuthoringStageLog struct {
+	Stage      string `json:"stage"`
+	Round      int32  `json:"round"`
+	Status     string `json:"status"`
+	DurationMS int32  `json:"duration_ms"`
+	Detail     string `json:"detail"`
+}
+
+type AuthoringReport struct {
+	S4Passed          bool                `json:"s4_passed"`
+	SmallCasesMatched int32               `json:"small_cases_matched"`
+	LargeCasesPassed  int32               `json:"large_cases_passed"`
+	OptimalMaxTimeMS  int32               `json:"optimal_max_time_ms"`
+	TotalCaseBytes    int32               `json:"total_case_bytes"`
+	S6BlindPassed     bool                `json:"s6_blind_passed"`
+	S6BlindVerdict    string              `json:"s6_blind_verdict"`
+	S6BlindDetail     string              `json:"s6_blind_detail"`
+	RepairRounds      int32               `json:"repair_rounds"`
+	TotalTokens       int32               `json:"total_tokens"`
+	TotalDurationMS   int32               `json:"total_duration_ms"`
+	Stages            []AuthoringStageLog `json:"stages"`
+}
+
+type AuthoringJob struct {
+	ID                 string
+	CreatedBy          uuid.UUID
+	Prompt             string
+	Difficulty         int16
+	Tags               []string
+	ExtraNotes         string
+	Status             string
+	CurrentStage       string
+	RepairRounds       int32
+	Draft              *AuthoringDraft
+	Report             *AuthoringReport
+	ErrorMessage       string
+	PublishedProblemID string
+	PublishedSlug      string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	FinishedAt         *time.Time
+}
+
+type CreateAuthoringJobInput struct {
+	CreatedBy  uuid.UUID
+	Prompt     string
+	Difficulty int16
+	Tags       []string
+	ExtraNotes string
+}
+
+type CompleteAuthoringJobInput struct {
+	ID           string
+	Status       string
+	CurrentStage string
+	RepairRounds int32
+	Draft        *AuthoringDraft
+	Report       *AuthoringReport
+	ErrorMessage string
+}
+
+type AuthoringRepo interface {
+	CreateAuthoringJob(ctx context.Context, input CreateAuthoringJobInput) (*AuthoringJob, error)
+	GetAuthoringJob(ctx context.Context, id string) (*AuthoringJob, error)
+	ListAuthoringJobs(ctx context.Context, status string, limit int32) ([]AuthoringJob, error)
+	ClaimAuthoringJob(ctx context.Context, id string) (*AuthoringJob, bool, error)
+	UpdateAuthoringJobProgress(ctx context.Context, id, stage string, repairRounds int32, report *AuthoringReport) (bool, error)
+	CompleteAuthoringJob(ctx context.Context, input CompleteAuthoringJobInput) (*AuthoringJob, bool, error)
+	PublishAuthoringJob(ctx context.Context, id, slugOverride string) (*AuthoringJob, *Problem, error)
+	DiscardAuthoringJob(ctx context.Context, id string) (*AuthoringJob, error)
+}
+
+type AuthoringJobOutboxRepo interface {
+	PublishAuthoringJob(ctx context.Context, id string, publish func(context.Context, string) error) error
+	PublishNextAuthoringJob(ctx context.Context, publish func(context.Context, string) error) (bool, error)
+}
+
+type AuthoringJobDispatcher interface {
+	DispatchAuthoringJob(ctx context.Context, id string)
+}
+
+type AuthoringUsecase struct {
+	repo       AuthoringRepo
+	dispatcher AuthoringJobDispatcher
+}
+
+func NewAuthoringUsecase(repo AuthoringRepo, dispatcher AuthoringJobDispatcher) *AuthoringUsecase {
+	return &AuthoringUsecase{repo: repo, dispatcher: dispatcher}
+}
+
+func (uc *AuthoringUsecase) CreateJob(ctx context.Context, input CreateAuthoringJobInput) (*AuthoringJob, error) {
+	input.Prompt = strings.TrimSpace(input.Prompt)
+	input.ExtraNotes = strings.TrimSpace(input.ExtraNotes)
+	if input.Prompt == "" || len([]rune(input.Prompt)) > 500 {
+		return nil, ErrAuthoringInvalidInput
+	}
+	if len([]rune(input.ExtraNotes)) > 2000 {
+		return nil, ErrAuthoringInvalidInput
+	}
+	if input.Difficulty < 1 || input.Difficulty > 3 {
+		input.Difficulty = 2
+	}
+	cleanTags := make([]string, 0, len(input.Tags))
+	seen := make(map[string]struct{}, len(input.Tags))
+	for _, tag := range input.Tags {
+		t := strings.TrimSpace(tag)
+		if t == "" || len([]rune(t)) > 32 {
+			continue
+		}
+		if _, dup := seen[t]; dup {
+			continue
+		}
+		seen[t] = struct{}{}
+		cleanTags = append(cleanTags, t)
+		if len(cleanTags) >= 8 {
+			break
+		}
+	}
+	input.Tags = cleanTags
+
+	created, err := uc.repo.CreateAuthoringJob(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	if uc.dispatcher != nil {
+		uc.dispatcher.DispatchAuthoringJob(ctx, created.ID)
+	}
+	return created, nil
+}
+
+func (uc *AuthoringUsecase) GetJob(ctx context.Context, id string) (*AuthoringJob, error) {
+	return uc.repo.GetAuthoringJob(ctx, id)
+}
+
+func (uc *AuthoringUsecase) ListJobs(ctx context.Context, status string, limit int32) ([]AuthoringJob, error) {
+	switch status {
+	case "", "queued", "running", "ready_for_review", "needs_review", "published", "failed", "discarded":
+	default:
+		return nil, ErrAuthoringInvalidInput
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	return uc.repo.ListAuthoringJobs(ctx, status, limit)
+}
+
+func (uc *AuthoringUsecase) ClaimJob(ctx context.Context, id string) (*AuthoringJob, bool, error) {
+	return uc.repo.ClaimAuthoringJob(ctx, id)
+}
+
+func (uc *AuthoringUsecase) UpdateProgress(ctx context.Context, id, stage string, repairRounds int32, report *AuthoringReport) (bool, error) {
+	if strings.TrimSpace(stage) == "" || repairRounds < 0 {
+		return false, ErrAuthoringInvalidInput
+	}
+	return uc.repo.UpdateAuthoringJobProgress(ctx, id, stage, repairRounds, report)
+}
+
+func (uc *AuthoringUsecase) CompleteJob(ctx context.Context, input CompleteAuthoringJobInput) (*AuthoringJob, bool, error) {
+	switch input.Status {
+	case "ready_for_review", "needs_review", "failed":
+	default:
+		return nil, false, ErrAuthoringInvalidInput
+	}
+	if input.RepairRounds < 0 {
+		return nil, false, ErrAuthoringInvalidInput
+	}
+	if (input.Status == "ready_for_review" || input.Status == "needs_review") && input.Draft == nil {
+		return nil, false, ErrAuthoringInvalidInput
+	}
+	return uc.repo.CompleteAuthoringJob(ctx, input)
+}
+
+func (uc *AuthoringUsecase) PublishJob(ctx context.Context, id, slugOverride string) (*AuthoringJob, *Problem, error) {
+	return uc.repo.PublishAuthoringJob(ctx, id, strings.TrimSpace(slugOverride))
+}
+
+func (uc *AuthoringUsecase) DiscardJob(ctx context.Context, id string) (*AuthoringJob, error) {
+	return uc.repo.DiscardAuthoringJob(ctx, id)
+}

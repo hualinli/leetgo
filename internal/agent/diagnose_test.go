@@ -362,3 +362,48 @@ func TestDiagnoseWAUnsupportedProblemDoesNotConsumeQuota(t *testing.T) {
 		t.Fatalf("quota consumed = %d, want 0 for unsupported problem", quota.consumed)
 	}
 }
+
+func TestParseDiagnosisJSONDiscardsMalformedOutput(t *testing.T) {
+	for _, raw := range []string{
+		"直接改为 pref[r+1]",
+		`{"guidance":"提示","suggestion":"修复代码"`,
+		`{"guidance":"提示","line_start":"错误类型","suggestion":"修复代码"}`,
+	} {
+		if got := parseDiagnosisJSON(raw, 10); got != (ParsedDiagnosis{}) {
+			t.Fatalf("malformed output reached diagnosis: %+v", got)
+		}
+	}
+}
+
+func TestDiagnoseWAMalformedReplyKeepsVerifiedCase(t *testing.T) {
+	core := &fakeCoreClient{dc: sampleDiagnosisContext()}
+	sandbox := &fakeSandbox{
+		refFn:  func(string) judge.Result { return judge.Result{Verdict: "OK", Stdout: "3\n"} },
+		userFn: func(string) judge.Result { return judge.Result{Verdict: "OK", Stdout: "1\n"} },
+	}
+	cm := &scriptedChatModel{
+		steps: func(round int, _ []*schema.Message) (*schema.Message, error) {
+			if round == 1 {
+				return &schema.Message{
+					Role: schema.Assistant,
+					ToolCalls: []schema.ToolCall{{
+						ID:       "call_1",
+						Function: schema.FunctionCall{Name: "compare_case", Arguments: `{"input":"2 1\n1 2\n0 1"}`},
+					}},
+				}, nil
+			}
+			return &schema.Message{Role: schema.Assistant, Content: `{"suggestion":"修复代码"`}, nil
+		},
+	}
+	diag := NewDiagnoser(core, sandbox, nil, cm, Config{ModelName: "test-gpt"})
+	res, err := diag.DiagnoseWA(t.Context(), uuid.NewString(), core.dc.GetSubmissionId(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.GetFoundCounterexample() || res.GetVerifiedCounterexample().GetInput() != "2 1\n1 2\n0 1" {
+		t.Fatalf("lost verified case: %+v", res)
+	}
+	if res.GetGuidance() == "" || res.GetSummary() == "" || strings.Contains(res.GetGuidance()+res.GetSummary(), "修复代码") {
+		t.Fatalf("unexpected fallback: %+v", res)
+	}
+}
