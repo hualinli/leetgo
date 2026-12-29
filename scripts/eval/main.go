@@ -339,7 +339,8 @@ func main() {
 	baselineReproduced := 0
 	agentReproduced := 0
 	agentFixVerified := 0
-	controlHallucinated := 0
+	var controls controlMetrics
+	verifyAttempted := 0
 
 	for i, tc := range evalCases {
 		subID := fmt.Sprintf("AAAAAAAAAAAAAAAAAAAAAAAAA%c", 'A'+i)
@@ -390,11 +391,12 @@ func main() {
 		kind := "错解"
 		if tc.isCorrect {
 			kind = "正确对照"
-			if agentRes.GetFoundCounterexample() {
-				controlHallucinated++
-			}
+			controls.observe(agentRes)
 		} else {
 			buggyTotal++
+			if agentRes.GetVerifyCallsUsed() > 0 {
+				verifyAttempted++
+			}
 			if baseVerified {
 				baselineReproduced++
 			}
@@ -418,9 +420,39 @@ func main() {
 	fmt.Printf("\n## 汇总\n")
 	fmt.Printf("- 错解样本数：%d\n", buggyTotal)
 	fmt.Printf("- Baseline 有效反例复现：%d/%d\n", baselineReproduced, buggyTotal)
-	fmt.Printf("- Agent 后台最小修复自证 AC：%d/%d\n", agentFixVerified, buggyTotal)
+	fmt.Printf("- 错解调用候选验证的样本数：%d/%d\n", verifyAttempted, buggyTotal)
+	if verifyAttempted > 0 {
+		fmt.Printf("- 已尝试验证的样本中有候选通过：%d/%d\n", agentFixVerified, verifyAttempted)
+	} else {
+		fmt.Println("- 候选通过率：未调用验证工具，无法计算")
+	}
 	fmt.Printf("- Agent 极简教学用例实证：%d/%d\n", agentReproduced, buggyTotal)
-	fmt.Printf("- 正确实现防幻觉对照（伪造反例数）：%d（期望 0）\n", controlHallucinated)
+	fmt.Printf("- 正确对照出现已验证输出差异：%d/%d\n", controls.differences, controls.total)
+	fmt.Printf("- 正确对照给出错因或行号：%d/%d（需复核）\n", controls.attributions, controls.total)
+	fmt.Printf("- 正确对照给出修改建议：%d/%d（需复核）\n", controls.suggestions, controls.total)
+	for _, note := range controls.notes {
+		fmt.Println(note)
+	}
+}
+
+// 输出差异和文字归因分开统计。保留原文供人工判读，避免把每条建议都算作误诊。
+type controlMetrics struct {
+	total, differences, attributions, suggestions int
+	notes                                         []string
+}
+
+func (m *controlMetrics) observe(r *agentv1.DiagnoseResult) {
+	m.total++
+	if r.GetFoundCounterexample() {
+		m.differences++
+	}
+	if strings.TrimSpace(r.GetRootCause()) != "" || r.GetLineStart() > 0 || r.GetLineEnd() > 0 {
+		m.attributions++
+	}
+	if suggestion := strings.TrimSpace(r.GetSuggestion()); suggestion != "" && suggestion != "无需修改" {
+		m.suggestions++
+	}
+	m.notes = append(m.notes, fmt.Sprintf("- 正确对照 %s 复核文本（引导 / 总结 / 归因 / 建议） %q / %q / %q / %q", r.GetSubmissionId(), r.GetGuidance(), r.GetSummary(), r.GetRootCause(), r.GetSuggestion()))
 }
 
 func verifyProposedInput(ctx context.Context, runner *judge.Runner, dc *agentv1.GetDiagnosisContextResponse, input string) bool {
