@@ -843,3 +843,28 @@ func TestPasswordUpdateSurvivesRevokeFailure(t *testing.T) {
 		t.Errorf("PASSWORD: write succeeded, response still failed: %v", err)
 	}
 }
+
+type cleanupProbe struct {
+	*testSessions
+	called bool
+	t      *testing.T
+}
+
+func (s *cleanupProbe) RevokeAll(ctx context.Context, id string) error {
+	s.called = true
+	deadline, ok := ctx.Deadline()
+	if ctx.Err() != nil || !ok || time.Until(deadline) > 2*time.Second {
+		s.t.Error("expected live cleanup context with a short deadline")
+	}
+	return nil
+}
+
+func TestCleanupSurvivesRequestCancellation(t *testing.T) {
+	sessions := &cleanupProbe{testSessions: newTestSessions(), t: t}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	New(&testUsers{}, sessions, nil, testTokens{}).cleanupSessions(ctx, "user")
+	if !sessions.called {
+		t.Fatal("cleanup not attempted")
+	}
+}

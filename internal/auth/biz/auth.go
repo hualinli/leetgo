@@ -536,6 +536,8 @@ func (u *Usecase) UpdateMe(ctx context.Context, id string, update UserUpdate) (*
 
 // 密码写入已同步递增 credential_version，旧会话刷新会被拒绝。
 func (u *Usecase) cleanupSessions(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
 	if err := u.sessions.RevokeAll(ctx, id); err != nil {
 		slog.Warn("password updated but refresh session cleanup failed", "err", err)
 	}
