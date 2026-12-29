@@ -290,7 +290,7 @@ func (p *Pipeline) runS3Cases(ctx context.Context, st *PipelineState) (*Pipeline
 			st.addStage(nodeS3Cases, "error", execErr.Error(), started)
 			return nil, execErr
 		}
-		if res.Verdict != "OK" || strings.TrimSpace(res.Stdout) == "" {
+		if res.Verdict != "OK" || !res.ValidStdout() || strings.TrimSpace(res.Stdout) == "" {
 			st.FailureStage = nodeS3Cases
 			st.FailureDetail = fmt.Sprintf("生成器 small %d 失败: verdict=%s stderr=%s", seed, res.Verdict, truncateText(res.Stderr, 400))
 			st.addStage(nodeS3Cases, "failed", st.FailureDetail, started)
@@ -306,7 +306,7 @@ func (p *Pipeline) runS3Cases(ctx context.Context, st *PipelineState) (*Pipeline
 			st.addStage(nodeS3Cases, "error", execErr.Error(), started)
 			return nil, execErr
 		}
-		if res.Verdict != "OK" || strings.TrimSpace(res.Stdout) == "" {
+		if res.Verdict != "OK" || !res.ValidStdout() || strings.TrimSpace(res.Stdout) == "" {
 			st.FailureStage = nodeS3Cases
 			st.FailureDetail = fmt.Sprintf("生成器 large %d 失败: verdict=%s stderr=%s", seed, res.Verdict, truncateText(res.Stderr, 400))
 			st.addStage(nodeS3Cases, "failed", st.FailureDetail, started)
@@ -394,7 +394,12 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 			st.FailureDetail = fmt.Sprintf("Python 暴力解在 %s 失败: verdict=%s stderr=%s input=%q", label, bruteRes.Verdict, truncateText(bruteRes.Stderr, 300), truncateText(input, 200))
 			return nil, nil
 		}
-		if !judge.SameOutput(optRes.Stdout, bruteRes.Stdout) {
+		if !optRes.ValidStdout() || !bruteRes.ValidStdout() {
+			st.FailureStage = nodeS4Verify
+			st.FailureDetail = fmt.Sprintf("双解对拍在 %s 输出包含非法 UTF-8", label)
+			return nil, nil
+		}
+		if !optRes.MatchesOutput(bruteRes.Stdout) {
 			st.FailureStage = nodeS4Verify
 			st.FailureDetail = fmt.Sprintf("双解对拍在 %s 输出不一致: input=%q optimal=%q brute=%q", label, truncateText(input, 200), truncateText(optRes.Stdout, 200), truncateText(bruteRes.Stdout, 200))
 			return nil, nil
@@ -450,6 +455,12 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 		if optRes.Verdict != "OK" {
 			st.FailureStage = nodeS4Verify
 			st.FailureDetail = fmt.Sprintf("Go 最优解在大数据 large#%d 失败: verdict=%s stderr=%s", i+1, optRes.Verdict, truncateText(optRes.Stderr, 300))
+			st.addStage(nodeS4Verify, "failed", st.FailureDetail, started)
+			return st, nil
+		}
+		if !optRes.ValidStdout() {
+			st.FailureStage = nodeS4Verify
+			st.FailureDetail = fmt.Sprintf("Go 最优解在大数据 large#%d 输出包含非法 UTF-8", i+1)
 			st.addStage(nodeS4Verify, "failed", st.FailureDetail, started)
 			return st, nil
 		}

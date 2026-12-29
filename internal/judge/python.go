@@ -248,9 +248,12 @@ func compareOutput(result Result, expected string) Result {
 	return result
 }
 
+// ValidStdout 检查原始输出，防止展示时的 UTF-8 替换掩盖非法字节。
+func (r Result) ValidStdout() bool { return !r.invalidStdout && utf8.ValidString(r.Stdout) }
+
 // MatchesOutput 仅对有效文本执行判题比较，展示用的替换字符不参与匹配。
 func (r Result) MatchesOutput(expected string) bool {
-	return !r.invalidStdout && sameOutput(r.Stdout, expected)
+	return r.ValidStdout() && sameOutput(r.Stdout, expected)
 }
 
 func sameOutput(actual, expected string) bool {
