@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hualinli/leetgo/internal/auth/biz"
 	"github.com/redis/go-redis/v9"
 )
@@ -103,14 +104,50 @@ func (s *Store) RevokeAll(ctx context.Context, id string) error {
 	script := redis.NewScript(`local ss=redis.call('SMEMBERS',KEYS[1]);for _,sid in ipairs(ss) do redis.call('DEL','auth:session:'..sid) end;redis.call('DEL',KEYS[1]);return 1`)
 	return script.Run(ctx, s.client, []string{"auth:user:" + id}).Err()
 }
-func (s *Store) PutCode(ctx context.Context, key, code string, ttl time.Duration) error {
-	return s.client.Set(ctx, "auth:code:"+key, digest(code), ttl).Err()
+
+// 使用唯一标记区分相同数字的两次签发。消费后保留占位到原有效期结束。
+var changeCode = redis.NewScript(`
+local previous = redis.call('GET',KEYS[1]) or ''
+local expires = redis.call('PEXPIRETIME',KEYS[1])
+if ARGV[1] == 'consume' then
+  if previous ~= ARGV[2] and string.sub(previous,1,65) ~= ARGV[2]..':' then return nil end
+  redis.call('SET',KEYS[1],ARGV[3],'KEEPTTL')
+else
+  redis.call('SET',KEYS[1],ARGV[3],'PX',ARGV[4])
+end
+return {previous,expires}`)
+
+var undoCode = redis.NewScript(`
+if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+if tonumber(ARGV[3]) > 0 then
+  redis.call('SET',KEYS[1],ARGV[2],'PXAT',ARGV[3])
+else
+  redis.call('DEL',KEYS[1])
+end
+return 1`)
+
+func (s *Store) PutCode(ctx context.Context, key, code string, ttl time.Duration) (biz.CodeRollback, error) {
+	return s.updateCode(ctx, key, "put", "", digest(code)+":"+uuid.NewString(), ttl)
 }
-func (s *Store) ConsumeCode(ctx context.Context, key, code string) (bool, error) {
-	script := redis.NewScript(`if redis.call('GET',KEYS[1])==ARGV[1] then redis.call('DEL',KEYS[1]);return 1 end;return 0`)
-	n, err := script.Run(ctx, s.client, []string{"auth:code:" + key}, digest(code)).Int()
-	return n == 1, err
+
+func (s *Store) ConsumeCode(ctx context.Context, key, code string) (biz.CodeRollback, error) {
+	return s.updateCode(ctx, key, "consume", digest(code), "used:"+uuid.NewString(), 0)
 }
+
+func (s *Store) updateCode(ctx context.Context, key, action, expected, next string, ttl time.Duration) (biz.CodeRollback, error) {
+	keys := []string{"auth:code:" + key}
+	old, err := changeCode.Run(ctx, s.client, keys, action, expected, next, ttl.Milliseconds()).Slice()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		return undoCode.Run(ctx, s.client, keys, next, old[0], old[1]).Err()
+	}, nil
+}
+
 func (s *Store) Allow(ctx context.Context, key string, max int, ttl time.Duration) (bool, error) {
 	script := redis.NewScript(`local n=redis.call('INCR',KEYS[1]);if n==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end;return n`)
 	n, err := script.Run(ctx, s.client, []string{"auth:limit:" + key}, strconv.FormatInt(ttl.Milliseconds(), 10)).Int()
