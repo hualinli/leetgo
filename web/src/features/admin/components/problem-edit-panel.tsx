@@ -11,6 +11,7 @@ import { problemContentSchema, type ProblemContent } from '../problem-draft'
 import {
   adminProblemPath,
   describeProblemMutationError,
+  checkProblemBodySize,
   requireCurrentProblemSession,
   type AdminProblemStatus,
   type PublishedProblem,
@@ -166,6 +167,7 @@ function ProblemEditForm({ problem, userId, onClose, onUpdated }: ProblemEditCal
         ...(patch.drivers !== undefined && { drivers: patch.drivers }),
         updateMask: paths.join(','),
       }
+      checkProblemBodySize(body)
       const updated = await authorizedRequest<PublishedProblem>(adminProblemPath(problem.slug), {
         method: 'PATCH',
         body,

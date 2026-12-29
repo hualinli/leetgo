@@ -239,26 +239,26 @@ func TestConvertProblemFunctionModeAndPublicIsolation(t *testing.T) {
 	}
 
 	// ACM 模式禁止携带 drivers。
-	acmWithDriver := *base
+	acmWithDriver := proto.CloneOf(base)
 	acmWithDriver.Drivers = map[string]string{"python": "def run(m, s): return '3'"}
-	if _, _, err := convertProblem(&acmWithDriver); err == nil {
+	if _, _, err := convertProblem(acmWithDriver); err == nil {
 		t.Fatal("expected ACM problem with drivers to fail validation")
 	}
 
 	// 开启 function 模式必须同时提供 python/go 的 templates 和 drivers。
-	fnMissing := *base
+	fnMissing := proto.CloneOf(base)
 	fnMissing.EnableFunctionMode = true
 	fnMissing.Templates = map[string]string{"python": "class Solution: pass"}
 	fnMissing.Drivers = map[string]string{"python": "def run(m, s): return '3'", "go": "package main"}
-	if _, _, err := convertProblem(&fnMissing); err == nil {
+	if _, _, err := convertProblem(fnMissing); err == nil {
 		t.Fatal("expected function problem missing go template to fail validation")
 	}
 
-	fnValid := *base
+	fnValid := proto.CloneOf(base)
 	fnValid.EnableFunctionMode = true
 	fnValid.Templates = map[string]string{"python": "class Solution: pass", "go": "func add() int { return 0 }"}
 	fnValid.Drivers = map[string]string{"python": "def run(m, s): return '3'", "go": "package main\nfunc leetgoRun(s string) (string, error) { return \"3\", nil }"}
-	got, _, err := convertProblem(&fnValid)
+	got, _, err := convertProblem(fnValid)
 	if err != nil || len(got.Modes) != 2 || got.Modes[0] != "stdin_stdout" || got.Modes[1] != "function" || got.Drivers["python"] == "" || got.Drivers["go"] == "" {
 		t.Fatalf("convertProblem(fnValid) = %+v, %v", got, err)
 	}

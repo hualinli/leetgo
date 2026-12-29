@@ -111,8 +111,15 @@ func (s *testSessions) RevokeAll(_ context.Context, id string) error {
 	s.revokeAll = append(s.revokeAll, id)
 	return nil
 }
-func (s *testSessions) PutCode(context.Context, string, string, time.Duration) error { return nil }
-func (s *testSessions) ConsumeCode(context.Context, string, string) (bool, error)    { return s.code, nil }
+func (s *testSessions) PutCode(context.Context, string, string, time.Duration) (CodeRollback, error) {
+	return func(context.Context) error { return nil }, nil
+}
+func (s *testSessions) ConsumeCode(context.Context, string, string) (CodeRollback, error) {
+	if !s.code {
+		return nil, nil
+	}
+	return func(context.Context) error { return nil }, nil
+}
 func (s *testSessions) Allow(context.Context, string, int, time.Duration) (bool, error) {
 	return s.allow, nil
 }
@@ -195,17 +202,28 @@ type codeSessions struct {
 	expiry time.Duration
 }
 
-func (s *codeSessions) PutCode(_ context.Context, key, code string, ttl time.Duration) error {
+func (s *codeSessions) PutCode(_ context.Context, key, code string, ttl time.Duration) (CodeRollback, error) {
+	old := s.codes[key]
 	s.codes[key] = code
 	s.expiry = ttl
-	return nil
+	return func(context.Context) error {
+		if s.codes[key] == code {
+			s.codes[key] = old
+		}
+		return nil
+	}, nil
 }
-func (s *codeSessions) ConsumeCode(_ context.Context, key, code string) (bool, error) {
+func (s *codeSessions) ConsumeCode(_ context.Context, key, code string) (CodeRollback, error) {
 	if s.codes[key] != code {
-		return false, nil
+		return nil, nil
 	}
 	delete(s.codes, key)
-	return true, nil
+	return func(context.Context) error {
+		if s.codes[key] == "" {
+			s.codes[key] = code
+		}
+		return nil
+	}, nil
 }
 
 type capturedMail struct {
@@ -751,5 +769,102 @@ func TestResetPasswordRestoresCodeWhenWriteFails(t *testing.T) {
 	users.err = nil
 	if err := uc.ResetPassword(ctx, "a@example.com", "654321", "new-password"); err != nil {
 		t.Fatalf("retry with restored code: %v", err)
+	}
+}
+
+func TestFailedResendPreservesPreviousCode(t *testing.T) {
+	s := &codeSessions{testSessions: newTestSessions(), codes: map[string]string{}}
+	m := &capturedMail{}
+	u := New(&testUsers{}, s, m, testTokens{})
+	code := "111111"
+	u.verificationCode = func() (string, error) { return code, nil }
+	send := func() error { return u.SendCode(t.Context(), "a@example.com", "register") }
+	if err := send(); err != nil {
+		t.Fatal(err)
+	}
+	m.err = errors.New("broker offline")
+	code = "222222"
+	if !errors.Is(send(), m.err) {
+		t.Fatal("missing simulated error")
+	}
+	if s.codes["register:a@example.com"] != "111111" {
+		t.Error("MAIL: failed resend invalidated previously delivered code")
+	}
+}
+
+type confirmationLost struct{ error }
+
+func (confirmationLost) DeliveryUncertain() bool { return true }
+
+func TestUncertainSendKeepsPossiblyDeliveredCode(t *testing.T) {
+	const key = "register:a@example.com"
+	s := &codeSessions{testSessions: newTestSessions(), codes: map[string]string{key: "111111"}}
+	m := &capturedMail{err: confirmationLost{context.DeadlineExceeded}}
+	u := New(&testUsers{}, s, m, testTokens{})
+	u.verificationCode = func() (string, error) { return "222222", nil }
+	if err := u.SendCode(t.Context(), "a@example.com", "register"); err == nil || s.codes[key] != "222222" {
+		t.Fatalf("uncertain delivery: %v", err)
+	}
+}
+
+func TestRollbackPreservesNewerCode(t *testing.T) {
+	s := &codeSessions{testSessions: newTestSessions(), codes: map[string]string{"register:a@example.com": "111111"}}
+	u := New(&testUsers{}, s, &capturedMail{}, testTokens{})
+	u.verificationCode = func() (string, error) { return "222222", nil }
+	stop := errors.New("simulated failure")
+	u.hashPassword = func(string) (string, error) {
+		if err := u.SendCode(t.Context(), "a@example.com", "register"); err != nil {
+			t.Fatal(err)
+		}
+		return "", stop
+	}
+	if _, err := u.Register(t.Context(), "a@example.com", "password", "111111", "a"); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	if s.codes["register:a@example.com"] != "222222" {
+		t.Error("RESTORE: stale rollback replaced latest delivered code")
+	}
+}
+
+type unavailableRevoke struct{ *testSessions }
+
+func (s unavailableRevoke) RevokeAll(context.Context, string) error {
+	return errors.New("redis unavailable")
+}
+func TestPasswordUpdateSurvivesRevokeFailure(t *testing.T) {
+	users := &testUsers{user: &User{ID: "u", PasswordHash: password(t, "password")}}
+	u := New(users, unavailableRevoke{newTestSessions()}, nil, testTokens{})
+	u.hashPassword = func(string) (string, error) { return "updated", nil }
+	err := u.ChangePassword(t.Context(), "u", "password", "changedpw")
+	if users.setPasswordCalls != 1 {
+		t.Fatal("write not reached")
+	}
+	if err != nil {
+		t.Errorf("PASSWORD: write succeeded, response still failed: %v", err)
+	}
+}
+
+type cleanupProbe struct {
+	*testSessions
+	called bool
+	t      *testing.T
+}
+
+func (s *cleanupProbe) RevokeAll(ctx context.Context, id string) error {
+	s.called = true
+	deadline, ok := ctx.Deadline()
+	if ctx.Err() != nil || !ok || time.Until(deadline) > 2*time.Second {
+		s.t.Error("expected live cleanup context with a short deadline")
+	}
+	return nil
+}
+
+func TestCleanupSurvivesRequestCancellation(t *testing.T) {
+	sessions := &cleanupProbe{testSessions: newTestSessions(), t: t}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	New(&testUsers{}, sessions, nil, testTokens{}).cleanupSessions(ctx, "user")
+	if !sessions.called {
+		t.Fatal("cleanup not attempted")
 	}
 }

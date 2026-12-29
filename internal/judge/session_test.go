@@ -7,6 +7,7 @@ import (
 
 	"github.com/hualinli/leetgo/internal/judge/judgepb"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -25,7 +26,9 @@ func (f *sessionFakeClient) Invoke(_ context.Context, method string, args any, r
 		if err != nil {
 			return err
 		}
-		*reply.(*judgepb.Response) = *resp
+		dst := reply.(*judgepb.Response)
+		proto.Reset(dst)
+		proto.Merge(dst, resp)
 		return nil
 	case "/pb.Executor/FileDelete":
 		f.deleteCalls++

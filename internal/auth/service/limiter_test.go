@@ -33,10 +33,14 @@ func (s *limiterStore) Lookup(context.Context, string) (string, int64, error) {
 func (s *limiterStore) Rotate(context.Context, string, string, string, time.Duration) (string, int64, error) {
 	return "", 0, biz.ErrInvalidSession
 }
-func (s *limiterStore) RevokeSession(context.Context, string, string) error          { return nil }
-func (s *limiterStore) RevokeAll(context.Context, string) error                      { return nil }
-func (s *limiterStore) PutCode(context.Context, string, string, time.Duration) error { return nil }
-func (s *limiterStore) ConsumeCode(context.Context, string, string) (bool, error)    { return true, nil }
+func (s *limiterStore) RevokeSession(context.Context, string, string) error { return nil }
+func (s *limiterStore) RevokeAll(context.Context, string) error             { return nil }
+func (s *limiterStore) PutCode(context.Context, string, string, time.Duration) (biz.CodeRollback, error) {
+	return func(context.Context) error { return nil }, nil
+}
+func (s *limiterStore) ConsumeCode(context.Context, string, string) (biz.CodeRollback, error) {
+	return func(context.Context) error { return nil }, nil
+}
 func (s *limiterStore) Allow(context.Context, string, int, time.Duration) (bool, error) {
 	return true, nil
 }

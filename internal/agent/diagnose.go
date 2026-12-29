@@ -128,23 +128,17 @@ func (d *Diagnoser) DiagnoseWA(ctx context.Context, userID, submissionID string,
 		Language:         dc.GetLanguage(),
 	}
 	var prevDiag *LastDiagnosis
+	var turn MemoryTurn
 	attemptNumber := int32(1)
 	if d.memory != nil {
-		loaded, loadErr := d.memory.Load(ctx, memKey)
+		var loadErr error
+		turn, loadErr = d.memory.Begin(ctx, memKey, dc.GetSubmissionId())
 		if loadErr != nil {
 			slog.Warn("load previous WA diagnosis memory failed", "submission_id", submissionID, "err", loadErr)
-		} else if loaded != nil {
-			if loaded.SubmissionID == dc.GetSubmissionId() {
-				// 同一提交重复排查不叠加次数，也不把自己当成“上次修改前”。
-				if loaded.AttemptCount > 0 {
-					attemptNumber = loaded.AttemptCount
-				}
-			} else {
-				prevDiag = loaded
-				attemptNumber = loaded.AttemptCount + 1
-				if attemptNumber < 2 {
-					attemptNumber = 2
-				}
+		} else {
+			attemptNumber = max(turn.Attempt, 1)
+			if turn.Previous != nil && turn.Previous.SubmissionID != dc.GetSubmissionId() {
+				prevDiag = turn.Previous
 			}
 		}
 	}
@@ -381,9 +375,9 @@ func (d *Diagnoser) DiagnoseWA(ctx context.Context, userID, submissionID string,
 		AttemptNumber:          attemptNumber,
 	}
 
-	if d.memory != nil {
+	if turn.Token != "" {
 		saveCtx, saveCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		if saveErr := d.memory.Save(saveCtx, memKey, LastDiagnosis{
+		if saveErr := d.memory.Save(saveCtx, memKey, turn.Token, LastDiagnosis{
 			SubmissionID: dc.GetSubmissionId(),
 			Source:       dc.GetSource(),
 			Guidance:     result.GetGuidance(),

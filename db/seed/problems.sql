@@ -1306,7 +1306,7 @@ JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = seed.id
 WHERE p.id = seed.id AND p.slug = seed.slug AND p.status = 'staging' AND p.current_version_id IS NULL;
 
 INSERT INTO reference_solution (id, problem_version_id, kind, lang, code, approved)
-SELECT rs.id, p.current_version_id, rs.kind, rs.lang, rs.code, true
+SELECT rs.id, v.id, rs.kind, rs.lang, rs.code, true
 FROM (VALUES
     ('01K000000000000000000001RG', 'range-sum-queries', 'optimal', 'go', $go_ref$package main
 
@@ -1360,8 +1360,10 @@ def main() -> None:
 if __name__ == "__main__":
     main()$py_ref$)
 ) AS rs(id, slug, kind, lang, code)
-JOIN problem p ON p.slug = rs.slug
-WHERE p.current_version_id IS NOT NULL
+JOIN seed_problems seed ON seed.slug = rs.slug
+JOIN problem p ON p.id = seed.id AND p.slug = seed.slug
+JOIN problem_version v ON v.id = seed.version_id AND v.problem_id = p.id
+WHERE p.current_version_id = v.id
 ON CONFLICT (problem_version_id, kind, lang) DO NOTHING;
 
 COMMIT;

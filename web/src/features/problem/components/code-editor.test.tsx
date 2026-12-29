@@ -374,6 +374,18 @@ it('renders WA verdict with first failed hidden case and truncation notice', asy
   }
 })
 
+it('notifies submission history when SSE ends with a system error', async () => {
+  vi.mocked(authorizedRequest).mockResolvedValueOnce({ id: 'sub-se', state: 'queued' })
+  stream.mockResolvedValueOnce(new Response(
+    'event: terminal\ndata: {"id":"sub-se","state":"failed","verdict":"SE"}\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } },
+  ))
+  const terminal = vi.fn()
+  render(<CodeEditor {...signedIn} slug="terminal-se" onSubmissionJudged={terminal} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+  expect(terminal).toHaveBeenCalledWith(expect.objectContaining({ id: 'sub-se', verdict: 'SE' }))
+})
+
 it('renders CE compile diagnostics without run metrics and handles failed/SE', async () => {
   mockDisconnectedStream()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })

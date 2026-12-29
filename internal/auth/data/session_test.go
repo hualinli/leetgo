@@ -77,7 +77,7 @@ func TestSessionRotationAndReplay(t *testing.T) {
 	if _, _, err := store.Rotate(ctx, sid, "next", "later", time.Minute); !errors.Is(err, biz.ErrInvalidSession) {
 		t.Fatalf("replay did not revoke session: %v", err)
 	}
-	if err := store.PutCode(ctx, id, "123456", time.Minute); err != nil {
+	if _, err := store.PutCode(ctx, id, "123456", time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -90,7 +90,7 @@ func TestSessionRotationAndReplay(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
-			results <- ok
+			results <- ok != nil
 		}()
 	}
 	wg.Wait()
@@ -170,5 +170,48 @@ func TestLoginReservationsAreAtomicPerPeerAndAccount(t *testing.T) {
 	}
 	if ok, err := store.ReserveLogin(ctx, other, "third@example.com", 20, 5, time.Minute); err != nil || !ok {
 		t.Fatalf("other peer budget: %v %v", ok, err)
+	}
+}
+
+func TestVerificationRollbackRedis(t *testing.T) {
+	addr := os.Getenv("LEETGO_TEST_REDIS")
+	if addr == "" {
+		t.Skip("LEETGO_TEST_REDIS not set")
+	}
+	c := NewRedis(addr)
+	defer c.Close()
+	s := NewStore(c)
+	ctx := t.Context()
+	key := uuid.NewString()
+	defer c.Del(context.Background(), "auth:code:"+key)
+	if _, err := s.PutCode(ctx, key, "111111", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	deadline := c.PExpireTime(ctx, "auth:code:"+key).Val()
+	undo, err := s.PutCode(ctx, key, "222222", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = undo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.PExpireTime(ctx, "auth:code:"+key).Val(); got != deadline || got <= 0 {
+		t.Fatalf("deadline changed %v -> %v", deadline, got)
+	}
+	restore, err := s.ConsumeCode(ctx, key, "111111")
+	if err != nil || restore == nil {
+		t.Fatalf("previous code not restored: %v", err)
+	}
+	if _, err = s.PutCode(ctx, key, "111111", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := s.ConsumeCode(ctx, key, "111111"); err != nil || next == nil {
+		t.Fatalf("new code unavailable: %v", err)
+	}
+	if err = restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if stale, err := s.ConsumeCode(ctx, key, "111111"); err != nil || stale != nil {
+		t.Fatalf("stale rollback revived consumed code: %v", err)
 	}
 }
