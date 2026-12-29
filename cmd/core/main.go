@@ -13,18 +13,20 @@ import (
 	"github.com/go-kratos/kratos/v3/config/env"
 	"github.com/go-kratos/kratos/v3/config/file"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
+	agentqueue "github.com/hualinli/leetgo/internal/agent/queue"
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/data"
 	"github.com/hualinli/leetgo/internal/submission/queue"
 )
 
-func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher, reconciler *queue.Reconciler) (*kratos.App, func()) {
+func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher, reconciler *queue.Reconciler, authoringDispatcher *agentqueue.Dispatcher) (*kratos.App, func()) {
 	var stop context.CancelFunc
 	var wg sync.WaitGroup
 	app := kratos.New(kratos.Name("leetgo.core"), kratos.Server(gs), kratos.BeforeStart(func(ctx context.Context) error {
 		ctx, stop = context.WithCancel(ctx)
 		wg.Go(func() { dispatcher.Run(ctx) })
 		wg.Go(func() { reconciler.Run(ctx) })
+		wg.Go(func() { authoringDispatcher.Run(ctx) })
 		return nil
 	}))
 	return app, func() {
@@ -33,6 +35,7 @@ func newApp(gs *grpc.Server, dispatcher *queue.Dispatcher, reconciler *queue.Rec
 			wg.Wait()
 		}
 		dispatcher.Wait()
+		authoringDispatcher.Wait()
 	}
 }
 func main() {

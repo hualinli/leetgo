@@ -12,7 +12,7 @@ import (
 )
 
 // NewCoreServer is an internal-only endpoint. Its network must be protected.
-func NewCoreServer(c *conf.Server, users *service.UserService, problems *service.ProblemService, submissions *service.SubmissionService, agentCore *service.AgentCoreService) *grpc.Server {
+func NewCoreServer(c *conf.Server, users *service.UserService, problems *service.ProblemService, submissions *service.SubmissionService, agentCore *service.AgentCoreService, authoring *service.AuthoringCoreService) *grpc.Server {
 	opts := []grpc.ServerOption{grpc.Middleware(recovery.Recovery())}
 	if c.GetGrpc().GetNetwork() != "" {
 		opts = append(opts, grpc.Network(c.GetGrpc().GetNetwork()))
@@ -30,6 +30,9 @@ func NewCoreServer(c *conf.Server, users *service.UserService, problems *service
 	submissionv1.RegisterInternalSubmissionServiceServer(srv, submissions)
 	if agentCore != nil {
 		agentv1.RegisterInternalAgentCoreServiceServer(srv, agentCore)
+	}
+	if authoring != nil {
+		agentv1.RegisterInternalAuthoringServiceServer(srv, authoring)
 	}
 	return srv
 }

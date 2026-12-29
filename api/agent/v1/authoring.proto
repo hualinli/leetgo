@@ -1,0 +1,272 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "problem/v1/problem.proto";
+
+option go_package = "github.com/hualinli/leetgo/api/agent/v1;v1";
+
+// 管理员 AI 自动化出题公开契约（仅限 admin 角色，经 api 鉴权后转发至 core）。
+service AuthoringService {
+  // 创建一条 AI 自动出题异步任务并投递至 RabbitMQ。
+  rpc CreateAuthoringJob(CreateAuthoringJobRequest) returns (CreateAuthoringJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/authoring/jobs"
+      body: "*"
+    };
+  }
+
+  // 分页列出最近的 AI 出题任务。
+  rpc ListAuthoringJobs(ListAuthoringJobsRequest) returns (ListAuthoringJobsResponse) {
+    option (google.api.http) = {get: "/v1/admin/authoring/jobs"};
+  }
+
+  // 查看单条出题任务的阶段进度、草稿预览与验证报告。
+  rpc GetAuthoringJob(GetAuthoringJobRequest) returns (GetAuthoringJobResponse) {
+    option (google.api.http) = {get: "/v1/admin/authoring/jobs/{id}"};
+  }
+
+  // 将审核通过的草稿一键发布为公开题目并同步写入已审核参考标程。
+  rpc PublishAuthoringJob(PublishAuthoringJobRequest) returns (PublishAuthoringJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/authoring/jobs/{id}/publish"
+      body: "*"
+    };
+  }
+
+  // 废弃草稿或失败的出题任务。
+  rpc DiscardAuthoringJob(DiscardAuthoringJobRequest) returns (DiscardAuthoringJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/authoring/jobs/{id}/discard"
+      body: "*"
+    };
+  }
+}
+
+// 仅注册于 core 内部 gRPC 端口，供 api 管理员网关与 agent 消费者调用，永不出网。
+service InternalAuthoringService {
+  rpc CreateAdminAuthoringJob(CreateAdminAuthoringJobRequest) returns (CreateAdminAuthoringJobResponse);
+  rpc ListAdminAuthoringJobs(ListAdminAuthoringJobsRequest) returns (ListAdminAuthoringJobsResponse);
+  rpc GetAdminAuthoringJob(GetAdminAuthoringJobRequest) returns (GetAdminAuthoringJobResponse);
+  rpc PublishAdminAuthoringJob(PublishAdminAuthoringJobRequest) returns (PublishAdminAuthoringJobResponse);
+  rpc DiscardAdminAuthoringJob(DiscardAdminAuthoringJobRequest) returns (DiscardAdminAuthoringJobResponse);
+  rpc ClaimAuthoringJob(ClaimAuthoringJobRequest) returns (ClaimAuthoringJobResponse);
+  rpc UpdateAuthoringProgress(UpdateAuthoringProgressRequest) returns (UpdateAuthoringProgressResponse);
+  rpc CompleteAuthoringJob(CompleteAuthoringJobRequest) returns (CompleteAuthoringJobResponse);
+}
+
+message CreateAuthoringJobRequest {
+  // 题名、知识点或题目想法描述（1~500 字）。
+  string prompt = 1;
+  problem.v1.Difficulty difficulty = 2;
+  repeated string tags = 3;
+  // 可选补充要求（如特定数据范围或边界考点，最多 2000 字）。
+  string extra_notes = 4;
+}
+
+message CreateAuthoringJobResponse {
+  AuthoringJob job = 1;
+}
+
+message ListAuthoringJobsRequest {
+  // 可选状态筛选：queued、running、ready_for_review、needs_review、published、failed、discarded。
+  string status = 1;
+  int32 limit = 2;
+}
+
+message ListAuthoringJobsResponse {
+  repeated AuthoringJobSummary jobs = 1;
+}
+
+message GetAuthoringJobRequest {
+  string id = 1;
+}
+
+message GetAuthoringJobResponse {
+  AuthoringJob job = 1;
+}
+
+message PublishAuthoringJobRequest {
+  string id = 1;
+  // 可选覆盖草稿中的 slug，避免与现有题目撞名。
+  string slug = 2;
+}
+
+message PublishAuthoringJobResponse {
+  AuthoringJob job = 1;
+  problem.v1.Problem problem = 2;
+}
+
+message DiscardAuthoringJobRequest {
+  string id = 1;
+}
+
+message DiscardAuthoringJobResponse {
+  AuthoringJob job = 1;
+}
+
+message CreateAdminAuthoringJobRequest {
+  string created_by = 1;
+  string prompt = 2;
+  problem.v1.Difficulty difficulty = 3;
+  repeated string tags = 4;
+  string extra_notes = 5;
+}
+
+message CreateAdminAuthoringJobResponse {
+  AuthoringJob job = 1;
+}
+
+message ListAdminAuthoringJobsRequest {
+  string status = 1;
+  int32 limit = 2;
+}
+
+message ListAdminAuthoringJobsResponse {
+  repeated AuthoringJobSummary jobs = 1;
+}
+
+message GetAdminAuthoringJobRequest {
+  string id = 1;
+}
+
+message GetAdminAuthoringJobResponse {
+  AuthoringJob job = 1;
+}
+
+message PublishAdminAuthoringJobRequest {
+  string id = 1;
+  string slug = 2;
+}
+
+message PublishAdminAuthoringJobResponse {
+  AuthoringJob job = 1;
+  problem.v1.Problem problem = 2;
+}
+
+message DiscardAdminAuthoringJobRequest {
+  string id = 1;
+}
+
+message DiscardAdminAuthoringJobResponse {
+  AuthoringJob job = 1;
+}
+
+message ClaimAuthoringJobRequest {
+  string id = 1;
+}
+
+message ClaimAuthoringJobResponse {
+  bool claimed = 1;
+  AuthoringJob job = 2;
+}
+
+message UpdateAuthoringProgressRequest {
+  string id = 1;
+  string current_stage = 2;
+  int32 repair_rounds = 3;
+  AuthoringReport report = 4;
+}
+
+message UpdateAuthoringProgressResponse {
+  bool applied = 1;
+}
+
+message CompleteAuthoringJobRequest {
+  string id = 1;
+  // 仅接受终态：ready_for_review、needs_review 或 failed。
+  string status = 2;
+  string current_stage = 3;
+  int32 repair_rounds = 4;
+  AuthoringDraft draft = 5;
+  AuthoringReport report = 6;
+  string error_message = 7;
+}
+
+message CompleteAuthoringJobResponse {
+  bool applied = 1;
+  AuthoringJob job = 2;
+}
+
+message AuthoringJobSummary {
+  string id = 1;
+  string prompt = 2;
+  problem.v1.Difficulty difficulty = 3;
+  repeated string tags = 4;
+  string status = 5;
+  string current_stage = 6;
+  int32 repair_rounds = 7;
+  string draft_slug = 8;
+  string draft_title = 9;
+  string published_slug = 10;
+  bool s4_passed = 11;
+  bool s6_blind_passed = 12;
+  string error_message = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp updated_at = 15;
+  google.protobuf.Timestamp finished_at = 16;
+}
+
+message AuthoringJob {
+  string id = 1;
+  string created_by = 2;
+  string prompt = 3;
+  problem.v1.Difficulty difficulty = 4;
+  repeated string tags = 5;
+  string extra_notes = 6;
+  string status = 7;
+  string current_stage = 8;
+  int32 repair_rounds = 9;
+  AuthoringDraft draft = 10;
+  AuthoringReport report = 11;
+  string error_message = 12;
+  string published_problem_id = 13;
+  string published_slug = 14;
+  google.protobuf.Timestamp created_at = 15;
+  google.protobuf.Timestamp updated_at = 16;
+  google.protobuf.Timestamp finished_at = 17;
+}
+
+message AuthoringDraft {
+  string slug = 1;
+  string title = 2;
+  problem.v1.Difficulty difficulty = 3;
+  repeated string tags = 4;
+  string statement_md = 5;
+  int32 time_limit_ms = 6;
+  int32 memory_limit_kb = 7;
+  repeated problem.v1.Sample samples = 8;
+  repeated problem.v1.Sample hidden_cases = 9;
+  repeated problem.v1.Sample edge_cases = 10;
+  string optimal_language = 11;
+  string optimal_source = 12;
+  string brute_language = 13;
+  string brute_source = 14;
+  string generator_source = 15;
+  string contract_json = 16;
+}
+
+message AuthoringStageLog {
+  string stage = 1;
+  int32 round = 2;
+  string status = 3;
+  int32 duration_ms = 4;
+  string detail = 5;
+}
+
+message AuthoringReport {
+  bool s4_passed = 1;
+  int32 small_cases_matched = 2;
+  int32 large_cases_passed = 3;
+  int32 optimal_max_time_ms = 4;
+  int32 total_case_bytes = 5;
+  bool s6_blind_passed = 6;
+  string s6_blind_verdict = 7;
+  string s6_blind_detail = 8;
+  int32 repair_rounds = 9;
+  int32 total_tokens = 10;
+  int32 total_duration_ms = 11;
+  repeated AuthoringStageLog stages = 12;
+}

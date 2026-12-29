@@ -74,7 +74,9 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 	internalSubmissionServiceClient := newSubmissionClient(clientConn)
 	submitGuard := gateway3.NewSubmitLimiter(client)
 	submissions := gateway3.NewSubmissions(internalSubmissionServiceClient, authService, submitGuard)
-	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs, submissions)
+	internalAuthoringServiceClient := newInternalAuthoringClient(clientConn)
+	authoring := gateway4.NewAuthoring(internalAuthoringServiceClient, authService)
+	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs, submissions, authoring)
 	redis := events.NewRedis(client)
 	submissionEvents := gateway3.NewSubmissionEvents(submissions, redis)
 	agentServiceClient, cleanup5, err := newAgentClient()
@@ -86,7 +88,7 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 		return nil, nil, err
 	}
 	diagnoser := gateway4.NewDiagnoser(agentServiceClient, authService)
-	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions, submissionEvents, diagnoser)
+	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions, submissionEvents, diagnoser, authoring)
 	app := newApp(grpcServer, httpServer)
 	return app, func() {
 		cleanup5()

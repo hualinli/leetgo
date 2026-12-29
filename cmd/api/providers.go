@@ -47,6 +47,10 @@ func newSubmissionClient(conn *grpc.ClientConn) submissionv1.InternalSubmissionS
 	return submissionv1.NewInternalSubmissionServiceClient(conn)
 }
 
+func newInternalAuthoringClient(conn *grpc.ClientConn) agentv1.InternalAuthoringServiceClient {
+	return agentv1.NewInternalAuthoringServiceClient(conn)
+}
+
 func newRedis(c *conf.Auth) (*redis.Client, func(), error) {
 	if c.GetRedisAddr() == "" {
 		return nil, nil, fmt.Errorf("redis address required")
