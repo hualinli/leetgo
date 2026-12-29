@@ -70,6 +70,16 @@ describe('WADiagnosisPanel', () => {
     }))
   })
 
+  it('labels the explanation as a hypothesis even without a passing candidate', async () => {
+    vi.spyOn(session, 'authorizedEventStream').mockResolvedValueOnce(sseResponse([
+      'event: result\ndata: {"submissionId":"AAAAAAAAAAAAAAAAAAAAAAAAAA","fixVerified":false,"guidance":"检查边界","rootCause":"区间少了一项"}\n\n',
+    ]))
+    render(<WADiagnosisPanel submissionId="AAAAAAAAAAAAAAAAAAAAAAAAAA" />)
+    fireEvent.click(screen.getByRole('button', { name: '帮我排查' }))
+    expect(await screen.findByText(/原因、行号和修改建议均为 AI 推测/)).toBeTruthy()
+    expect(screen.getByText('区间少了一项')).toBeTruthy()
+  })
+
   it('aborts in-flight stream when user clicks cancel', async () => {
     let capturedSignal: AbortSignal | undefined
     vi.spyOn(session, 'authorizedEventStream').mockImplementationOnce((_path, signal) => {
