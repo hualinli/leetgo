@@ -326,7 +326,7 @@ export function CodeEditor({
         }
         return updated
       })
-      if (next.state === 'judged') onSubmissionJudged?.(next)
+      if (!isSubmissionPending(next.state)) onSubmissionJudged?.(next)
     },
     onStatusError: (id, message) => setStatusErrorState({ id, message }),
     onLoginRequired,
@@ -459,7 +459,7 @@ export function CodeEditor({
       })
       setStatusErrorState(undefined)
       onSubmissionCreated?.(response)
-      if (!isSubmissionPending(response.state) && response.state === 'judged') {
+      if (!isSubmissionPending(response.state)) {
         onSubmissionJudged?.(response)
       }
     } catch (cause) {

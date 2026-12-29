@@ -183,13 +183,8 @@ func (l *submitLimiter) Acquire(ctx context.Context, userID, slug, mode, languag
 }
 
 func normalizeSource(source string) string {
-	source = strings.ReplaceAll(source, "\r\n", "\n")
-	source = strings.ReplaceAll(source, "\r", "\n")
-	lines := strings.Split(source, "\n")
-	for i, line := range lines {
-		lines[i] = strings.TrimRight(line, " \t")
-	}
-	return strings.Join(lines, "\n")
+	// 行尾空格可能属于 Go 原始字符串或 Python 多行字符串。
+	return strings.ReplaceAll(source, "\r\n", "\n")
 }
 
 func submissionFingerprint(slug, mode, language, source string) string {

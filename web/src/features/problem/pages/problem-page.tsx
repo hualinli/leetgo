@@ -304,8 +304,8 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               onSubmissionCreated={() => {
                 void invalidateProblemSubmissions(queryClient)
               }}
-              onSubmissionJudged={() => {
-                void invalidateProblemStatuses(queryClient)
+              onSubmissionJudged={(receipt) => {
+                if (receipt.state === 'judged') void invalidateProblemStatuses(queryClient)
                 void invalidateProblemSubmissions(queryClient)
               }}
             />
