@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/go-kratos/kratos/v3/errors"
@@ -33,6 +34,8 @@ func TestCreateProblemValidatesBeforePublishing(t *testing.T) {
 		{"missing samples", func(r *v1.CreateProblemRequest) { r.Samples = nil }, v1.ErrorReason_PROBLEM_INVALID_CONTENT},
 		{"nil hidden case", func(r *v1.CreateProblemRequest) { r.HiddenCases = []*v1.Sample{nil} }, v1.ErrorReason_PROBLEM_INVALID_CONTENT},
 		{"nul edge case", func(r *v1.CreateProblemRequest) { r.EdgeCases = []*v1.Sample{{Input: "a\x00b", ExpectedOutput: "c"}} }, v1.ErrorReason_PROBLEM_INVALID_CONTENT},
+		{"oversized sample", func(r *v1.CreateProblemRequest) { r.Samples[0].ExpectedOutput = strings.Repeat("a", 65537) }, v1.ErrorReason_PROBLEM_INVALID_CONTENT},
+		{"oversized hidden output", func(r *v1.CreateProblemRequest) { r.HiddenCases[0].ExpectedOutput = strings.Repeat("界", 21846) }, v1.ErrorReason_PROBLEM_INVALID_CONTENT},
 		{"template language", func(r *v1.CreateProblemRequest) { r.Templates = map[string]string{"rust": "fn main() {}"} }, v1.ErrorReason_PROBLEM_INVALID_CONTENT},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,6 +47,7 @@ func TestCreateProblemValidatesBeforePublishing(t *testing.T) {
 			}
 		})
 	}
+	valid.Samples[0].ExpectedOutput = strings.Repeat("a", 65535) + "\n"
 	got, err := svc.CreateProblem(t.Context(), valid)
 	if err != nil || got.GetNo() != 42 || len(got.GetModes()) != 1 || got.GetModes()[0] != "stdin_stdout" || got.GetTitle() != "两数相加" || repo.calls != 1 {
 		t.Fatalf("create problem = %v, %v, publish calls = %d", got, err, repo.calls)
@@ -84,6 +88,7 @@ func TestUpdateProblemSelectsOnlyMaskedContent(t *testing.T) {
 		{Slug: "sum", UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"samples"}}},
 		{Slug: "sum", Samples: []*v1.Sample{nil}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"samples"}}},
 		{Slug: "sum", HiddenCases: []*v1.Sample{nil}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"hidden_cases"}}},
+		{Slug: "sum", EdgeCases: []*v1.Sample{{ExpectedOutput: strings.Repeat("a", 65537)}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"edge_cases"}}},
 		{Slug: "sum", EdgeCases: []*v1.Sample{{Input: "1", ExpectedOutput: "2\x00"}}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"edge_cases"}}},
 	} {
 		_, err := svc.UpdateProblem(t.Context(), req)

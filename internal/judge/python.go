@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	outputLimit = 64 << 10
-	execMethod  = "/pb.Executor/Exec"
+	// OutputLimitBytes 是单个输出流的采集上限，录题时也按此限制标准答案。
+	OutputLimitBytes = 64 << 10
+	execMethod       = "/pb.Executor/Exec"
 )
 
 var (
@@ -232,7 +233,7 @@ func memoryFile(content string) *judgepb.File {
 }
 
 func outputCollector(name string) *judgepb.File {
-	return &judgepb.File{File: &judgepb.File_Pipe{Pipe: &judgepb.PipeCollector{Name: name, Max: outputLimit, Pipe: true}}}
+	return &judgepb.File{File: &judgepb.File_Pipe{Pipe: &judgepb.PipeCollector{Name: name, Max: OutputLimitBytes, Pipe: true}}}
 }
 
 func compareOutput(result Result, expected string) Result {
