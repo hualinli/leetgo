@@ -166,6 +166,7 @@ describe('problem submission history UI', () => {
         case '/v1/submissions/SUB_WA_2':
           return json({
             id: 'SUB_WA_2',
+            mode: 'function',
             slug: 'sum-a',
             problemVersionId: 'VER1',
             language: 'python',
@@ -214,6 +215,7 @@ describe('problem submission history UI', () => {
     expect(within(panel).getByText('首个失败用例 · 隐藏用例 1')).toBeInTheDocument()
     expect(within(panel).getByText('-3')).toBeInTheDocument()
 
+    expect(within(panel).queryByRole('button', { name: '载入编辑器' })).not.toBeInTheDocument()
     await user.click(within(panel).getByRole('button', { name: '复制代码' }))
     expect(await within(panel).findByRole('button', { name: '已复制' })).toBeInTheDocument()
 

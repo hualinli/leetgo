@@ -20,6 +20,7 @@ import { SubmissionDiagnostics } from './submission-status'
 export function SubmissionHistoryPanel({
   slug,
   accountId,
+  supportedModes,
   dirtySlots,
   onRestoreSubmission,
   onRerunFailedCase,
@@ -27,6 +28,7 @@ export function SubmissionHistoryPanel({
 }: {
   slug: string
   accountId?: string
+  supportedModes: readonly ProblemMode[]
   dirtySlots?: Partial<Record<EditorSlot, boolean>>
   onRestoreSubmission?: (mode: ProblemMode, language: Language, source: string) => void
   onRerunFailedCase?: (failedCase: SubmissionFailedCase) => void
@@ -51,6 +53,7 @@ export function SubmissionHistoryPanel({
       <SubmissionDetailView
         submissionId={selectedId}
         accountId={accountId}
+        supportedModes={supportedModes}
         dirtySlots={dirtySlots}
         onRestoreSubmission={onRestoreSubmission}
         onRerunFailedCase={onRerunFailedCase}
@@ -152,6 +155,7 @@ export function SubmissionHistoryPanel({
 function SubmissionDetailView({
   submissionId,
   accountId,
+  supportedModes,
   dirtySlots,
   onRestoreSubmission,
   onRerunFailedCase,
@@ -159,6 +163,7 @@ function SubmissionDetailView({
 }: {
   submissionId: string
   accountId: string
+  supportedModes: readonly ProblemMode[]
   dirtySlots?: Partial<Record<EditorSlot, boolean>>
   onRestoreSubmission?: (mode: ProblemMode, language: Language, source: string) => void
   onRerunFailedCase?: (failedCase: SubmissionFailedCase) => void
@@ -263,7 +268,7 @@ function SubmissionDetailView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-medium text-ink">提交代码</h2>
               <div className="flex flex-wrap items-center gap-2">
-                {onRestoreSubmission && (detailQuery.data.language === 'python' || detailQuery.data.language === 'go') && detailQuery.data.source && (
+                {onRestoreSubmission && supportedModes.includes(detailQuery.data.mode ?? 'stdin_stdout') && (detailQuery.data.language === 'python' || detailQuery.data.language === 'go') && detailQuery.data.source && (
                   <Button
                     type="button"
                     variant="secondary"
