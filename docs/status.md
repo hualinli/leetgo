@@ -4,7 +4,7 @@
 
 ---
 
-## 当前焦点：M2.5 核心工程收官，M3 WA 诊断主链路落地
+## 当前焦点：M3 AI 能力落地（WA 诊断 + 自动化出题闭环已完成）
 
 M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环、判题终态推送、判题器回归自测集与分阶段耗时打点均已完成，正在推进 M2.5（详见 [`roadmap.md`](roadmap.md#m25可运维可证明生产化与压测)）：
 
@@ -103,7 +103,7 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 * [x] **公开题库列表与筛选**：按 `no` 升序游标分页（每页 30 条）、单标签筛选，草稿与下架不出现
 * [x] **题目详情**：按 `slug` 查看题面、限制与公开样例
 * [x] **管理员题目后台**：`/admin` 发布、公开/隐藏/边界三类用例分组录入与折叠编辑、不可变改版（合并用例 3 MiB 上限）、按状态筛选、下架与下架期编辑、幂等重新上架（保留题号与历史版本）
-* [ ] **AI 自动化出题与边界样例**（远期）：管理员后台异步触发，详见 [`design/ai.md`](design/ai.md)
+* [x] **AI 自动化出题与边界样例**：管理员后台 `/admin` 「AI 自动出题」Tab 异步触发（`authoring_job` + RabbitMQ Outbox + Eino `compose.Graph` S1–S4/S6 验证回环 + 沙箱固定种子数据生成 + 审核预览 / 一键发布同步入库参考标程 / 载入出题表单微调 / 废弃）
 
 ### 3. 试跑与正式提交
 
@@ -116,8 +116,9 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 * [x] **判题终态 SSE 推送**（M2）：Redis Pub/Sub 通知、归属校验与订阅后重查，浏览器断线查详情并退避重连
 * [x] **判题器自测与耗时打点**（M2）：详见 [`roadmap.md`](roadmap.md)
 
-### 4. AI 特色能力（M3，WA 诊断已落地）
+### 4. AI 特色能力（M3，WA 诊断与自动化出题已落地）
 
 * [x] **WA 诊断主链路**：迁移 `000019_agent_wa_diagnosis` 新增 `reference_solution` 与 `llm_call` 并预置 `range-sum-queries` 标程；新增 `api/agent/v1` 内部契约与独立进程 `cmd/agent`（Eino ADK + OpenAI 兼容接口 + 后台全量 `verify_fix` 自证 AC + `compare_case` 极简教学用例对拍与编译产物复用 + Redis 每日配额与 `k=1` 递进记忆 + `<user_code>`/`<previous_diff>` 注入防护）；`api` 暴露 `POST /v1/submissions/{id}/diagnose` SSE 流（保留原始连接上下文防短超时截断、心跳保活与故障隔离）；前端落地三层防剧透教学卡片（默认引导 + 极简用例重跑 + 默认折叠行号定位与修改思路）；已提供 `scripts/eval`（`//go:build eval`）对照评测脚本。
+* [x] **LLM 自动化出题闭环**：迁移 `000020_authoring_jobs` 新增 `authoring_job` 表（含 Outbox 投递与 `draft_json` / `report_json` 草稿快照）；新增 `api/agent/v1/authoring.proto` 公开管理员契约与内部 `core` 契约；`core` 通过 RabbitMQ Outbox 投递至 `agent.authoring`（quorum 队列 + `agent.authoring.dead` 死信）；`agent` 使用 Eino `compose.Graph` 执行 `S1 契约 → S2 暴力/最优双解 → S3 混合测试数据（含沙箱固定种子 Python 生成器）→ S4 go-judge 双解对拍与真值生成 → S6 脱敏独立盲解验证`，支持最多 2 轮回环修复与分级终态（`ready_for_review` / `needs_review` / `failed`）；`/admin` 新增「AI 自动出题」审核工作台，支持一键发布（同事务写入公开题与已审核 `optimal`/`brute` 标程）、载入出题表单微调与废弃。
 * [ ] **真实模型评测报告**：接入真实 OpenAI 兼容 API Key 后跑出 `scripts/eval` 对比数据并归档报告。
-* [ ] **可选**：渐进式提示。自动化出题与 LLM Hack 复核留到远期，详见 [AI 设计](design/ai.md)。
+* [ ] **可选 / 远期**：渐进式提示与 LLM Hack 复核，详见 [AI 设计](design/ai.md)。
