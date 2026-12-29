@@ -10,6 +10,7 @@ import (
 
 	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
 	"github.com/hualinli/leetgo/internal/judge"
+	"google.golang.org/protobuf/proto"
 )
 
 // Program 抽象单次诊断会话内已准备好的沙箱程序。
@@ -121,8 +122,7 @@ func (s *compareSession) stats() (calls int, budgetExhausted bool, best *agentv1
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.bestVerified != nil {
-		cp := *s.bestVerified
-		best = &cp
+		best = proto.CloneOf(s.bestVerified)
 	}
 	return s.calls, s.budgetExhausted, best
 }
