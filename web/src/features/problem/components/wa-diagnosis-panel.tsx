@@ -182,11 +182,11 @@ export function WADiagnosisPanel({
             {result.fixVerified ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 font-medium text-accent">
                 <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                后台已验证最小修复 AC
+                候选代码通过该版本测试
               </span>
             ) : (
               <span className="inline-flex items-center rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-warning">
-                未完成后台全量修复验证
+                暂无通过全量测试的候选代码
               </span>
             )}
             {(result.attemptNumber ?? 1) > 1 && (
@@ -195,6 +195,8 @@ export function WADiagnosisPanel({
               </span>
             )}
           </div>
+
+          <p className="text-xs text-muted">原因、行号和修改建议均为 AI 推测，请结合原代码核对。</p>
 
           {/* 默认展示层：启发式思考引导（不剧透改法） */}
           <div className="space-y-1">
@@ -239,19 +241,16 @@ export function WADiagnosisPanel({
           {hasLocation && (
             <details className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs">
               <summary className="cursor-pointer font-medium text-ink select-none">
-                查看具体问题定位（行号与错因）
+                查看可能原因与建议检查的行号
               </summary>
               <div className="mt-2 space-y-1.5 border-t border-line pt-2">
                 {result.lineStart ? (
                   <p className="font-mono text-accent">
-                    问题行号：第 {result.lineStart}{result.lineEnd && result.lineEnd > result.lineStart ? `–${result.lineEnd}` : ''} 行
+                    建议检查：第 {result.lineStart}{result.lineEnd && result.lineEnd > result.lineStart ? `–${result.lineEnd}` : ''} 行
                   </p>
                 ) : null}
                 {result.rootCause && (
                   <p className="leading-relaxed text-ink">
-                    <span className="text-muted">
-                      {result.fixVerified ? '根因定位：' : '初步判断（未跑通全量验证）：'}
-                    </span>
                     {result.rootCause}
                   </p>
                 )}

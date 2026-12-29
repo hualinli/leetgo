@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -256,15 +257,15 @@ func convertProblem(req *v1.CreateProblemRequest) (biz.Problem, []string, error)
 		}
 		modes = append(modes, "function")
 	}
-	samples, err := convertProblemCases(req.GetSamples(), true)
+	samples, err := convertProblemCases("samples", req.GetSamples())
 	if err != nil {
 		return biz.Problem{}, nil, err
 	}
-	hiddenCases, err := convertProblemCases(req.GetHiddenCases(), false)
+	hiddenCases, err := convertProblemCases("hidden_cases", req.GetHiddenCases())
 	if err != nil {
 		return biz.Problem{}, nil, err
 	}
-	edgeCases, err := convertProblemCases(req.GetEdgeCases(), false)
+	edgeCases, err := convertProblemCases("edge_cases", req.GetEdgeCases())
 	if err != nil {
 		return biz.Problem{}, nil, err
 	}
@@ -298,21 +299,21 @@ func convertProblemUpdate(req *v1.UpdateProblemRequest) (biz.ProblemUpdate, erro
 		update.StatementMD = &patch.StatementMd
 	}
 	if slices.Contains(paths, "samples") {
-		samples, err := convertProblemCases(patch.GetSamples(), true)
+		samples, err := convertProblemCases("samples", patch.GetSamples())
 		if err != nil {
 			return biz.ProblemUpdate{}, err
 		}
 		update.Samples = samples
 	}
 	if slices.Contains(paths, "hidden_cases") {
-		hiddenCases, err := convertProblemCases(patch.GetHiddenCases(), false)
+		hiddenCases, err := convertProblemCases("hidden_cases", patch.GetHiddenCases())
 		if err != nil {
 			return biz.ProblemUpdate{}, err
 		}
 		update.HiddenCases = &hiddenCases
 	}
 	if slices.Contains(paths, "edge_cases") {
-		edgeCases, err := convertProblemCases(patch.GetEdgeCases(), false)
+		edgeCases, err := convertProblemCases("edge_cases", patch.GetEdgeCases())
 		if err != nil {
 			return biz.ProblemUpdate{}, err
 		}
@@ -353,14 +354,17 @@ func convertProblemCodeMap(raw map[string]string, field string, maxBytes int) (m
 	return result, nil
 }
 
-func convertProblemCases(cases []*v1.Sample, required bool) ([]biz.ProblemSample, error) {
-	if required && len(cases) == 0 {
+func convertProblemCases(field string, cases []*v1.Sample) ([]biz.ProblemSample, error) {
+	if field == "samples" && len(cases) == 0 {
 		return nil, biz.ErrProblemInvalidContent("at least one sample is required")
 	}
 	converted := make([]biz.ProblemSample, 0, len(cases))
-	for _, tc := range cases {
+	for i, tc := range cases {
 		if tc == nil || strings.ContainsRune(tc.GetInput(), 0) || strings.ContainsRune(tc.GetExpectedOutput(), 0) {
 			return nil, biz.ErrProblemInvalidContent("invalid sample")
+		}
+		if len(tc.GetExpectedOutput()) > biz.MaxExpectedOutputBytes {
+			return nil, biz.ErrProblemInvalidContent(fmt.Sprintf("%s[%d].expected_output must not exceed %d bytes", field, i, biz.MaxExpectedOutputBytes))
 		}
 		converted = append(converted, biz.ProblemSample{Input: tc.GetInput(), ExpectedOutput: tc.GetExpectedOutput()})
 	}

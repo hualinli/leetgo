@@ -236,6 +236,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 key={tabKey}
                 slug={problem.slug}
                 accountId={accountId}
+                supportedModes={supportedModes}
                 dirtySlots={dirtySlots}
                 onRestoreSubmission={handleRestoreSubmission}
                 onRerunFailedCase={handleRerunFailedCase}

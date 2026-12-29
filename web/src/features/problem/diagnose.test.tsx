@@ -46,17 +46,19 @@ describe('WADiagnosisPanel', () => {
       expect.any(AbortSignal),
       { method: 'POST' },
     )
-    expect(screen.getByText('后台已验证最小修复 AC')).toBeTruthy()
+    expect(screen.getByText('候选代码通过该版本测试')).toBeTruthy()
+    expect(screen.getByText(/原因、行号和修改建议均为 AI 推测/)).toBeTruthy()
+    expect(screen.queryByText(/根因定位|已验证最小修复/)).toBeNull()
     expect(screen.getByText('本题第 2 次连续排查')).toBeTruthy()
 
     // 定位与修改思路默认折叠隐藏（<details> 无 open 属性）。
-    const locationSummary = screen.getByText('查看具体问题定位（行号与错因）')
+    const locationSummary = screen.getByText('查看可能原因与建议检查的行号')
     const suggestionSummary = screen.getByText('卡住了？查看修改思路')
     expect((locationSummary.closest('details') as HTMLDetailsElement).open).toBe(false)
     expect((suggestionSummary.closest('details') as HTMLDetailsElement).open).toBe(false)
 
     // 展开后可看到明确行号定位与修改思路。
-    expect(screen.getByText('问题行号：第 12–14 行')).toBeTruthy()
+    expect(screen.getByText('建议检查：第 12–14 行')).toBeTruthy()
     expect(screen.getByText(/第 12 行使用了 pref\[r\]/)).toBeTruthy()
     expect(screen.getByText('把查询公式改成 pref[r+1] - pref[l]')).toBeTruthy()
 
@@ -66,6 +68,16 @@ describe('WADiagnosisPanel', () => {
       expected: '3\n',
       actual: '1\n',
     }))
+  })
+
+  it('labels the explanation as a hypothesis even without a passing candidate', async () => {
+    vi.spyOn(session, 'authorizedEventStream').mockResolvedValueOnce(sseResponse([
+      'event: result\ndata: {"submissionId":"AAAAAAAAAAAAAAAAAAAAAAAAAA","fixVerified":false,"guidance":"检查边界","rootCause":"区间少了一项"}\n\n',
+    ]))
+    render(<WADiagnosisPanel submissionId="AAAAAAAAAAAAAAAAAAAAAAAAAA" />)
+    fireEvent.click(screen.getByRole('button', { name: '帮我排查' }))
+    expect(await screen.findByText(/原因、行号和修改建议均为 AI 推测/)).toBeTruthy()
+    expect(screen.getByText('区间少了一项')).toBeTruthy()
   })
 
   it('aborts in-flight stream when user clicks cancel', async () => {

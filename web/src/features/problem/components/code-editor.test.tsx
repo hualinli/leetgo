@@ -4,6 +4,7 @@ import { EditorView } from 'codemirror'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError, NetworkError } from '../../../lib/http'
 import { authorizedEventStream, authorizedRequest } from '../../auth/session'
+import { loadCodeDraft, saveCodeDraft } from '../code-draft'
 import { CodeEditor } from './code-editor'
 
 vi.mock('../../auth/session', () => ({
@@ -886,4 +887,40 @@ it('reuses requestId on network retry and rotates it on code edit or SE resubmit
   const editedBody = request.mock.calls[3]?.[1]?.body as { requestId: string }
   expect(editedBody.requestId).toBeTruthy()
   expect(editedBody.requestId).not.toBe(seRetryBody.requestId)
+})
+
+it.each([true, false])('preserves conflicting guest and account drafts (initial login %s)', (initialLogin) => {
+  const slug = 'conflicting-drafts'
+  saveCodeDraft('alice', slug, 'stdin_stdout', 'python', 'account', '')
+  saveCodeDraft(undefined, slug, 'stdin_stdout', 'python', 'guest', '')
+  const editor = <CodeEditor {...signedIn} accountId="alice" slug={slug} />
+  const { rerender } = render(initialLogin ? editor : <CodeEditor {...signedIn} signedIn={false} slug={slug} />)
+  if (!initialLogin) rerender(editor)
+  expect(pythonEditor().state.doc.toString()).toBe('account')
+  expect(loadCodeDraft('alice', slug, 'stdin_stdout', 'python')).toBe('account')
+  expect(loadCodeDraft(undefined, slug, 'stdin_stdout', 'python')).toBe('guest')
+})
+
+it.each([true, false])('clears the guest draft only after successful migration (write succeeds %s)', (success) => {
+  const slug = 'guest-migration'
+  const { rerender } = render(<CodeEditor {...signedIn} signedIn={false} slug={slug} />)
+  replaceSource(pythonEditor(), 'guest')
+  const write = vi.spyOn(Storage.prototype, 'setItem')
+  if (!success) write.mockImplementation(() => { throw new Error('storage full') })
+  try {
+    rerender(<CodeEditor {...signedIn} accountId="alice" slug={slug} />)
+    expect(loadCodeDraft('alice', slug, 'stdin_stdout', 'python')).toBe(success ? 'guest' : undefined)
+    expect(loadCodeDraft(undefined, slug, 'stdin_stdout', 'python')).toBe(success ? undefined : 'guest')
+  } finally {
+    write.mockRestore()
+  }
+})
+
+it('never restores an unavailable mode into the ACM draft', () => {
+  const slug = 'retired-mode'
+  saveCodeDraft('alice', slug, 'stdin_stdout', 'python', 'ACM work', '')
+  render(<CodeEditor {...signedIn} accountId="alice" slug={slug} modes={['stdin_stdout']}
+    restoreRequest={{ token: 1, mode: 'function', language: 'python', source: 'old function' }} />)
+  expect(pythonEditor().state.doc.toString()).toBe('ACM work')
+  expect(loadCodeDraft('alice', slug, 'stdin_stdout', 'python')).toBe('ACM work')
 })

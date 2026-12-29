@@ -160,6 +160,7 @@ export function CodeEditor({
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [statusErrorState, setStatusErrorState] = useState<{ id: string; message: string }>()
   const [streamGeneration, setStreamGeneration] = useState(0)
+  const previousAccountId = useRef(accountId)
   const [syncedAccountId, setSyncedAccountId] = useState(accountId)
   const [appliedRestoreToken, setAppliedRestoreToken] = useState<number | null>(null)
   const appliedRerunTokenRef = useRef<number | null>(null)
@@ -201,32 +202,24 @@ export function CodeEditor({
           ? '重新提交'
           : '提交'
 
-  // 访客原地登录时，对未编辑的槽位自动恢复该账号已有草稿；副作用迁移放在 effect 中。
+  // 原地登录时优先展示账号已有草稿，冲突的访客草稿留在访客槽。
   if (syncedAccountId !== accountId) {
     setSyncedAccountId(accountId)
     if (syncedAccountId === undefined && accountId !== undefined) {
-      let refreshed = false
       const nextSources = { ...sources }
       for (const slot of ALL_SLOTS) {
-        const guestDraft = loadCodeDraft(undefined, slug, slot.mode, slot.language)
-        if (sources[slot.key] === defaultSources[slot.key] && guestDraft === undefined) {
-          const saved = loadCodeDraft(accountId, slug, slot.mode, slot.language)
-          if (saved !== undefined) {
-            nextSources[slot.key] = saved
-            refreshed = true
-          }
-        }
+        const saved = loadCodeDraft(accountId, slug, slot.mode, slot.language)
+        if (saved !== undefined) nextSources[slot.key] = saved
       }
-      if (refreshed) {
-        setSources(nextSources)
-        setSourceRevision((n) => n + 1)
-      }
+      setSources(nextSources)
+      if (nextSources[currentSlot] !== source) setSourceRevision((n) => n + 1)
     }
   }
 
-  if (restoreRequest && restoreRequest.token !== appliedRestoreToken) {
+  const canRestore = restoreRequest && supportedModes.includes(restoreRequest.mode)
+  if (canRestore && restoreRequest.token !== appliedRestoreToken) {
     setAppliedRestoreToken(restoreRequest.token)
-    const nextMode = supportedModes.includes(restoreRequest.mode) ? restoreRequest.mode : supportedModes[0]
+    const nextMode = restoreRequest.mode
     const nextLang = restoreRequest.language
     const nextSlot = slotKey(nextMode, nextLang)
     setMode(nextMode)
@@ -255,11 +248,14 @@ export function CodeEditor({
   }, [dirtyFnGo, dirtyFnPy, dirtyStdGo, dirtyStdPy, onDirtySlotsChange])
 
   useEffect(() => {
-    if (!accountId) return
+    const previous = previousAccountId.current
+    previousAccountId.current = accountId
+    if (previous !== undefined || !accountId) return
     for (const slot of ALL_SLOTS) {
       const guestDraft = loadCodeDraft(undefined, slug, slot.mode, slot.language)
-      if (guestDraft !== undefined) {
-        saveCodeDraft(accountId, slug, slot.mode, slot.language, guestDraft, defaultSources[slot.key])
+      if (guestDraft === undefined || loadCodeDraft(accountId, slug, slot.mode, slot.language) !== undefined) continue
+      saveCodeDraft(accountId, slug, slot.mode, slot.language, guestDraft, defaultSources[slot.key])
+      if (loadCodeDraft(accountId, slug, slot.mode, slot.language) === guestDraft) {
         clearCodeDraft(undefined, slug, slot.mode, slot.language)
       }
     }
@@ -267,12 +263,12 @@ export function CodeEditor({
   }, [accountId, slug])
 
   useEffect(() => {
-    if (!restoreRequest) return
-    const nextMode = supportedModes.includes(restoreRequest.mode) ? restoreRequest.mode : supportedModes[0]
+    if (!canRestore) return
+    const nextMode = restoreRequest.mode
     const key = slotKey(nextMode, restoreRequest.language)
     saveCodeDraft(accountId, slug, nextMode, restoreRequest.language, restoreRequest.source, defaultSources[key])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId, restoreRequest, slug])
+  }, [accountId, canRestore, restoreRequest, slug])
 
   useEffect(() => {
     if (!rerunRequest || rerunRequest.token === appliedRerunTokenRef.current) return

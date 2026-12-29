@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -114,6 +115,14 @@ func TestAuthoringRepoLifecycleAndPublishPostgres(t *testing.T) {
 		BruteLanguage:   "python",
 		BruteSource:     "print(0)\n",
 	}
+	for _, group := range [][]biz.ProblemSample{draft.Samples, draft.HiddenCases, draft.EdgeCases} {
+		original := group[0].ExpectedOutput
+		group[0].ExpectedOutput = strings.Repeat("界", 21846)
+		if _, applied, err := uc.CompleteJob(ctx, biz.CompleteAuthoringJobInput{ID: job.ID, Status: "ready_for_review", Draft: draft}); applied || !errors.Is(err, biz.ErrAuthoringInvalidInput) {
+			t.Fatalf("oversized draft accepted: %v", err)
+		}
+		group[0].ExpectedOutput = original
+	}
 	completed, applied, err := uc.CompleteJob(ctx, biz.CompleteAuthoringJobInput{
 		ID:           job.ID,
 		Status:       "ready_for_review",
@@ -126,6 +135,18 @@ func TestAuthoringRepoLifecycleAndPublishPostgres(t *testing.T) {
 		t.Fatalf("CompleteJob -> applied=%t job=%+v err=%v", applied, completed, err)
 	}
 
+	// 模拟升级前已落库的超限草稿，拒绝后仍应允许修正并发布。
+	setOutput := func(value string) {
+		t.Helper()
+		if _, err := d.pool.Exec(ctx, `UPDATE authoring_job SET draft_json=jsonb_set(draft_json,'{hidden_cases,0,ExpectedOutput}',to_jsonb($1::text)) WHERE id=$2`, value, job.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setOutput(strings.Repeat("a", 65537))
+	if _, _, err := uc.PublishJob(ctx, job.ID, ""); !errors.Is(err, biz.ErrAuthoringInvalidInput) {
+		t.Fatalf("publish oversized draft: %v", err)
+	}
+	setOutput(draft.HiddenCases[0].ExpectedOutput)
 	pubJob, pubProb, err := uc.PublishJob(ctx, job.ID, "")
 	if err != nil {
 		t.Fatalf("PublishJob: %v", err)

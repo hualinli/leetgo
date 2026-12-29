@@ -36,6 +36,9 @@ type Problem struct {
 	Status        string
 }
 
+// MaxExpectedOutputBytes 限制单个用例的标准输出，与执行器采集上限一致。
+const MaxExpectedOutputBytes = 64 << 10
+
 type ProblemSample struct {
 	Input          string
 	ExpectedOutput string

@@ -106,6 +106,9 @@ func TestDiagnoseWAWithVerifyFixAndProgressiveMemory(t *testing.T) {
 			if round == 1 || round == 3 {
 				if round == 3 {
 					userPrompt := input[len(input)-1].Content
+					if !strings.Contains(userPrompt, "上次推测原因：第 3 行区间右端点少加 1") || strings.Contains(userPrompt, "模型推测（未经验证）") {
+						t.Error("previous cause should be stored without display labels")
+					}
 					if strings.Contains(userPrompt, "<previous_diff>") && strings.Contains(userPrompt, "第 2 次") && strings.Contains(userPrompt, "用手算走一遍") {
 						sawSecondPromptDiff = true
 					}
@@ -150,6 +153,9 @@ func TestDiagnoseWAWithVerifyFixAndProgressiveMemory(t *testing.T) {
 	}
 	if !res1.GetFixVerified() || res1.GetVerifyCallsUsed() != 1 || res1.GetAttemptNumber() != 1 {
 		t.Fatalf("1st result unexpected: fixVerified=%t verifyCalls=%d attempt=%d", res1.GetFixVerified(), res1.GetVerifyCallsUsed(), res1.GetAttemptNumber())
+	}
+	if res1.GetRootCause() != "第 3 行区间右端点少加 1" {
+		t.Fatalf("unexpected change to raw root cause: %q", res1.GetRootCause())
 	}
 	if !strings.Contains(res1.GetGuidance(), "用手算走一遍") {
 		t.Fatalf("expected Socratic guidance, got %q", res1.GetGuidance())

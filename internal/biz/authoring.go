@@ -192,6 +192,18 @@ func (uc *AuthoringUsecase) UpdateProgress(ctx context.Context, id, stage string
 	return uc.repo.UpdateAuthoringJobProgress(ctx, id, stage, repairRounds, report)
 }
 
+// ValidateOutputs 同时用于草稿入库和发布旧草稿时的校验。
+func (d *AuthoringDraft) ValidateOutputs() error {
+	for _, group := range [][]ProblemSample{d.Samples, d.HiddenCases, d.EdgeCases} {
+		for _, sample := range group {
+			if len(sample.ExpectedOutput) > MaxExpectedOutputBytes {
+				return ErrAuthoringInvalidInput
+			}
+		}
+	}
+	return nil
+}
+
 func (uc *AuthoringUsecase) CompleteJob(ctx context.Context, input CompleteAuthoringJobInput) (*AuthoringJob, bool, error) {
 	switch input.Status {
 	case "ready_for_review", "needs_review", "failed":
@@ -203,6 +215,11 @@ func (uc *AuthoringUsecase) CompleteJob(ctx context.Context, input CompleteAutho
 	}
 	if (input.Status == "ready_for_review" || input.Status == "needs_review") && input.Draft == nil {
 		return nil, false, ErrAuthoringInvalidInput
+	}
+	if input.Draft != nil {
+		if err := input.Draft.ValidateOutputs(); err != nil {
+			return nil, false, err
+		}
 	}
 	return uc.repo.CompleteAuthoringJob(ctx, input)
 }
