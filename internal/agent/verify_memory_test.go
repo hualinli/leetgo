@@ -11,8 +11,8 @@ import (
 	"github.com/google/uuid"
 	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
 	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
-	authdata "github.com/hualinli/leetgo/internal/auth/data"
 	"github.com/hualinli/leetgo/internal/judge"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 )
 
@@ -260,7 +260,7 @@ func TestDiagnosisMemoryOrderingRedis(t *testing.T) {
 	if addr == "" {
 		t.Skip("LEETGO_TEST_REDIS not set")
 	}
-	c := authdata.NewRedis(addr)
+	c := redis.NewClient(&redis.Options{Addr: addr})
 	defer c.Close()
 	m := NewRedisMemory(c)
 	ctx := t.Context()
@@ -285,5 +285,42 @@ func TestDiagnosisMemoryOrderingRedis(t *testing.T) {
 	}
 	if retry.Previous == nil || retry.Previous.SubmissionID != "B" || retry.Previous.AttemptCount != 2 || retry.Attempt != 2 {
 		t.Fatalf("retry: %+v", retry)
+	}
+}
+
+func TestDecodeMemoryTurnRejectsMalformedReply(t *testing.T) {
+	for _, reply := range [][]any{nil, {""}, {nil, int64(1)}, {"", "1"}, {"", int64(0)}, {"", int64(1) << 32}} {
+		if _, err := decodeMemoryTurn(reply, "token"); err == nil {
+			t.Fatalf("accepted malformed reply %v", reply)
+		}
+	}
+}
+
+func TestDiagnosisMemoryRecoversRedis(t *testing.T) {
+	addr := os.Getenv("LEETGO_TEST_REDIS")
+	if addr == "" {
+		t.Skip("LEETGO_TEST_REDIS not set")
+	}
+	c := redis.NewClient(&redis.Options{Addr: addr})
+	defer c.Close()
+	ctx := t.Context()
+	m := NewRedisMemory(c)
+	for _, bad := range []string{`{"broken"`, `{"attempt_count":"bad"}`, `null`} {
+		k := MemoryKey{UserID: uuid.NewString()}
+		defer c.Del(context.Background(), k.redisKey(), k.redisKey()+":turn")
+		if err := c.Set(ctx, k.redisKey(), bad, diagnosisMemoryTTL).Err(); err != nil {
+			t.Fatal(err)
+		}
+		turn, err := m.Begin(ctx, k, "A")
+		if err != nil || turn.Token == "" || turn.Previous != nil || turn.Attempt != 1 {
+			t.Fatalf("begin: %+v, %v", turn, err)
+		}
+		if err := m.Save(ctx, k, turn.Token, LastDiagnosis{SubmissionID: "A", AttemptCount: turn.Attempt}); err != nil {
+			t.Fatal(err)
+		}
+		next, err := m.Begin(ctx, k, "B")
+		if err != nil || next.Previous == nil || next.Previous.SubmissionID != "A" || next.Attempt != 2 {
+			t.Fatalf("recovery: %+v, %v", next, err)
+		}
 	}
 }

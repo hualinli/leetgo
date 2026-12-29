@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -69,11 +70,14 @@ local prev=redis.call('GET',KEYS[1]) or ''
 local id=redis.call('HGET',KEYS[2],'submission')
 local count=tonumber(redis.call('HGET',KEYS[2],'attempt')) or 0
 if not id and prev ~= '' then
-  local entry=cjson.decode(prev)
-  id=entry.submission_id
-  count=entry.attempt_count or 0
+  local ok, entry=pcall(cjson.decode,prev)
+  if ok and type(entry)=='table' and type(entry.submission_id)=='string' and type(entry.attempt_count)=='number' then
+    id=entry.submission_id
+    count=entry.attempt_count
+  end
 end
-if id ~= ARGV[1] then count=count+1 end
+if count < 0 or count >= 2147483647 or count ~= math.floor(count) then count=0 end
+if id ~= ARGV[1] or count==0 then count=count+1 end
 redis.call('HSET',KEYS[2],'submission',ARGV[1],'attempt',count,'token',ARGV[2])
 redis.call('PEXPIRE',KEYS[2],ARGV[3])
 return {prev,count}`)
@@ -88,10 +92,26 @@ func (m *RedisMemory) Begin(ctx context.Context, key MemoryKey, submissionID str
 	if err != nil {
 		return MemoryTurn{}, err
 	}
-	turn := MemoryTurn{Token: token, Attempt: int32(result[1].(int64))}
-	if raw := result[0].(string); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &turn.Previous); err != nil {
-			return MemoryTurn{}, err
+	return decodeMemoryTurn(result, token)
+}
+
+func decodeMemoryTurn(result []any, token string) (MemoryTurn, error) {
+	if len(result) != 2 {
+		return MemoryTurn{}, fmt.Errorf("unexpected diagnosis memory reply length %d", len(result))
+	}
+	raw, rawOK := result[0].(string)
+	count, countOK := result[1].(int64)
+	if !rawOK || !countOK || count < 1 || count > 2147483647 {
+		return MemoryTurn{}, fmt.Errorf("invalid diagnosis memory reply")
+	}
+	turn := MemoryTurn{Token: token, Attempt: int32(count)}
+	if raw != "" {
+		var prev LastDiagnosis
+		if err := json.Unmarshal([]byte(raw), &prev); err != nil || prev.SubmissionID == "" || prev.AttemptCount < 1 {
+			// 保留本轮写入凭据，成功完成后覆盖损坏的旧记录。
+			slog.Warn("ignoring invalid previous diagnosis memory")
+		} else {
+			turn.Previous = &prev
 		}
 	}
 	return turn, nil
