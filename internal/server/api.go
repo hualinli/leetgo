@@ -6,6 +6,7 @@ import (
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
 	"github.com/go-kratos/kratos/v3/transport/http"
+	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
 	v1 "github.com/hualinli/leetgo/api/auth/v1"
 	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
@@ -16,7 +17,7 @@ import (
 	submissiongateway "github.com/hualinli/leetgo/internal/submission/gateway"
 )
 
-func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions) *grpc.Server {
+func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, authoring *agentgateway.Authoring) *grpc.Server {
 	opts := []grpc.ServerOption{grpc.Middleware(recovery.Recovery())}
 	if c.GetGrpc().GetAddr() != "" {
 		opts = append(opts, grpc.Address(c.GetGrpc().GetAddr()))
@@ -29,9 +30,12 @@ func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	problemv1.RegisterProblemServiceServer(srv, problems)
 	problemv1.RegisterRunServiceServer(srv, runs)
 	submissionv1.RegisterSubmissionServiceServer(srv, submissions)
+	if authoring != nil {
+		agentv1.RegisterAuthoringServiceServer(srv, authoring)
+	}
 	return srv
 }
-func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents, diagnoser *agentgateway.Diagnoser) *http.Server {
+func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents, diagnoser *agentgateway.Diagnoser, authoring *agentgateway.Authoring) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(recovery.Recovery()),
 		http.Filter(agentgateway.PreserveRequestContext, limitBody(maxRequestBodyBytes)),
@@ -50,6 +54,9 @@ func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	problemv1.RegisterProblemServiceHTTPServer(srv, problems)
 	problemv1.RegisterRunServiceHTTPServer(srv, runs)
 	submissionv1.RegisterSubmissionServiceHTTPServer(srv, submissions)
+	if authoring != nil {
+		agentv1.RegisterAuthoringServiceHTTPServer(srv, authoring)
+	}
 	if events != nil {
 		srv.Route("").GET("/v1/submissions/{id}/events", events.Stream)
 	}

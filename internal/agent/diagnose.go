@@ -578,7 +578,8 @@ func parseDiagnosisJSON(raw string, maxLines int32) ParsedDiagnosis {
 		parsed.LineStart, parsed.LineEnd = sanitizeLineRange(parsed.LineStart, parsed.LineEnd, maxLines)
 		return parsed
 	}
-	return ParsedDiagnosis{Guidance: raw, Summary: raw}
+	// 解析失败时由调用方按沙箱结果提供固定提示，避免将原文中的解法直接展示给用户。
+	return ParsedDiagnosis{}
 }
 
 func extractJSONObject(raw string) string {

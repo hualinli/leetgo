@@ -19,6 +19,117 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/auth.v1.CheckAdminAccessResponse'
+    /v1/admin/authoring/jobs:
+        get:
+            tags:
+                - AuthoringService
+            description: 分页列出最近的 AI 出题任务。
+            operationId: AuthoringService_ListAuthoringJobs
+            parameters:
+                - name: status
+                  in: query
+                  description: 可选状态筛选：queued、running、ready_for_review、needs_review、published、failed、discarded。
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.ListAuthoringJobsResponse'
+        post:
+            tags:
+                - AuthoringService
+            description: 创建一条 AI 自动出题异步任务并投递至 RabbitMQ。
+            operationId: AuthoringService_CreateAuthoringJob
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.CreateAuthoringJobRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.CreateAuthoringJobResponse'
+    /v1/admin/authoring/jobs/{id}:
+        get:
+            tags:
+                - AuthoringService
+            description: 查看单条出题任务的阶段进度、草稿预览与验证报告。
+            operationId: AuthoringService_GetAuthoringJob
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.GetAuthoringJobResponse'
+    /v1/admin/authoring/jobs/{id}/discard:
+        post:
+            tags:
+                - AuthoringService
+            description: 废弃草稿或失败的出题任务。
+            operationId: AuthoringService_DiscardAuthoringJob
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.DiscardAuthoringJobRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.DiscardAuthoringJobResponse'
+    /v1/admin/authoring/jobs/{id}/publish:
+        post:
+            tags:
+                - AuthoringService
+            description: 将审核通过的草稿一键发布为公开题目并同步写入已审核参考标程。
+            operationId: AuthoringService_PublishAuthoringJob
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.PublishAuthoringJobRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.PublishAuthoringJobResponse'
     /v1/admin/problems:
         get:
             tags:
@@ -461,6 +572,247 @@ paths:
                                 $ref: '#/components/schemas/submission.v1.ListProblemStatusesResponse'
 components:
     schemas:
+        agent.v1.AuthoringDraft:
+            type: object
+            properties:
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                statementMd:
+                    type: string
+                timeLimitMs:
+                    type: integer
+                    format: int32
+                memoryLimitKb:
+                    type: integer
+                    format: int32
+                samples:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                hiddenCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                edgeCases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Sample'
+                optimalLanguage:
+                    type: string
+                optimalSource:
+                    type: string
+                bruteLanguage:
+                    type: string
+                bruteSource:
+                    type: string
+                generatorSource:
+                    type: string
+                contractJson:
+                    type: string
+        agent.v1.AuthoringJob:
+            type: object
+            properties:
+                id:
+                    type: string
+                createdBy:
+                    type: string
+                prompt:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                extraNotes:
+                    type: string
+                status:
+                    type: string
+                currentStage:
+                    type: string
+                repairRounds:
+                    type: integer
+                    format: int32
+                draft:
+                    $ref: '#/components/schemas/agent.v1.AuthoringDraft'
+                report:
+                    $ref: '#/components/schemas/agent.v1.AuthoringReport'
+                errorMessage:
+                    type: string
+                publishedProblemId:
+                    type: string
+                publishedSlug:
+                    type: string
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+                finishedAt:
+                    type: string
+                    format: date-time
+        agent.v1.AuthoringJobSummary:
+            type: object
+            properties:
+                id:
+                    type: string
+                prompt:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                status:
+                    type: string
+                currentStage:
+                    type: string
+                repairRounds:
+                    type: integer
+                    format: int32
+                draftSlug:
+                    type: string
+                draftTitle:
+                    type: string
+                publishedSlug:
+                    type: string
+                s4Passed:
+                    type: boolean
+                s6BlindPassed:
+                    type: boolean
+                errorMessage:
+                    type: string
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+                finishedAt:
+                    type: string
+                    format: date-time
+        agent.v1.AuthoringReport:
+            type: object
+            properties:
+                s4Passed:
+                    type: boolean
+                smallCasesMatched:
+                    type: integer
+                    format: int32
+                largeCasesPassed:
+                    type: integer
+                    format: int32
+                optimalMaxTimeMs:
+                    type: integer
+                    format: int32
+                totalCaseBytes:
+                    type: integer
+                    format: int32
+                s6BlindPassed:
+                    type: boolean
+                s6BlindVerdict:
+                    type: string
+                s6BlindDetail:
+                    type: string
+                repairRounds:
+                    type: integer
+                    format: int32
+                totalTokens:
+                    type: integer
+                    format: int32
+                totalDurationMs:
+                    type: integer
+                    format: int32
+                stages:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/agent.v1.AuthoringStageLog'
+        agent.v1.AuthoringStageLog:
+            type: object
+            properties:
+                stage:
+                    type: string
+                round:
+                    type: integer
+                    format: int32
+                status:
+                    type: string
+                durationMs:
+                    type: integer
+                    format: int32
+                detail:
+                    type: string
+        agent.v1.CreateAuthoringJobRequest:
+            type: object
+            properties:
+                prompt:
+                    type: string
+                    description: 题名、知识点或题目想法描述（1~500 字）。
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                extraNotes:
+                    type: string
+                    description: 可选补充要求（如特定数据范围或边界考点，最多 2000 字）。
+        agent.v1.CreateAuthoringJobResponse:
+            type: object
+            properties:
+                job:
+                    $ref: '#/components/schemas/agent.v1.AuthoringJob'
+        agent.v1.DiscardAuthoringJobRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+        agent.v1.DiscardAuthoringJobResponse:
+            type: object
+            properties:
+                job:
+                    $ref: '#/components/schemas/agent.v1.AuthoringJob'
+        agent.v1.GetAuthoringJobResponse:
+            type: object
+            properties:
+                job:
+                    $ref: '#/components/schemas/agent.v1.AuthoringJob'
+        agent.v1.ListAuthoringJobsResponse:
+            type: object
+            properties:
+                jobs:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/agent.v1.AuthoringJobSummary'
+        agent.v1.PublishAuthoringJobRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                slug:
+                    type: string
+                    description: 可选覆盖草稿中的 slug，避免与现有题目撞名。
+        agent.v1.PublishAuthoringJobResponse:
+            type: object
+            properties:
+                job:
+                    $ref: '#/components/schemas/agent.v1.AuthoringJob'
+                problem:
+                    $ref: '#/components/schemas/problem.v1.Problem'
         auth.v1.ChangePasswordRequest:
             type: object
             properties:
@@ -1027,6 +1379,8 @@ components:
                     format: enum
 tags:
     - name: AuthService
+    - name: AuthoringService
+      description: 管理员 AI 自动化出题公开契约（仅限 admin 角色，经 api 鉴权后转发至 core）。
     - name: ProblemService
     - name: RunService
     - name: SubmissionService

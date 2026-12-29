@@ -16,11 +16,11 @@
 - `internal/auth/{biz,data,service,gateway}` —— api 进程内的鉴权子系统，通过 `gateway` 用 gRPC 访问 core。
 - `internal/submission/{gateway,queue,events}` —— 提交的跨进程薄链路：api 侧的 `gateway` 走内部 gRPC，core 侧的 `queue` 发布判题任务，`events` 用 Redis Pub/Sub 传递判题终态通知；提交数据仍在 `internal/{biz,data,service}`。
 
-`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/judge` 由 api（试跑）、judge-worker（正式判题）与 agent（WA 对拍）共用；`internal/submission/queue` 由 core（发布）与 judge-worker（共用拓扑与消息体）共用；`internal/submission/events` 由 core（发布终态通知）与 api（SSE 订阅）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
+`internal/mail` 由 api（发布）与 mail-worker（消费）共用；`internal/judge` 由 api（试跑）、judge-worker（正式判题）与 agent（WA 对拍 / 自动出题验证）共用；`internal/submission/queue` 由 core（发布）与 judge-worker（共用拓扑与消息体）共用；`internal/agent/queue` 由 core（发布出题任务）与 agent（消费 `agent.authoring` 与死信队列）共用；`internal/submission/events` 由 core（发布终态通知）与 api（SSE 订阅）共用；`internal/conf` 与 `internal/server` 由 api 和 core 共用。
 
 | 路径 | 内容 | 进程 |
 |---|---|---|
-| `api/agent/v1/` | 内部 AI 诊断契约：`InternalAgentCoreService`（core 提供，读取提交快照/标程与记账）与 `AgentService`（agent 提供，流式 WA 诊断），**永不出网** | core、agent、api |
+| `api/agent/v1/` | AI 契约：`InternalAgentCoreService` / `InternalAuthoringService`（core 内部提供）、`AgentService`（agent 内部流式 WA 诊断，**永不出网**）与公开管理员 `AuthoringService`（`/v1/admin/authoring/jobs`） | core、agent、api |
 | `api/auth/v1/` | 公开鉴权契约：验证码、注册、登录、刷新、登出、账户资料、改密、管理员权限检查 | api |
 | `api/problem/v1/` | 公开题库契约：`ProblemService`（列表 / 详情 / 管理员发布、更新、下架）、`RunService`（试跑） | core 实现 `ProblemService`，api 同时注册两者 |
 | `api/submission/v1/` | 公开提交契约（创建 / 查询）与内部 `InternalSubmissionService`（core 提供，api 与 judge-worker 调用） | core 实现内部服务，api 注册公开服务 |
@@ -35,7 +35,9 @@
 | `internal/data/sqlc/` | 生成物（DO NOT EDIT），源自 `db/queries/*.sql` | core |
 | `internal/service/` | `user.v1` / `problem.v1` / `submission.v1` / `agent.v1` 的 gRPC 实现（DTO ↔ DO） | core |
 | `internal/agent/` | WA 诊断 Eino `ChatModelAgent` 编排、题目输入校验、Redis 每日配额与 `compare_case` 沙箱对拍工具 | agent |
-| `internal/agent/gateway/` | `Diagnoser`：校验登录用户后将 `POST /v1/submissions/{id}/diagnose` 代理为内部 `AgentService` gRPC 流并输出 SSE | api |
+| `internal/agent/authoring/` | 自动化出题 Eino `compose.Graph` 流水线（S1 契约 → S2 双解 → S3 混合用例与沙箱生成器 → S4 双解对拍 → S6 独立盲解 + 回环修复）与 MQ Worker | agent |
+| `internal/agent/queue/` | 出题任务 RabbitMQ 发布、Outbox 补投、拓扑声明与消费者（`agent.authoring` + `agent.authoring.dead`） | core（发布）、agent（消费） |
+| `internal/agent/gateway/` | `Diagnoser`（登录用户 WA 诊断 SSE 代理）与 `Authoring`（管理员 AI 出题公开网关，校验 admin 后转发至 core） | api |
 | `internal/auth/biz/` | 鉴权用例与端口接口（`Users` / `Sessions` / `Tokens` / `Mailer`）、typed errors | api |
 | `internal/auth/data/` | `Sessions`（Redis 会话与轮换记录）、`Tokens`（JWT 签发与校验） | api |
 | `internal/auth/service/` | `auth.v1` 实现；`problem/gateway` 与 `submission/gateway` 也用它校验身份 | api |

@@ -11,6 +11,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuthoringJob struct {
+	ID                 string             `db:"id" json:"id"`
+	CreatedBy          uuid.UUID          `db:"created_by" json:"created_by"`
+	Prompt             string             `db:"prompt" json:"prompt"`
+	Difficulty         int16              `db:"difficulty" json:"difficulty"`
+	Tags               []byte             `db:"tags" json:"tags"`
+	ExtraNotes         string             `db:"extra_notes" json:"extra_notes"`
+	Status             string             `db:"status" json:"status"`
+	CurrentStage       string             `db:"current_stage" json:"current_stage"`
+	RepairRounds       int32              `db:"repair_rounds" json:"repair_rounds"`
+	PublishedAt        pgtype.Timestamptz `db:"published_at" json:"published_at"`
+	DraftJson          []byte             `db:"draft_json" json:"draft_json"`
+	ReportJson         []byte             `db:"report_json" json:"report_json"`
+	ErrorMessage       string             `db:"error_message" json:"error_message"`
+	PublishedProblemID pgtype.Text        `db:"published_problem_id" json:"published_problem_id"`
+	PublishedSlug      string             `db:"published_slug" json:"published_slug"`
+	CreatedAt          time.Time          `db:"created_at" json:"created_at"`
+	UpdatedAt          time.Time          `db:"updated_at" json:"updated_at"`
+	FinishedAt         pgtype.Timestamptz `db:"finished_at" json:"finished_at"`
+}
+
 type JudgeJob struct {
 	ID           string             `db:"id" json:"id"`
 	SubmissionID string             `db:"submission_id" json:"submission_id"`

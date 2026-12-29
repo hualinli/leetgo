@@ -8,6 +8,7 @@ package main
 
 import (
 	"github.com/go-kratos/kratos/v3"
+	queue2 "github.com/hualinli/leetgo/internal/agent/queue"
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/conf"
 	"github.com/hualinli/leetgo/internal/data"
@@ -45,11 +46,24 @@ func wireApp(confServer *conf.Server, confData *conf.Data) (*kratos.App, func(),
 	agentRepo := data.NewAgentRepo(dataData)
 	agentUsecase := biz.NewAgentUsecase(agentRepo)
 	agentCoreService := service.NewAgentCoreService(agentUsecase)
-	grpcServer := server.NewCoreServer(confServer, userService, problemService, submissionService, agentCoreService)
+	authoringRepo := data.NewAuthoringRepo(dataData)
+	authoringJobOutboxRepo := data.NewAuthoringJobOutboxRepo(dataData)
+	queuePublisher, cleanup4, err := newAuthoringPublisher(confData)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	queueDispatcher := queue2.NewDispatcher(authoringJobOutboxRepo, queuePublisher)
+	authoringUsecase := biz.NewAuthoringUsecase(authoringRepo, queueDispatcher)
+	authoringCoreService := service.NewAuthoringCoreService(authoringUsecase)
+	grpcServer := server.NewCoreServer(confServer, userService, problemService, submissionService, agentCoreService, authoringCoreService)
 	submissionReconcileRepo := data.NewSubmissionReconcileRepo(dataData)
 	reconciler := newSubmissionReconciler(submissionReconcileRepo, publisher, dispatcher)
-	app, cleanup4 := newApp(grpcServer, dispatcher, reconciler)
+	app, cleanup5 := newApp(grpcServer, dispatcher, reconciler, queueDispatcher)
 	return app, func() {
+		cleanup5()
 		cleanup4()
 		cleanup3()
 		cleanup2()
