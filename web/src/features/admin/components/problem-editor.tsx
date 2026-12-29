@@ -17,7 +17,7 @@ import {
   toCreateProblemRequest,
   type ProblemDraft,
 } from '../problem-draft'
-import { describeProblemMutationError, requireCurrentProblemSession, type PublishedProblem } from '../problem-mutations'
+import { checkProblemBodySize, describeProblemMutationError, requireCurrentProblemSession, type PublishedProblem } from '../problem-mutations'
 
 type ProblemEditorProps = {
   userId: string | undefined
@@ -61,9 +61,11 @@ export function ProblemEditor({ userId, initialDraft, onClose, onPublished }: Pr
     setFormError(undefined)
     try {
       requireCurrentProblemSession(userId)
+      const body = toCreateProblemRequest(values)
+      checkProblemBodySize(body)
       const problem = await authorizedRequest<PublishedProblem>('/v1/admin/problems', {
         method: 'POST',
-        body: toCreateProblemRequest(values),
+        body,
       })
       if (!problem?.slug || !problem.no) throw new Error('服务器未返回已发布题目的信息。')
       saveProblemDraft(userId, undefined)

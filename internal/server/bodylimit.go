@@ -2,6 +2,7 @@ package server
 
 import (
 	nethttp "net/http"
+	"strings"
 
 	khttp "github.com/go-kratos/kratos/v3/transport/http"
 )
@@ -13,12 +14,19 @@ const maxRequestBodyBytes = 1 << 20
 func limitBody(maxBytes int64) khttp.FilterFunc {
 	return func(next nethttp.Handler) nethttp.Handler {
 		return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-			if r.ContentLength > maxBytes {
+			limit := maxBytes
+			// 管理员录题的用例合计可达 3 MiB，传输上限与 Nginx 对齐。
+			slug, patch := strings.CutPrefix(r.URL.Path, "/v1/admin/problems/")
+			if (r.Method == nethttp.MethodPost && r.URL.Path == "/v1/admin/problems") ||
+				(r.Method == nethttp.MethodPatch && patch && slug != "" && !strings.Contains(slug, "/")) {
+				limit = 4 << 20
+			}
+			if r.ContentLength > limit {
 				nethttp.Error(w, "request body too large", nethttp.StatusRequestEntityTooLarge)
 				return
 			}
 			if r.Body != nil {
-				r.Body = nethttp.MaxBytesReader(w, r.Body, maxBytes)
+				r.Body = nethttp.MaxBytesReader(w, r.Body, limit)
 			}
 			next.ServeHTTP(w, r)
 		})
