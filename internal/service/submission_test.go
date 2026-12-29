@@ -173,6 +173,12 @@ func TestReportJudgeResultValidationAndMapping(t *testing.T) {
 		{"invalid state", func(r *v1.ReportJudgeResultRequest) { r.State = "queued" }, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},
 		{"invalid judged verdict", func(r *v1.ReportJudgeResultRequest) { r.Verdict = "SE" }, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},
 		{"failed with non-SE", func(r *v1.ReportJudgeResultRequest) { r.State = "failed"; r.Verdict = "AC"; r.FailedCase = nil }, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},
+		{"partial AC", func(r *v1.ReportJudgeResultRequest) {
+			r.Verdict = "AC"
+			r.FailedCase = nil
+			r.PassedCases = int32Ptr(1)
+		}, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},
+		{"empty AC", func(r *v1.ReportJudgeResultRequest) { r.Verdict = "AC"; r.FailedCase = nil; r.TotalCases = int32Ptr(0) }, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},
 		{"negative time", func(r *v1.ReportJudgeResultRequest) { r.TimeMs = int32Ptr(-1) }, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},
 		{"negative memory", func(r *v1.ReportJudgeResultRequest) { r.MemoryKb = int32Ptr(-1) }, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},
 		{"passed exceeds total", func(r *v1.ReportJudgeResultRequest) { r.PassedCases = int32Ptr(4) }, v1.ErrorReason_ERROR_REASON_SUBMISSION_INVALID_RESULT},

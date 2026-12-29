@@ -193,7 +193,7 @@ func (s *compareSession) Compare(ctx context.Context, input string) (compareCase
 	matched := false
 	verifiedDiff := false
 	if refRes.Verdict == "OK" && userRes.Verdict == "OK" {
-		matched = judge.SameOutput(userRes.Stdout, refRes.Stdout)
+		matched = userRes.MatchesOutput(refRes.Stdout)
 		verifiedDiff = !matched
 	}
 

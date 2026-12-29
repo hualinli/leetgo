@@ -450,7 +450,7 @@ func verifyProposedInput(ctx context.Context, runner *judge.Runner, dc *agentv1.
 	if err != nil || userRes.Verdict != "OK" {
 		return false
 	}
-	return !judge.SameOutput(userRes.Stdout, refRes.Stdout)
+	return !userRes.MatchesOutput(refRes.Stdout)
 }
 
 func envOrDefault(key, fallback string) string {
