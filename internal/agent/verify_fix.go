@@ -70,14 +70,7 @@ func newVerifyFixSession(
 	if maxCalls <= 0 {
 		maxCalls = 2
 	}
-	cpu := time.Duration(dc.GetTimeLimitMs()) * time.Millisecond
-	if cpu <= 0 || cpu > 3*time.Second {
-		cpu = 2 * time.Second
-	}
-	mem := int64(dc.GetMemoryLimitKb()) * 1024
-	if mem <= 0 || mem > 256<<20 {
-		mem = 64 << 20
-	}
+	cpu, mem := diagnosisLimits(dc)
 	return &verifyFixSession{
 		dc:       dc,
 		cases:    cases,

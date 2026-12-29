@@ -84,14 +84,7 @@ func newCompareSession(
 	if maxCalls <= 0 {
 		maxCalls = 6
 	}
-	cpu := time.Duration(dc.GetTimeLimitMs()) * time.Millisecond
-	if cpu <= 0 || cpu > 3*time.Second {
-		cpu = 2 * time.Second
-	}
-	mem := int64(dc.GetMemoryLimitKb()) * 1024
-	if mem <= 0 || mem > 256<<20 {
-		mem = 64 << 20
-	}
+	cpu, mem := diagnosisLimits(dc)
 	return &compareSession{
 		dc:       dc,
 		sandbox:  sandbox,
@@ -326,4 +319,16 @@ func truncateDiag(s string, maxBytes int) (string, bool) {
 		cut--
 	}
 	return s[:cut], true
+}
+
+func diagnosisLimits(dc *agentv1.GetDiagnosisContextResponse) (time.Duration, int64) {
+	cpu := time.Duration(dc.GetTimeLimitMs()) * time.Millisecond
+	if cpu <= 0 {
+		cpu = 2 * time.Second
+	}
+	mem := int64(dc.GetMemoryLimitKb()) * 1024
+	if mem <= 0 {
+		mem = 64 << 20
+	}
+	return cpu, mem
 }

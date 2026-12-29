@@ -3,11 +3,11 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -38,10 +38,16 @@ type LastDiagnosis struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
-// MemoryStore 抽象 k=1 诊断记忆存储（Redis 不可用时允许降级为首次诊断）。
+// MemoryTurn 在请求开始时确定顺序。同一次提交重试不累加次数。
+type MemoryTurn struct {
+	Previous *LastDiagnosis
+	Attempt  int32
+	Token    string
+}
+
 type MemoryStore interface {
-	Load(ctx context.Context, key MemoryKey) (*LastDiagnosis, error)
-	Save(ctx context.Context, key MemoryKey, entry LastDiagnosis) error
+	Begin(ctx context.Context, key MemoryKey, submissionID string) (MemoryTurn, error)
+	Save(ctx context.Context, key MemoryKey, token string, entry LastDiagnosis) error
 }
 
 // RedisMemory 使用 Redis 保存 24h TTL 的最近一次诊断记录（符合不变量 I11）。
@@ -57,33 +63,56 @@ func NewRedisMemory(client redis.UniversalClient) *RedisMemory {
 	}
 }
 
-func (m *RedisMemory) Load(ctx context.Context, key MemoryKey) (*LastDiagnosis, error) {
+// 同时领取写入凭据并读取上一次已完成的诊断，避免慢请求覆盖后发请求。
+var beginDiagnosis = redis.NewScript(`
+local prev=redis.call('GET',KEYS[1]) or ''
+local id=redis.call('HGET',KEYS[2],'submission')
+local count=tonumber(redis.call('HGET',KEYS[2],'attempt')) or 0
+if not id and prev ~= '' then
+  local entry=cjson.decode(prev)
+  id=entry.submission_id
+  count=entry.attempt_count or 0
+end
+if id ~= ARGV[1] then count=count+1 end
+redis.call('HSET',KEYS[2],'submission',ARGV[1],'attempt',count,'token',ARGV[2])
+redis.call('PEXPIRE',KEYS[2],ARGV[3])
+return {prev,count}`)
+
+func (m *RedisMemory) Begin(ctx context.Context, key MemoryKey, submissionID string) (MemoryTurn, error) {
 	if m == nil || m.client == nil {
-		return nil, nil
+		return MemoryTurn{}, nil
 	}
-	raw, err := m.client.Get(ctx, key.redisKey()).Bytes()
-	if errors.Is(err, redis.Nil) {
-		return nil, nil
-	}
+	k := key.redisKey()
+	token := uuid.NewString()
+	result, err := beginDiagnosis.Run(ctx, m.client, []string{k, k + ":turn"}, submissionID, token, m.ttl.Milliseconds()).Slice()
 	if err != nil {
-		return nil, err
+		return MemoryTurn{}, err
 	}
-	var entry LastDiagnosis
-	if err := json.Unmarshal(raw, &entry); err != nil {
-		return nil, err
+	turn := MemoryTurn{Token: token, Attempt: int32(result[1].(int64))}
+	if raw := result[0].(string); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &turn.Previous); err != nil {
+			return MemoryTurn{}, err
+		}
 	}
-	return &entry, nil
+	return turn, nil
 }
 
-func (m *RedisMemory) Save(ctx context.Context, key MemoryKey, entry LastDiagnosis) error {
-	if m == nil || m.client == nil {
+var saveDiagnosis = redis.NewScript(`
+if redis.call('HGET',KEYS[2],'token') ~= ARGV[1] then return 0 end
+redis.call('SET',KEYS[1],ARGV[2],'PX',ARGV[3])
+redis.call('PEXPIRE',KEYS[2],ARGV[3])
+return 1`)
+
+func (m *RedisMemory) Save(ctx context.Context, key MemoryKey, token string, entry LastDiagnosis) error {
+	if m == nil || m.client == nil || token == "" {
 		return nil
 	}
 	raw, err := json.Marshal(entry)
 	if err != nil {
 		return err
 	}
-	return m.client.Set(ctx, key.redisKey(), raw, m.ttl).Err()
+	k := key.redisKey()
+	return saveDiagnosis.Run(ctx, m.client, []string{k, k + ":turn"}, token, raw, m.ttl.Milliseconds()).Err()
 }
 
 // BuildCompactDiff 计算两版源码的精简行级变更摘要（最多 maxLines 行），并中和闭合数据标签。
