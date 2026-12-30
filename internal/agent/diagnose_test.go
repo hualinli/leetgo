@@ -19,6 +19,7 @@ import (
 )
 
 type fakeCoreClient struct {
+	agentv1.InternalAgentCoreServiceClient
 	dc        *agentv1.GetDiagnosisContextResponse
 	dcErr     error
 	mu        sync.Mutex

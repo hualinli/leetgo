@@ -46,6 +46,116 @@ func (r *agentRepo) GetDiagnosisContext(ctx context.Context, userID uuid.UUID, s
 	return diagnosisContextToBiz(row, ref)
 }
 
+func (r *agentRepo) GetHintContext(ctx context.Context, userID uuid.UUID, slug string) (*biz.HintContext, error) {
+	meta, err := r.data.queries.GetPublishedProblemHintMeta(ctx, slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var tags []string
+	if len(meta.Tags) > 0 {
+		if err := json.Unmarshal(meta.Tags, &tags); err != nil {
+			return nil, fmt.Errorf("decode tags for hint problem %s: %w", slug, err)
+		}
+	}
+
+	hintRows, err := r.data.queries.ListProblemVersionHints(ctx, meta.ProblemVersionID)
+	if err != nil {
+		return nil, err
+	}
+	presets := make(map[int32]string, len(hintRows))
+	for _, h := range hintRows {
+		presets[int32(h.Level)] = h.Content
+	}
+
+	hc := &biz.HintContext{
+		ProblemVersionID: meta.ProblemVersionID,
+		Slug:             meta.Slug,
+		Title:            meta.Title,
+		Difficulty:       meta.Difficulty,
+		Tags:             tags,
+		StatementMD:      meta.StatementMd,
+		TimeLimitMS:      meta.TimeLimitMs,
+		MemoryLimitKB:    meta.MemoryLimitKb,
+		PresetHints:      presets,
+	}
+
+	if refRow, err := r.data.queries.GetApprovedReferenceSolution(ctx, meta.ProblemVersionID); err == nil {
+		hc.ReferenceLanguage = refRow.Lang
+		hc.ReferenceSource = refRow.Code
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+
+	if failedRow, err := r.data.queries.GetLatestFailedSubmissionForVersion(ctx, sqlc.GetLatestFailedSubmissionForVersionParams{
+		UserID:           userID,
+		ProblemVersionID: meta.ProblemVersionID,
+	}); err == nil {
+		hc.LastFailedLang = failedRow.Lang
+		hc.LastFailedMode = failedRow.Mode
+		hc.LastFailedSource = failedRow.Code
+		hc.LastFailedVerdict = failedRow.Verdict
+		hc.LastFailedDetail = formatFailedHintDetail(failedRow.Verdict, failedRow.CompileOutput, failedRow.FailedCase)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+
+	return hc, nil
+}
+
+func formatFailedHintDetail(verdict, compileOut string, failedJSON []byte) string {
+	var parts []string
+	if verdict != "" {
+		parts = append(parts, "verdict="+verdict)
+	}
+	if strings.TrimSpace(compileOut) != "" {
+		s := strings.TrimSpace(compileOut)
+		if len(s) > 400 {
+			s = s[:400]
+		}
+		parts = append(parts, "compile="+s)
+	}
+	if len(failedJSON) > 0 {
+		var fc storedFailedCase
+		if err := json.Unmarshal(failedJSON, &fc); err == nil {
+			detail := fmt.Sprintf("failed=%s#%d", fc.Kind, fc.Ordinal)
+			if fc.Input != "" {
+				in := fc.Input
+				if len(in) > 200 {
+					in = in[:200]
+				}
+				detail += fmt.Sprintf(" input=%q", in)
+			}
+			if fc.Expected != "" {
+				exp := fc.Expected
+				if len(exp) > 200 {
+					exp = exp[:200]
+				}
+				detail += fmt.Sprintf(" expected=%q", exp)
+			}
+			if fc.Actual != "" {
+				act := fc.Actual
+				if len(act) > 200 {
+					act = act[:200]
+				}
+				detail += fmt.Sprintf(" actual=%q", act)
+			}
+			if fc.Stderr != "" {
+				se := fc.Stderr
+				if len(se) > 200 {
+					se = se[:200]
+				}
+				detail += fmt.Sprintf(" stderr=%q", se)
+			}
+			parts = append(parts, detail)
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
 func (r *agentRepo) RecordLLMCall(ctx context.Context, call biz.LLMCall) (string, error) {
 	id := newRecordID()
 	var submissionID pgtype.Text

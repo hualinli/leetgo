@@ -22,6 +22,10 @@ func (s *stubAgentRepo) GetDiagnosisContext(context.Context, uuid.UUID, string) 
 	return s.dc, nil
 }
 
+func (s *stubAgentRepo) GetHintContext(context.Context, uuid.UUID, string) (*HintContext, error) {
+	return nil, ErrProblemNotFound
+}
+
 func (s *stubAgentRepo) RecordLLMCall(_ context.Context, call LLMCall) (string, error) {
 	if s.recordErr != nil {
 		return "", s.recordErr

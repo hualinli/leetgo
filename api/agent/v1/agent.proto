@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package agent.v1;
 
+import "agent/v1/hint.proto";
 import "submission/v1/submission.proto";
 
 option go_package = "github.com/hualinli/leetgo/api/agent/v1;v1";
@@ -13,12 +14,21 @@ service InternalAgentCoreService {
 
   // 记录单次 LLM 调用的成本、耗时与成败。
   rpc RecordLlmCall(RecordLlmCallRequest) returns (RecordLlmCallResponse);
+
+  // 读取渐进式提示（L1~L5）所需的已发布题目版本、预置提示、标程与最近失败提交上下文。
+  rpc GetHintContext(GetHintContextRequest) returns (GetHintContextResponse);
 }
 
 // 供 api 进程调用内部 agent 服务，通过 server-streaming 推送诊断进度与最终结果。
 service AgentService {
   // 对用户指定的一次 WA 提交执行多轮工具对拍诊断。
   rpc DiagnoseWa(DiagnoseWaRequest) returns (stream DiagnoseWaResponse);
+
+  // 查询当前用户在指定题目当前版本下的 L1~L5 渐进式提示状态。
+  rpc GetUserHintState(GetUserHintStateRequest) returns (GetUserHintStateResponse);
+
+  // 按确定性状态机解锁或刷新 L1~L5 渐进式提示。
+  rpc UnlockUserHint(UnlockUserHintRequest) returns (UnlockUserHintResponse);
 }
 
 message GetDiagnosisContextRequest {

@@ -58,8 +58,28 @@ type LLMCall struct {
 	CreatedAt        time.Time
 }
 
+type HintContext struct {
+	ProblemVersionID  string
+	Slug              string
+	Title             string
+	Difficulty        int16
+	Tags              []string
+	StatementMD       string
+	TimeLimitMS       int32
+	MemoryLimitKB     int32
+	PresetHints       map[int32]string
+	ReferenceLanguage string
+	ReferenceSource   string
+	LastFailedLang    string
+	LastFailedMode    string
+	LastFailedSource  string
+	LastFailedVerdict string
+	LastFailedDetail  string
+}
+
 type AgentRepo interface {
 	GetDiagnosisContext(ctx context.Context, userID uuid.UUID, submissionID string) (*DiagnosisContext, error)
+	GetHintContext(ctx context.Context, userID uuid.UUID, slug string) (*HintContext, error)
 	RecordLLMCall(ctx context.Context, call LLMCall) (string, error)
 }
 
@@ -84,6 +104,11 @@ func (uc *AgentUsecase) GetDiagnosisContext(ctx context.Context, userID uuid.UUI
 		return nil, ErrAgentReferenceNotFound
 	}
 	return dc, nil
+}
+
+// GetHintContext 读取渐进式提示（L1~L5）所需的已发布题目版本、预置提示、标程与最近失败提交。
+func (uc *AgentUsecase) GetHintContext(ctx context.Context, userID uuid.UUID, slug string) (*HintContext, error) {
+	return uc.repo.GetHintContext(ctx, userID, slug)
 }
 
 // RecordLLMCall 校验基础字段后将单次 LLM 调用记录落库。

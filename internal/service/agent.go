@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
+	problemv1 "github.com/hualinli/leetgo/api/problem/v1"
 	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
 	"github.com/hualinli/leetgo/internal/biz"
 )
@@ -99,4 +100,37 @@ func (s *AgentCoreService) RecordLlmCall(ctx context.Context, req *agentv1.Recor
 		return nil, err
 	}
 	return &agentv1.RecordLlmCallResponse{Id: id}, nil
+}
+
+func (s *AgentCoreService) GetHintContext(ctx context.Context, req *agentv1.GetHintContextRequest) (*agentv1.GetHintContextResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	hc, err := s.usecase.GetHintContext(ctx, userID, slug)
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.GetHintContextResponse{
+		ProblemVersionId:  hc.ProblemVersionID,
+		Slug:              hc.Slug,
+		Title:             hc.Title,
+		Difficulty:        problemv1.Difficulty(hc.Difficulty),
+		Tags:              hc.Tags,
+		StatementMd:       hc.StatementMD,
+		TimeLimitMs:       hc.TimeLimitMS,
+		MemoryLimitKb:     hc.MemoryLimitKB,
+		PresetHints:       hc.PresetHints,
+		ReferenceLanguage: hc.ReferenceLanguage,
+		ReferenceSource:   hc.ReferenceSource,
+		LastFailedLanguage: hc.LastFailedLang,
+		LastFailedMode:    hc.LastFailedMode,
+		LastFailedSource:  hc.LastFailedSource,
+		LastFailedVerdict: hc.LastFailedVerdict,
+		LastFailedDetail:  hc.LastFailedDetail,
+	}, nil
 }

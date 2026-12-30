@@ -469,6 +469,50 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/problem.v1.Problem'
+    /v1/problems/{slug}/hints:
+        get:
+            tags:
+                - HintService
+            description: 查询当前用户在指定题目当前版本下的 L1~L5 解锁进度与已解锁内容。
+            operationId: HintService_GetProblemHints
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.GetProblemHintsResponse'
+    /v1/problems/{slug}/hints/unlock:
+        post:
+            tags:
+                - HintService
+            description: 解锁（或刷新 L3）指定层级的渐进式提示。
+            operationId: HintService_UnlockProblemHint
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.UnlockProblemHintRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.UnlockProblemHintResponse'
     /v1/runs:
         post:
             tags:
@@ -964,6 +1008,40 @@ components:
             properties:
                 job:
                     $ref: '#/components/schemas/agent.v1.AuthoringJob'
+        agent.v1.GetProblemHintsResponse:
+            type: object
+            properties:
+                state:
+                    $ref: '#/components/schemas/agent.v1.ProblemHintState'
+        agent.v1.HintItem:
+            type: object
+            properties:
+                level:
+                    type: integer
+                    format: int32
+                title:
+                    type: string
+                content:
+                    type: string
+                sourceKind:
+                    type: string
+                    description: static、llm 或 reference。
+                lineStart:
+                    type: integer
+                    description: 仅 L3 实时微提示使用：建议关注的代码 1-based 行号与根因线索。
+                    format: int32
+                lineEnd:
+                    type: integer
+                    format: int32
+                rootCause:
+                    type: string
+                codeLanguage:
+                    type: string
+                    description: 仅 L5 参考解使用：参考语言与源码。
+                codeSource:
+                    type: string
+                degraded:
+                    type: boolean
         agent.v1.ListAuthoringJobsResponse:
             type: object
             properties:
@@ -978,6 +1056,34 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/agent.v1.AuthoringPreset'
+        agent.v1.ProblemHintState:
+            type: object
+            properties:
+                slug:
+                    type: string
+                problemVersionId:
+                    type: string
+                unlockedLevel:
+                    type: integer
+                    description: 当前最高已解锁层级（0~5）。
+                    format: int32
+                l3Attempts:
+                    type: integer
+                    format: int32
+                l5CooldownRemainingSec:
+                    type: integer
+                    description: L5 剩余冷却秒数（0 表示确认后即可解锁）。
+                    format: int32
+                hasReferenceSolution:
+                    type: boolean
+                hints:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/agent.v1.HintItem'
+                unlockedItem:
+                    allOf:
+                        - $ref: '#/components/schemas/agent.v1.HintItem'
+                    description: 当前刚解锁或刷新得到的提示条目（仅 Unlock 返回）。
         agent.v1.PublishAuthoringJobRequest:
             type: object
             properties:
@@ -993,6 +1099,30 @@ components:
                     $ref: '#/components/schemas/agent.v1.AuthoringJob'
                 problem:
                     $ref: '#/components/schemas/problem.v1.Problem'
+        agent.v1.UnlockProblemHintRequest:
+            type: object
+            properties:
+                slug:
+                    type: string
+                level:
+                    type: integer
+                    description: 目标层级 1~5。
+                    format: int32
+                language:
+                    type: string
+                    description: L3 可选携带当前编辑器语言、模式与源码（用于行级微提示）。
+                mode:
+                    type: string
+                source:
+                    type: string
+                confirmL5:
+                    type: boolean
+                    description: 解锁 L5（完整参考解）时必须显式置 true。
+        agent.v1.UnlockProblemHintResponse:
+            type: object
+            properties:
+                state:
+                    $ref: '#/components/schemas/agent.v1.ProblemHintState'
         auth.v1.ChangePasswordRequest:
             type: object
             properties:
@@ -1625,6 +1755,8 @@ tags:
     - name: AuthService
     - name: AuthoringService
       description: 管理员 AI 自动化出题公开契约（仅限 admin 角色，经 api 鉴权后转发至 core）。
+    - name: HintService
+      description: 公开渐进式提示契约（需登录，由 api 校验身份后代理至内部 agent 服务）。
     - name: ProblemService
     - name: RunService
     - name: SubmissionService

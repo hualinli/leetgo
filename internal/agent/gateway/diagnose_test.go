@@ -51,6 +51,7 @@ func (s *fakeDiagnoseStream) SendMsg(any) error            { return nil }
 func (s *fakeDiagnoseStream) RecvMsg(any) error            { return nil }
 
 type fakeAgentClient struct {
+	agentv1.AgentServiceClient
 	fn func(ctx context.Context, req *agentv1.DiagnoseWaRequest) (grpc.ServerStreamingClient[agentv1.DiagnoseWaResponse], error)
 }
 

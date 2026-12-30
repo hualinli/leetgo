@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "problem/v1/problem.proto";
+
+option go_package = "github.com/hualinli/leetgo/api/agent/v1;v1";
+
+// 公开渐进式提示契约（需登录，由 api 校验身份后代理至内部 agent 服务）。
+service HintService {
+  // 查询当前用户在指定题目当前版本下的 L1~L5 解锁进度与已解锁内容。
+  rpc GetProblemHints(GetProblemHintsRequest) returns (GetProblemHintsResponse) {
+    option (google.api.http) = {get: "/v1/problems/{slug}/hints"};
+  }
+
+  // 解锁（或刷新 L3）指定层级的渐进式提示。
+  rpc UnlockProblemHint(UnlockProblemHintRequest) returns (UnlockProblemHintResponse) {
+    option (google.api.http) = {
+      post: "/v1/problems/{slug}/hints/unlock"
+      body: "*"
+    };
+  }
+}
+
+message GetProblemHintsRequest {
+  string slug = 1;
+}
+
+message GetProblemHintsResponse {
+  ProblemHintState state = 1;
+}
+
+message UnlockProblemHintRequest {
+  string slug = 1;
+  // 目标层级 1~5。
+  int32 level = 2;
+  // L3 可选携带当前编辑器语言、模式与源码（用于行级微提示）。
+  string language = 3;
+  string mode = 4;
+  string source = 5;
+  // 解锁 L5（完整参考解）时必须显式置 true。
+  bool confirm_l5 = 6;
+}
+
+message UnlockProblemHintResponse {
+  ProblemHintState state = 1;
+}
+
+message HintItem {
+  int32 level = 1;
+  string title = 2;
+  string content = 3;
+  // static、llm 或 reference。
+  string source_kind = 4;
+  // 仅 L3 实时微提示使用：建议关注的代码 1-based 行号与根因线索。
+  int32 line_start = 5;
+  int32 line_end = 6;
+  string root_cause = 7;
+  // 仅 L5 参考解使用：参考语言与源码。
+  string code_language = 8;
+  string code_source = 9;
+  bool degraded = 10;
+}
+
+message ProblemHintState {
+  string slug = 1;
+  string problem_version_id = 2;
+  // 当前最高已解锁层级（0~5）。
+  int32 unlocked_level = 3;
+  int32 l3_attempts = 4;
+  // L5 剩余冷却秒数（0 表示确认后即可解锁）。
+  int32 l5_cooldown_remaining_sec = 5;
+  bool has_reference_solution = 6;
+  repeated HintItem hints = 7;
+  // 当前刚解锁或刷新得到的提示条目（仅 Unlock 返回）。
+  HintItem unlocked_item = 8;
+}
+
+message GetHintContextRequest {
+  string user_id = 1;
+  string slug = 2;
+}
+
+message GetHintContextResponse {
+  string problem_version_id = 1;
+  string slug = 2;
+  string title = 3;
+  problem.v1.Difficulty difficulty = 4;
+  repeated string tags = 5;
+  string statement_md = 6;
+  int32 time_limit_ms = 7;
+  int32 memory_limit_kb = 8;
+  // 预置的 L1/L2/L4 静态提示内容。
+  map<int32, string> preset_hints = 9;
+  // 已审核的 optimal 参考标程（可选，供 L5 使用）。
+  string reference_language = 10;
+  string reference_source = 11;
+  // 当前用户在当前版本最近一次非 AC 提交摘要（可选，供 L3 辅助定位）。
+  string last_failed_language = 12;
+  string last_failed_mode = 13;
+  string last_failed_source = 14;
+  string last_failed_verdict = 15;
+  string last_failed_detail = 16;
+}
+
+message GetUserHintStateRequest {
+  string user_id = 1;
+  string slug = 2;
+}
+
+message GetUserHintStateResponse {
+  ProblemHintState state = 1;
+}
+
+message UnlockUserHintRequest {
+  string user_id = 1;
+  string slug = 2;
+  int32 level = 3;
+  string language = 4;
+  string mode = 5;
+  string source = 6;
+  bool confirm_l5 = 7;
+}
+
+message UnlockUserHintResponse {
+  ProblemHintState state = 1;
+}

@@ -47,6 +47,95 @@ func (q *Queries) GetApprovedReferenceSolution(ctx context.Context, problemVersi
 	return i, err
 }
 
+const getLatestFailedSubmissionForVersion = `-- name: GetLatestFailedSubmissionForVersion :one
+SELECT lang,
+       mode,
+       code,
+       COALESCE(verdict, '')::text AS verdict,
+       COALESCE(compile_output, '')::text AS compile_output,
+       failed_case
+FROM submission
+WHERE user_id = $1
+  AND problem_version_id = $2
+  AND state = 'judged'
+  AND verdict IS NOT NULL
+  AND verdict <> 'AC'
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+type GetLatestFailedSubmissionForVersionParams struct {
+	UserID           uuid.UUID `db:"user_id" json:"user_id"`
+	ProblemVersionID string    `db:"problem_version_id" json:"problem_version_id"`
+}
+
+type GetLatestFailedSubmissionForVersionRow struct {
+	Lang          string `db:"lang" json:"lang"`
+	Mode          string `db:"mode" json:"mode"`
+	Code          string `db:"code" json:"code"`
+	Verdict       string `db:"verdict" json:"verdict"`
+	CompileOutput string `db:"compile_output" json:"compile_output"`
+	FailedCase    []byte `db:"failed_case" json:"failed_case"`
+}
+
+func (q *Queries) GetLatestFailedSubmissionForVersion(ctx context.Context, arg GetLatestFailedSubmissionForVersionParams) (GetLatestFailedSubmissionForVersionRow, error) {
+	row := q.db.QueryRow(ctx, getLatestFailedSubmissionForVersion, arg.UserID, arg.ProblemVersionID)
+	var i GetLatestFailedSubmissionForVersionRow
+	err := row.Scan(
+		&i.Lang,
+		&i.Mode,
+		&i.Code,
+		&i.Verdict,
+		&i.CompileOutput,
+		&i.FailedCase,
+	)
+	return i, err
+}
+
+const getPublishedProblemHintMeta = `-- name: GetPublishedProblemHintMeta :one
+SELECT p.id AS problem_id,
+       p.slug,
+       p.title,
+       p.difficulty,
+       p.tags,
+       v.id AS problem_version_id,
+       v.statement_md,
+       v.time_limit_ms,
+       v.memory_limit_kb
+FROM problem p
+JOIN problem_version v ON v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status = 'published'
+`
+
+type GetPublishedProblemHintMetaRow struct {
+	ProblemID        string `db:"problem_id" json:"problem_id"`
+	Slug             string `db:"slug" json:"slug"`
+	Title            string `db:"title" json:"title"`
+	Difficulty       int16  `db:"difficulty" json:"difficulty"`
+	Tags             []byte `db:"tags" json:"tags"`
+	ProblemVersionID string `db:"problem_version_id" json:"problem_version_id"`
+	StatementMd      string `db:"statement_md" json:"statement_md"`
+	TimeLimitMs      int32  `db:"time_limit_ms" json:"time_limit_ms"`
+	MemoryLimitKb    int32  `db:"memory_limit_kb" json:"memory_limit_kb"`
+}
+
+func (q *Queries) GetPublishedProblemHintMeta(ctx context.Context, slug string) (GetPublishedProblemHintMetaRow, error) {
+	row := q.db.QueryRow(ctx, getPublishedProblemHintMeta, slug)
+	var i GetPublishedProblemHintMetaRow
+	err := row.Scan(
+		&i.ProblemID,
+		&i.Slug,
+		&i.Title,
+		&i.Difficulty,
+		&i.Tags,
+		&i.ProblemVersionID,
+		&i.StatementMd,
+		&i.TimeLimitMs,
+		&i.MemoryLimitKb,
+	)
+	return i, err
+}
+
 const getSubmissionDiagnosisContext = `-- name: GetSubmissionDiagnosisContext :one
 SELECT s.id AS submission_id,
        s.problem_version_id,
@@ -241,4 +330,36 @@ func (q *Queries) InsertReferenceSolution(ctx context.Context, arg InsertReferen
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listProblemVersionHints = `-- name: ListProblemVersionHints :many
+SELECT level, content
+FROM problem_hint
+WHERE problem_version_id = $1
+ORDER BY level ASC
+`
+
+type ListProblemVersionHintsRow struct {
+	Level   int16  `db:"level" json:"level"`
+	Content string `db:"content" json:"content"`
+}
+
+func (q *Queries) ListProblemVersionHints(ctx context.Context, problemVersionID string) ([]ListProblemVersionHintsRow, error) {
+	rows, err := q.db.Query(ctx, listProblemVersionHints, problemVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProblemVersionHintsRow
+	for rows.Next() {
+		var i ListProblemVersionHintsRow
+		if err := rows.Scan(&i.Level, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

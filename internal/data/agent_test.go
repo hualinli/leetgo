@@ -147,3 +147,102 @@ func TestAgentRepoPostgres(t *testing.T) {
 		t.Fatalf("stored error_message = %q, want escaped NUL", storedMsg)
 	}
 }
+
+func TestProblemHintMigrationAndContextPostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	source, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.Migrate(21); err != nil {
+		t.Fatal(err)
+	}
+	d, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	// 验证 000022_problem_hints 迁移可正向、回滚再正向幂等执行。
+	for _, version := range []uint{22, 21, 22} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatal(err)
+		}
+		var exists bool
+		if err := d.pool.QueryRow(t.Context(), "SELECT to_regclass('problem_hint') IS NOT NULL").Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		want := version == 22
+		if exists != want {
+			t.Fatalf("version %d: problem_hint exists=%t, want %t", version, exists, want)
+		}
+	}
+
+	ctx := t.Context()
+	users := NewUserRepo(d)
+	user, err := users.CreateUser(ctx, &biz.User{Email: "hint-pg@example.com", Nickname: "hinter", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := NewProblemRepo(d)
+	_, err = problems.CreatePublished(ctx, biz.Problem{
+		Slug: "hint-demo", Title: "提示演示题", Difficulty: 2,
+		StatementMD: "求区间和", Modes: []string{"stdin_stdout"}, TimeLimitMS: 1000, MemoryLimitKB: 65536,
+		Samples: []biz.ProblemSample{{Input: "1\n2", ExpectedOutput: "2"}},
+	}, []string{"prefix-sum", "array"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submissions := NewSubmissionRepo(d)
+	sub, jobID, err := submissions.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: "hint-demo", Language: "python", Mode: "stdin_stdout", Source: "print(0)\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := submissions.ReportJudgeResult(ctx, biz.JudgeResult{
+		JobID: jobID, State: "judged", Verdict: "WA",
+		FailedCase: &biz.SubmissionFailedCase{Kind: "sample", Ordinal: 1, Input: "1\n2", Expected: "2", Actual: "0"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := d.pool.Exec(ctx,
+		"INSERT INTO problem_hint (problem_version_id, level, content) VALUES ($1, 1, 'L1 前缀和'), ($1, 2, 'L2 不变量'), ($1, 4, 'L4 骨架')",
+		sub.ProblemVersionID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.queries.InsertReferenceSolution(ctx, sqlc.InsertReferenceSolutionParams{
+		ID: newRecordID(), ProblemVersionID: sub.ProblemVersionID, Kind: "optimal", Lang: "python", Code: "print(2)\n", Approved: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	uc := biz.NewAgentUsecase(NewAgentRepo(d))
+	if _, err := uc.GetHintContext(ctx, user.ID, "non-existent-slug"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("missing problem: got %v, want ErrProblemNotFound", err)
+	}
+
+	hc, err := uc.GetHintContext(ctx, user.ID, "hint-demo")
+	if err != nil {
+		t.Fatalf("GetHintContext: %v", err)
+	}
+	if hc.ProblemVersionID != sub.ProblemVersionID || hc.Title != "提示演示题" || len(hc.Tags) != 2 {
+		t.Fatalf("unexpected hint meta: %+v", hc)
+	}
+	if hc.PresetHints[1] != "L1 前缀和" || hc.PresetHints[2] != "L2 不变量" || hc.PresetHints[4] != "L4 骨架" {
+		t.Fatalf("unexpected hints map: %+v", hc.PresetHints)
+	}
+	if hc.ReferenceLanguage != "python" || hc.ReferenceSource != "print(2)\n" {
+		t.Fatalf("unexpected reference solution: lang=%q src=%q", hc.ReferenceLanguage, hc.ReferenceSource)
+	}
+	if hc.LastFailedVerdict != "WA" || hc.LastFailedSource != "print(0)\n" || hc.LastFailedDetail == "" {
+		t.Fatalf("unexpected last failed submission: verdict=%q src=%q detail=%q", hc.LastFailedVerdict, hc.LastFailedSource, hc.LastFailedDetail)
+	}
+}

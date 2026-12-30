@@ -67,6 +67,13 @@ type Problem struct {
 	No               pgtype.Int4 `db:"no" json:"no"`
 }
 
+type ProblemHint struct {
+	ProblemVersionID string    `db:"problem_version_id" json:"problem_version_id"`
+	Level            int16     `db:"level" json:"level"`
+	Content          string    `db:"content" json:"content"`
+	CreatedAt        time.Time `db:"created_at" json:"created_at"`
+}
+
 type ProblemVersion struct {
 	ID            string    `db:"id" json:"id"`
 	ProblemID     string    `db:"problem_id" json:"problem_id"`

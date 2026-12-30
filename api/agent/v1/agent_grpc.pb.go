@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	InternalAgentCoreService_GetDiagnosisContext_FullMethodName = "/agent.v1.InternalAgentCoreService/GetDiagnosisContext"
 	InternalAgentCoreService_RecordLlmCall_FullMethodName       = "/agent.v1.InternalAgentCoreService/RecordLlmCall"
+	InternalAgentCoreService_GetHintContext_FullMethodName      = "/agent.v1.InternalAgentCoreService/GetHintContext"
 )
 
 // InternalAgentCoreServiceClient is the client API for InternalAgentCoreService service.
@@ -33,6 +34,8 @@ type InternalAgentCoreServiceClient interface {
 	GetDiagnosisContext(ctx context.Context, in *GetDiagnosisContextRequest, opts ...grpc.CallOption) (*GetDiagnosisContextResponse, error)
 	// 记录单次 LLM 调用的成本、耗时与成败。
 	RecordLlmCall(ctx context.Context, in *RecordLlmCallRequest, opts ...grpc.CallOption) (*RecordLlmCallResponse, error)
+	// 读取渐进式提示（L1~L5）所需的已发布题目版本、预置提示、标程与最近失败提交上下文。
+	GetHintContext(ctx context.Context, in *GetHintContextRequest, opts ...grpc.CallOption) (*GetHintContextResponse, error)
 }
 
 type internalAgentCoreServiceClient struct {
@@ -63,6 +66,16 @@ func (c *internalAgentCoreServiceClient) RecordLlmCall(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *internalAgentCoreServiceClient) GetHintContext(ctx context.Context, in *GetHintContextRequest, opts ...grpc.CallOption) (*GetHintContextResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetHintContextResponse)
+	err := c.cc.Invoke(ctx, InternalAgentCoreService_GetHintContext_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalAgentCoreServiceServer is the server API for InternalAgentCoreService service.
 // All implementations must embed UnimplementedInternalAgentCoreServiceServer
 // for forward compatibility.
@@ -73,6 +86,8 @@ type InternalAgentCoreServiceServer interface {
 	GetDiagnosisContext(context.Context, *GetDiagnosisContextRequest) (*GetDiagnosisContextResponse, error)
 	// 记录单次 LLM 调用的成本、耗时与成败。
 	RecordLlmCall(context.Context, *RecordLlmCallRequest) (*RecordLlmCallResponse, error)
+	// 读取渐进式提示（L1~L5）所需的已发布题目版本、预置提示、标程与最近失败提交上下文。
+	GetHintContext(context.Context, *GetHintContextRequest) (*GetHintContextResponse, error)
 	mustEmbedUnimplementedInternalAgentCoreServiceServer()
 }
 
@@ -88,6 +103,9 @@ func (UnimplementedInternalAgentCoreServiceServer) GetDiagnosisContext(context.C
 }
 func (UnimplementedInternalAgentCoreServiceServer) RecordLlmCall(context.Context, *RecordLlmCallRequest) (*RecordLlmCallResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RecordLlmCall not implemented")
+}
+func (UnimplementedInternalAgentCoreServiceServer) GetHintContext(context.Context, *GetHintContextRequest) (*GetHintContextResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetHintContext not implemented")
 }
 func (UnimplementedInternalAgentCoreServiceServer) mustEmbedUnimplementedInternalAgentCoreServiceServer() {
 }
@@ -147,6 +165,24 @@ func _InternalAgentCoreService_RecordLlmCall_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalAgentCoreService_GetHintContext_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetHintContextRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAgentCoreServiceServer).GetHintContext(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAgentCoreService_GetHintContext_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAgentCoreServiceServer).GetHintContext(ctx, req.(*GetHintContextRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalAgentCoreService_ServiceDesc is the grpc.ServiceDesc for InternalAgentCoreService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -162,13 +198,19 @@ var InternalAgentCoreService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "RecordLlmCall",
 			Handler:    _InternalAgentCoreService_RecordLlmCall_Handler,
 		},
+		{
+			MethodName: "GetHintContext",
+			Handler:    _InternalAgentCoreService_GetHintContext_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "agent/v1/agent.proto",
 }
 
 const (
-	AgentService_DiagnoseWa_FullMethodName = "/agent.v1.AgentService/DiagnoseWa"
+	AgentService_DiagnoseWa_FullMethodName       = "/agent.v1.AgentService/DiagnoseWa"
+	AgentService_GetUserHintState_FullMethodName = "/agent.v1.AgentService/GetUserHintState"
+	AgentService_UnlockUserHint_FullMethodName   = "/agent.v1.AgentService/UnlockUserHint"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -179,6 +221,10 @@ const (
 type AgentServiceClient interface {
 	// 对用户指定的一次 WA 提交执行多轮工具对拍诊断。
 	DiagnoseWa(ctx context.Context, in *DiagnoseWaRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DiagnoseWaResponse], error)
+	// 查询当前用户在指定题目当前版本下的 L1~L5 渐进式提示状态。
+	GetUserHintState(ctx context.Context, in *GetUserHintStateRequest, opts ...grpc.CallOption) (*GetUserHintStateResponse, error)
+	// 按确定性状态机解锁或刷新 L1~L5 渐进式提示。
+	UnlockUserHint(ctx context.Context, in *UnlockUserHintRequest, opts ...grpc.CallOption) (*UnlockUserHintResponse, error)
 }
 
 type agentServiceClient struct {
@@ -208,6 +254,26 @@ func (c *agentServiceClient) DiagnoseWa(ctx context.Context, in *DiagnoseWaReque
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentService_DiagnoseWaClient = grpc.ServerStreamingClient[DiagnoseWaResponse]
 
+func (c *agentServiceClient) GetUserHintState(ctx context.Context, in *GetUserHintStateRequest, opts ...grpc.CallOption) (*GetUserHintStateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetUserHintStateResponse)
+	err := c.cc.Invoke(ctx, AgentService_GetUserHintState_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) UnlockUserHint(ctx context.Context, in *UnlockUserHintRequest, opts ...grpc.CallOption) (*UnlockUserHintResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UnlockUserHintResponse)
+	err := c.cc.Invoke(ctx, AgentService_UnlockUserHint_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServiceServer is the server API for AgentService service.
 // All implementations must embed UnimplementedAgentServiceServer
 // for forward compatibility.
@@ -216,6 +282,10 @@ type AgentService_DiagnoseWaClient = grpc.ServerStreamingClient[DiagnoseWaRespon
 type AgentServiceServer interface {
 	// 对用户指定的一次 WA 提交执行多轮工具对拍诊断。
 	DiagnoseWa(*DiagnoseWaRequest, grpc.ServerStreamingServer[DiagnoseWaResponse]) error
+	// 查询当前用户在指定题目当前版本下的 L1~L5 渐进式提示状态。
+	GetUserHintState(context.Context, *GetUserHintStateRequest) (*GetUserHintStateResponse, error)
+	// 按确定性状态机解锁或刷新 L1~L5 渐进式提示。
+	UnlockUserHint(context.Context, *UnlockUserHintRequest) (*UnlockUserHintResponse, error)
 	mustEmbedUnimplementedAgentServiceServer()
 }
 
@@ -228,6 +298,12 @@ type UnimplementedAgentServiceServer struct{}
 
 func (UnimplementedAgentServiceServer) DiagnoseWa(*DiagnoseWaRequest, grpc.ServerStreamingServer[DiagnoseWaResponse]) error {
 	return status.Error(codes.Unimplemented, "method DiagnoseWa not implemented")
+}
+func (UnimplementedAgentServiceServer) GetUserHintState(context.Context, *GetUserHintStateRequest) (*GetUserHintStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetUserHintState not implemented")
+}
+func (UnimplementedAgentServiceServer) UnlockUserHint(context.Context, *UnlockUserHintRequest) (*UnlockUserHintResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UnlockUserHint not implemented")
 }
 func (UnimplementedAgentServiceServer) mustEmbedUnimplementedAgentServiceServer() {}
 func (UnimplementedAgentServiceServer) testEmbeddedByValue()                      {}
@@ -261,13 +337,58 @@ func _AgentService_DiagnoseWa_Handler(srv interface{}, stream grpc.ServerStream)
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentService_DiagnoseWaServer = grpc.ServerStreamingServer[DiagnoseWaResponse]
 
+func _AgentService_GetUserHintState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetUserHintStateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).GetUserHintState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_GetUserHintState_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).GetUserHintState(ctx, req.(*GetUserHintStateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_UnlockUserHint_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnlockUserHintRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).UnlockUserHint(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_UnlockUserHint_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).UnlockUserHint(ctx, req.(*UnlockUserHintRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentService_ServiceDesc is the grpc.ServiceDesc for AgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var AgentService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "agent.v1.AgentService",
 	HandlerType: (*AgentServiceServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetUserHintState",
+			Handler:    _AgentService_GetUserHintState_Handler,
+		},
+		{
+			MethodName: "UnlockUserHint",
+			Handler:    _AgentService_UnlockUserHint_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "DiagnoseWa",

@@ -1239,7 +1239,7 @@ var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x14agent/v1/agent.proto\x12\bagent.v1\x1a\x1esubmission/v1/submission.proto\"Z\n" +
+	"\x14agent/v1/agent.proto\x12\bagent.v1\x1a\x13agent/v1/hint.proto\x1a\x1esubmission/v1/submission.proto\"Z\n" +
 	"\x1aGetDiagnosisContextRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12#\n" +
 	"\rsubmission_id\x18\x02 \x01(\tR\fsubmissionId\"k\n" +
@@ -1361,13 +1361,16 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"case_trial\x18\x02 \x01(\v2\x1a.agent.v1.CompareCaseTrialH\x00R\tcaseTrial\x122\n" +
 	"\x06result\x18\x03 \x01(\v2\x18.agent.v1.DiagnoseResultH\x00R\x06result\x12=\n" +
 	"\fverify_trial\x18\x04 \x01(\v2\x18.agent.v1.VerifyFixTrialH\x00R\vverifyTrialB\a\n" +
-	"\x05event2\xd0\x01\n" +
+	"\x05event2\xa5\x02\n" +
 	"\x18InternalAgentCoreService\x12b\n" +
 	"\x13GetDiagnosisContext\x12$.agent.v1.GetDiagnosisContextRequest\x1a%.agent.v1.GetDiagnosisContextResponse\x12P\n" +
-	"\rRecordLlmCall\x12\x1e.agent.v1.RecordLlmCallRequest\x1a\x1f.agent.v1.RecordLlmCallResponse2Y\n" +
+	"\rRecordLlmCall\x12\x1e.agent.v1.RecordLlmCallRequest\x1a\x1f.agent.v1.RecordLlmCallResponse\x12S\n" +
+	"\x0eGetHintContext\x12\x1f.agent.v1.GetHintContextRequest\x1a .agent.v1.GetHintContextResponse2\x89\x02\n" +
 	"\fAgentService\x12I\n" +
 	"\n" +
-	"DiagnoseWa\x12\x1b.agent.v1.DiagnoseWaRequest\x1a\x1c.agent.v1.DiagnoseWaResponse0\x01B,Z*github.com/hualinli/leetgo/api/agent/v1;v1b\x06proto3"
+	"DiagnoseWa\x12\x1b.agent.v1.DiagnoseWaRequest\x1a\x1c.agent.v1.DiagnoseWaResponse0\x01\x12Y\n" +
+	"\x10GetUserHintState\x12!.agent.v1.GetUserHintStateRequest\x1a\".agent.v1.GetUserHintStateResponse\x12S\n" +
+	"\x0eUnlockUserHint\x12\x1f.agent.v1.UnlockUserHintRequest\x1a .agent.v1.UnlockUserHintResponseB,Z*github.com/hualinli/leetgo/api/agent/v1;v1b\x06proto3"
 
 var (
 	file_agent_v1_agent_proto_rawDescOnce sync.Once
@@ -1396,6 +1399,12 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(*DiagnoseResult)(nil),              // 10: agent.v1.DiagnoseResult
 	(*DiagnoseWaResponse)(nil),          // 11: agent.v1.DiagnoseWaResponse
 	(*v1.FailedCase)(nil),               // 12: submission.v1.FailedCase
+	(*GetHintContextRequest)(nil),       // 13: agent.v1.GetHintContextRequest
+	(*GetUserHintStateRequest)(nil),     // 14: agent.v1.GetUserHintStateRequest
+	(*UnlockUserHintRequest)(nil),       // 15: agent.v1.UnlockUserHintRequest
+	(*GetHintContextResponse)(nil),      // 16: agent.v1.GetHintContextResponse
+	(*GetUserHintStateResponse)(nil),    // 17: agent.v1.GetUserHintStateResponse
+	(*UnlockUserHintResponse)(nil),      // 18: agent.v1.UnlockUserHintResponse
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	12, // 0: agent.v1.GetDiagnosisContextResponse.failed_case:type_name -> submission.v1.FailedCase
@@ -1407,12 +1416,18 @@ var file_agent_v1_agent_proto_depIdxs = []int32{
 	7,  // 6: agent.v1.DiagnoseWaResponse.verify_trial:type_name -> agent.v1.VerifyFixTrial
 	0,  // 7: agent.v1.InternalAgentCoreService.GetDiagnosisContext:input_type -> agent.v1.GetDiagnosisContextRequest
 	3,  // 8: agent.v1.InternalAgentCoreService.RecordLlmCall:input_type -> agent.v1.RecordLlmCallRequest
-	5,  // 9: agent.v1.AgentService.DiagnoseWa:input_type -> agent.v1.DiagnoseWaRequest
-	2,  // 10: agent.v1.InternalAgentCoreService.GetDiagnosisContext:output_type -> agent.v1.GetDiagnosisContextResponse
-	4,  // 11: agent.v1.InternalAgentCoreService.RecordLlmCall:output_type -> agent.v1.RecordLlmCallResponse
-	11, // 12: agent.v1.AgentService.DiagnoseWa:output_type -> agent.v1.DiagnoseWaResponse
-	10, // [10:13] is the sub-list for method output_type
-	7,  // [7:10] is the sub-list for method input_type
+	13, // 9: agent.v1.InternalAgentCoreService.GetHintContext:input_type -> agent.v1.GetHintContextRequest
+	5,  // 10: agent.v1.AgentService.DiagnoseWa:input_type -> agent.v1.DiagnoseWaRequest
+	14, // 11: agent.v1.AgentService.GetUserHintState:input_type -> agent.v1.GetUserHintStateRequest
+	15, // 12: agent.v1.AgentService.UnlockUserHint:input_type -> agent.v1.UnlockUserHintRequest
+	2,  // 13: agent.v1.InternalAgentCoreService.GetDiagnosisContext:output_type -> agent.v1.GetDiagnosisContextResponse
+	4,  // 14: agent.v1.InternalAgentCoreService.RecordLlmCall:output_type -> agent.v1.RecordLlmCallResponse
+	16, // 15: agent.v1.InternalAgentCoreService.GetHintContext:output_type -> agent.v1.GetHintContextResponse
+	11, // 16: agent.v1.AgentService.DiagnoseWa:output_type -> agent.v1.DiagnoseWaResponse
+	17, // 17: agent.v1.AgentService.GetUserHintState:output_type -> agent.v1.GetUserHintStateResponse
+	18, // 18: agent.v1.AgentService.UnlockUserHint:output_type -> agent.v1.UnlockUserHintResponse
+	13, // [13:19] is the sub-list for method output_type
+	7,  // [7:13] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -1423,6 +1438,7 @@ func file_agent_v1_agent_proto_init() {
 	if File_agent_v1_agent_proto != nil {
 		return
 	}
+	file_agent_v1_hint_proto_init()
 	file_agent_v1_agent_proto_msgTypes[11].OneofWrappers = []any{
 		(*DiagnoseWaResponse_Progress)(nil),
 		(*DiagnoseWaResponse_CaseTrial)(nil),

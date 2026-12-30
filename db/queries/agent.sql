@@ -79,3 +79,39 @@ VALUES (
     sqlc.arg(error_message)
 )
 RETURNING *;
+
+-- name: GetPublishedProblemHintMeta :one
+SELECT p.id AS problem_id,
+       p.slug,
+       p.title,
+       p.difficulty,
+       p.tags,
+       v.id AS problem_version_id,
+       v.statement_md,
+       v.time_limit_ms,
+       v.memory_limit_kb
+FROM problem p
+JOIN problem_version v ON v.id = p.current_version_id
+WHERE p.slug = $1 AND p.status = 'published';
+
+-- name: ListProblemVersionHints :many
+SELECT level, content
+FROM problem_hint
+WHERE problem_version_id = $1
+ORDER BY level ASC;
+
+-- name: GetLatestFailedSubmissionForVersion :one
+SELECT lang,
+       mode,
+       code,
+       COALESCE(verdict, '')::text AS verdict,
+       COALESCE(compile_output, '')::text AS compile_output,
+       failed_case
+FROM submission
+WHERE user_id = $1
+  AND problem_version_id = $2
+  AND state = 'judged'
+  AND verdict IS NOT NULL
+  AND verdict <> 'AC'
+ORDER BY created_at DESC, id DESC
+LIMIT 1;
