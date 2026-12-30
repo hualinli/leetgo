@@ -288,19 +288,13 @@ func TestPipelineRepairLoopRecoversFromS4Mismatch(t *testing.T) {
 			case 3:
 				return sampleCasesJSON(), nil
 			case 4:
-				if !strings.Contains(msgs[1].Content, "双解对拍") {
-					t.Errorf("round 1 S1 missing S4 failure feedback: %s", msgs[1].Content)
-				}
-				return sampleContractJSON(), nil
-			case 5:
-				if !strings.Contains(msgs[1].Content, "双解对拍") {
-					t.Errorf("round 1 S2 missing S4 failure feedback: %s", msgs[1].Content)
+				// 定向修复：S4 双解不一致直接回到 S2，且携带上次出错的 Go 代码，不再重跑 S1 和 S3。
+				if !strings.Contains(msgs[1].Content, "双解对拍") || !strings.Contains(msgs[1].Content, "BUGGY_OPT") {
+					t.Errorf("round 1 S2 missing S4 failure feedback or previous code: %s", msgs[1].Content)
 				}
 				return sampleSolutionsJSON("FIXED_OPT"), nil
-			case 6:
-				return sampleCasesJSON(), nil
 			default:
-				return "", fmt.Errorf("unexpected call %d", call)
+				return "", fmt.Errorf("unexpected call %d (expected surgical repair to skip S1/S3)", call)
 			}
 		},
 	}
@@ -338,19 +332,151 @@ func TestPipelineRepairLoopRecoversFromS4Mismatch(t *testing.T) {
 	if st.FinalStatus != "ready_for_review" || st.RepairRound != 1 {
 		t.Fatalf("expected ready_for_review after 1 repair round, got status=%q rounds=%d", st.FinalStatus, st.RepairRound)
 	}
+	if authorLLM.calls != 4 {
+		t.Fatalf("expected 4 author LLM calls with surgical S2 repair, got %d", authorLLM.calls)
+	}
+}
+
+func TestPipelineSurgicalRepairS3AndPresetSlug(t *testing.T) {
+	t.Run("S3 generator OLE repairs S3 directly without rerunning S1/S2", func(t *testing.T) {
+		authorLLM := &fakeChatModel{
+			handler: func(call int, msgs []*schema.Message) (string, error) {
+				switch call {
+				case 1:
+					return sampleContractJSON(), nil
+				case 2:
+					return sampleSolutionsJSON("GOOD_OPT"), nil
+				case 3:
+					b, _ := json.Marshal(casesOutput{
+						SampleInputs:    []string{"2\n1 2\n"},
+						EdgeInputs:      []string{"1\n0\n"},
+						GeneratorPython: "GEN_V1_OLE",
+					})
+					return string(b), nil
+				case 4:
+					if !strings.Contains(msgs[1].Content, "GEN_V1_OLE") || !strings.Contains(msgs[1].Content, "OLE") {
+						t.Errorf("round 1 S3 missing previous generator or OLE detail: %s", msgs[1].Content)
+					}
+					b, _ := json.Marshal(casesOutput{
+						SampleInputs:    []string{"2\n1 2\n"},
+						EdgeInputs:      []string{"1\n0\n"},
+						GeneratorPython: "GEN_V2_OK",
+					})
+					return string(b), nil
+				default:
+					return "", fmt.Errorf("unexpected call %d", call)
+				}
+			},
+		}
+		blindLLM := &fakeChatModel{handler: func(_ int, _ []*schema.Message) (string, error) { return sampleBlindJSON(), nil }}
+		sb := &fakeSandbox{
+			executeFn: func(source, input string) (judge.Result, error) {
+				if source == "GEN_V1_OLE" && strings.HasPrefix(input, "large") {
+					return judge.Result{Verdict: "OLE"}, nil
+				}
+				return judge.Result{Verdict: "OK", Stdout: strings.TrimSpace(input) + "\n"}, nil
+			},
+			compileFn: func(_, _ string) (agent.Program, judge.Result, error) {
+				return &fakeProgram{runFn: func(input string) judge.Result {
+					return judge.Result{Verdict: "OK", Stdout: sumInputAnswer(input)}
+				}}, judge.Result{Verdict: "OK"}, nil
+			},
+			judgeFn: func(req judge.Request) (judge.Report, error) {
+				return judge.Report{Verdict: "AC", PassedCases: int32(len(req.Cases)), TotalCases: int32(len(req.Cases))}, nil
+			},
+		}
+
+		p, err := NewPipeline(nil, nil, sb, authorLLM, blindLLM, Config{MaxRepairRounds: 2})
+		if err != nil {
+			t.Fatalf("NewPipeline: %v", err)
+		}
+		st, err := p.Run(context.Background(), &agentv1.AuthoringJob{
+			Id:         "job-s3-repair",
+			Prompt:     "test",
+			ExtraNotes: "preset_slug: linked-list-cycle-ii\n注意环入口下标",
+		})
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if st.FinalStatus != "ready_for_review" || st.RepairRound != 1 || authorLLM.calls != 4 {
+			t.Fatalf("unexpected state: status=%q round=%d calls=%d", st.FinalStatus, st.RepairRound, authorLLM.calls)
+		}
+		if st.buildDraft().GetSlug() != "linked-list-cycle-ii" {
+			t.Fatalf("expected preset slug linked-list-cycle-ii, got %q", st.buildDraft().GetSlug())
+		}
+	})
+
+	t.Run("S4 Python brute TLE routes to S3 to shrink cases", func(t *testing.T) {
+		authorLLM := &fakeChatModel{
+			handler: func(call int, _ []*schema.Message) (string, error) {
+				switch call {
+				case 1:
+					return sampleContractJSON(), nil
+				case 2:
+					return sampleSolutionsJSON("GOOD_OPT"), nil
+				case 3:
+					b, _ := json.Marshal(casesOutput{
+						SampleInputs:    []string{"2\n1 2\n"},
+						EdgeInputs:      []string{"BIG_EDGE\n"},
+						GeneratorPython: "GEN_V1",
+					})
+					return string(b), nil
+				case 4:
+					b, _ := json.Marshal(casesOutput{
+						SampleInputs:    []string{"2\n1 2\n"},
+						EdgeInputs:      []string{"1\n0\n"},
+						GeneratorPython: "GEN_V2",
+					})
+					return string(b), nil
+				default:
+					return "", fmt.Errorf("unexpected call %d", call)
+				}
+			},
+		}
+		blindLLM := &fakeChatModel{handler: func(_ int, _ []*schema.Message) (string, error) { return sampleBlindJSON(), nil }}
+		sb := &fakeSandbox{
+			executeFn: func(_, input string) (judge.Result, error) {
+				return judge.Result{Verdict: "OK", Stdout: strings.TrimSpace(input) + "\n"}, nil
+			},
+			compileFn: func(language, _ string) (agent.Program, judge.Result, error) {
+				return &fakeProgram{runFn: func(input string) judge.Result {
+					if language == "python" && strings.Contains(input, "BIG_EDGE") {
+						return judge.Result{Verdict: "TLE"}
+					}
+					return judge.Result{Verdict: "OK", Stdout: sumInputAnswer(input)}
+				}}, judge.Result{Verdict: "OK"}, nil
+			},
+			judgeFn: func(req judge.Request) (judge.Report, error) {
+				return judge.Report{Verdict: "AC", PassedCases: int32(len(req.Cases)), TotalCases: int32(len(req.Cases))}, nil
+			},
+		}
+
+		p, err := NewPipeline(nil, nil, sb, authorLLM, blindLLM, Config{MaxRepairRounds: 2})
+		if err != nil {
+			t.Fatalf("NewPipeline: %v", err)
+		}
+		st, err := p.Run(context.Background(), &agentv1.AuthoringJob{Id: "job-tle-repair", Prompt: "test"})
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if st.FinalStatus != "ready_for_review" || st.RepairRound != 1 || authorLLM.calls != 4 {
+			t.Fatalf("unexpected state: status=%q round=%d calls=%d", st.FinalStatus, st.RepairRound, authorLLM.calls)
+		}
+	})
 }
 
 func TestPipelineExhaustedS4FailsAndExhaustedS6NeedsReview(t *testing.T) {
 	t.Run("S4 exhausted -> failed", func(t *testing.T) {
 		authorLLM := &fakeChatModel{
 			handler: func(call int, _ []*schema.Message) (string, error) {
-				switch (call - 1) % 3 {
-				case 0:
-					return sampleContractJSON(), nil
+				switch call {
 				case 1:
-					return sampleSolutionsJSON("BUGGY_OPT"), nil
-				default:
+					return sampleContractJSON(), nil
+				case 3:
 					return sampleCasesJSON(), nil
+				default:
+					// call 2 (round 0 S2), call 4 (round 1 surgical S2), call 5 (round 2 surgical S2)
+					return sampleSolutionsJSON("BUGGY_OPT"), nil
 				}
 			},
 		}

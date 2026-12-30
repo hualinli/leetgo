@@ -73,6 +73,8 @@ type contractOutput struct {
 	Title         string   `json:"title"`
 	Difficulty    int32    `json:"difficulty"`
 	Tags          []string `json:"tags"`
+	Archetype     string   `json:"archetype,omitempty"`
+	BruteMaxN     int32    `json:"brute_max_n,omitempty"`
 	StatementMD   string   `json:"statement_md"`
 	InputFormat   string   `json:"input_format"`
 	OutputFormat  string   `json:"output_format"`
@@ -105,6 +107,8 @@ type PipelineState struct {
 
 	StartedAt         time.Time
 	RepairRound       int32
+	RepairTarget      string
+	ReuseCases        bool
 	FailureStage      string
 	FailureDetail     string
 	LastFailureStage  string

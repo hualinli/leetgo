@@ -140,14 +140,28 @@ func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState
 		return nil, err
 	}
 
-	if err := g.AddEdge(nodeRepair, nodeS1Contract); err != nil {
+	repairBranch := compose.NewGraphBranch(func(_ context.Context, st *PipelineState) (string, error) {
+		switch st.RepairTarget {
+		case nodeS2Solutions:
+			return nodeS2Solutions, nil
+		case nodeS3Cases:
+			return nodeS3Cases, nil
+		default:
+			return nodeS1Contract, nil
+		}
+	}, map[string]bool{
+		nodeS1Contract:  true,
+		nodeS2Solutions: true,
+		nodeS3Cases:     true,
+	})
+	if err := g.AddBranch(nodeRepair, repairBranch); err != nil {
 		return nil, err
 	}
 	if err := g.AddEdge(nodeFinalize, compose.END); err != nil {
 		return nil, err
 	}
 
-	return g.Compile(context.Background(), compose.WithMaxRunSteps(30))
+	return g.Compile(context.Background(), compose.WithMaxRunSteps(40))
 }
 
 // Run 执行整条自动化出题流水线并返回最终状态（含草稿、验证报告与分级终态）。
@@ -189,7 +203,11 @@ func (p *Pipeline) runS1Contract(ctx context.Context, st *PipelineState) (*Pipel
 		return st, nil
 	}
 
-	out.Slug = sanitizeSlug(out.Slug, st.Job.GetId())
+	if preset := extractPresetSlug(st.Job.GetExtraNotes()); preset != "" {
+		out.Slug = sanitizeSlug(preset, st.Job.GetId())
+	} else {
+		out.Slug = sanitizeSlug(out.Slug, st.Job.GetId())
+	}
 	if out.Difficulty < 1 || out.Difficulty > 3 {
 		out.Difficulty = int32(st.Job.GetDifficulty())
 		if out.Difficulty < 1 || out.Difficulty > 3 {
@@ -205,8 +223,18 @@ func (p *Pipeline) runS1Contract(ctx context.Context, st *PipelineState) (*Pipel
 	if len(out.Tags) == 0 {
 		out.Tags = st.Job.GetTags()
 	}
+	if strings.TrimSpace(out.Archetype) == "" {
+		out.Archetype = "standard"
+	}
+	if out.BruteMaxN < 4 {
+		out.BruteMaxN = 15
+	} else if out.BruteMaxN > 200 {
+		out.BruteMaxN = 200
+	}
 
 	contractRaw, _ := json.Marshal(map[string]any{
+		"archetype":     out.Archetype,
+		"brute_max_n":   out.BruteMaxN,
 		"input_format":  out.InputFormat,
 		"output_format": out.OutputFormat,
 		"constraints":   out.Constraints,
@@ -255,6 +283,13 @@ func (p *Pipeline) runS3Cases(ctx context.Context, st *PipelineState) (*Pipeline
 		return st, nil
 	}
 	started := time.Now()
+	// 当仅定向修复 S2 代码时，直接复用已生成通过自检的测试数据进入 S4 对拍，省去冗余生成开销。
+	if st.ReuseCases && st.RawCases != nil && len(st.SmallGenInputs) > 0 && len(st.LargeGenInputs) > 0 {
+		st.ReuseCases = false
+		st.addStage(nodeS3Cases, "ok", "复用已有测试数据进行定向复测", started)
+		return st, nil
+	}
+	st.ReuseCases = false
 	p.reportProgress(ctx, st, nodeS3Cases)
 
 	raw, err := p.callLLM(ctx, st, p.authorLLM, p.cfg.ModelName, "authoring_s3", s3CasesSystemPrompt(), s3CasesUserPrompt(st))
@@ -269,9 +304,11 @@ func (p *Pipeline) runS3Cases(ctx context.Context, st *PipelineState) (*Pipeline
 		st.addStage(nodeS3Cases, "failed", st.FailureDetail, started)
 		return st, nil
 	}
+	out.SampleInputs = filterNonEmptyInputs(out.SampleInputs)
+	out.EdgeInputs = filterNonEmptyInputs(out.EdgeInputs)
 	if len(out.SampleInputs) == 0 {
 		st.FailureStage = nodeS3Cases
-		st.FailureDetail = "S3 未提供任何公开样例输入"
+		st.FailureDetail = "S3 未提供任何非空公开样例输入"
 		st.addStage(nodeS3Cases, "failed", st.FailureDetail, started)
 		return st, nil
 	}
@@ -281,6 +318,8 @@ func (p *Pipeline) runS3Cases(ctx context.Context, st *PipelineState) (*Pipeline
 		st.addStage(nodeS3Cases, "failed", st.FailureDetail, started)
 		return st, nil
 	}
+	// 先保存本轮草稿，便于生成器失败触发 S3 定向修复时回显上一轮脚本。
+	st.RawCases = &out
 
 	// 在 go-judge 沙箱中执行 LLM 生成的固定种子 Python 生成器（遵守不变量 I1）。
 	smallInputs := make([]string, 0, 4)
@@ -570,9 +609,41 @@ func (p *Pipeline) runPrepareRepair(ctx context.Context, st *PipelineState) (*Pi
 	st.FailureDetail = ""
 	st.S4Passed = false
 	st.S6BlindPassed = false
+	st.ReuseCases = false
+	st.RepairTarget = chooseRepairTarget(st)
+	if st.RepairTarget == nodeS2Solutions && st.RawCases != nil && len(st.SmallGenInputs) > 0 && len(st.LargeGenInputs) > 0 {
+		st.ReuseCases = true
+	}
 	p.reportProgress(ctx, st, "repairing")
-	st.addStage(nodeRepair, "ok", fmt.Sprintf("触发第 %d 轮回环修复，源自 %s", st.RepairRound, st.LastFailureStage), started)
+	st.addStage(nodeRepair, "ok", fmt.Sprintf("第 %d 轮定向修复: %s → %s (reuse_cases=%v)", st.RepairRound, st.LastFailureStage, st.RepairTarget, st.ReuseCases), started)
 	return st, nil
+}
+
+// chooseRepairTarget 按失败阶段与原因决定最小回退起点，避免单点出错重跑全链路。
+func chooseRepairTarget(st *PipelineState) string {
+	if st.Contract == nil {
+		return nodeS1Contract
+	}
+	switch st.LastFailureStage {
+	case nodeS1Contract, nodeS6BlindSolve:
+		return nodeS1Contract
+	case nodeS2Solutions:
+		return nodeS2Solutions
+	case nodeS3Cases:
+		if st.Solutions == nil {
+			return nodeS2Solutions
+		}
+		return nodeS3Cases
+	case nodeS4Verify:
+		detail := st.LastFailureDetail
+		if strings.Contains(detail, "合并用例总大小") ||
+			(strings.Contains(detail, "Python 暴力解") && (strings.Contains(detail, "verdict=TLE") || strings.Contains(detail, "verdict=MLE"))) {
+			return nodeS3Cases
+		}
+		return nodeS2Solutions
+	default:
+		return nodeS1Contract
+	}
 }
 
 func (p *Pipeline) runFinalize(_ context.Context, st *PipelineState) (*PipelineState, error) {
@@ -685,6 +756,28 @@ func sanitizeSlug(raw, jobID string) string {
 		s = "ai-problem-" + suffix
 	}
 	return s
+}
+
+func extractPresetSlug(extraNotes string) string {
+	for _, line := range strings.Split(extraNotes, "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(strings.ToLower(line), "preset_slug:"); ok {
+			if slug := strings.TrimSpace(rest); slug != "" {
+				return slug
+			}
+		}
+	}
+	return ""
+}
+
+func filterNonEmptyInputs(inputs []string) []string {
+	out := make([]string, 0, len(inputs))
+	for _, in := range inputs {
+		if strings.TrimSpace(in) != "" {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 func truncateText(s string, maxBytes int) string {
