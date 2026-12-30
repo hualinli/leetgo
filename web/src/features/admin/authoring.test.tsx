@@ -82,11 +82,34 @@ it('creates an authoring job, previews report/draft, loads into editor, publishe
   let currentJob = structuredClone(sampleReadyJob)
   const publishBodies: unknown[] = []
   const createBodies: unknown[] = []
+  const batchBodies: unknown[] = []
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url === '/v1/admin/access') return json({})
     if (url.startsWith('/v1/admin/problems')) return json({ problems: [] })
+    if (url === '/v1/admin/authoring/presets' && (!init?.method || init.method === 'GET')) {
+      return json({
+        presets: [
+          {
+            rank: 1, slug: 'two-sum', title: '两数之和', category: '哈希',
+            difficulty: 'DIFFICULTY_EASY', archetype: 'standard', prompt: '两数之和',
+            existingProblemSlug: 'two-sum',
+          },
+          {
+            rank: 35, slug: 'lru-cache', title: 'LRU 缓存', category: '链表',
+            difficulty: 'DIFFICULTY_MEDIUM', archetype: 'design', prompt: 'LRU 缓存',
+          },
+        ],
+      })
+    }
+    if (url === '/v1/admin/authoring/presets/batch' && init?.method === 'POST') {
+      batchBodies.push(JSON.parse(String(init.body)))
+      return json({
+        createdJobs: [{ id: currentJob.id, prompt: 'LRU 缓存', status: 'queued' }],
+        skippedSlugs: ['two-sum'],
+      })
+    }
     if (url.startsWith('/v1/admin/authoring/jobs?') && (!init?.method || init.method === 'GET')) {
       return json({
         jobs: [{
@@ -147,6 +170,13 @@ it('creates an authoring job, previews report/draft, loads into editor, publishe
   await user.click(screen.getByRole('button', { name: '一键发布' }))
   expect(await screen.findByText(/已一键发布新题/)).toBeInTheDocument()
   expect(publishBodies[0]).toEqual({ slug: 'custom-window' })
+
+  // 测试 Hot 100 榜单模板批量投递
+  await user.click(screen.getByRole('tab', { name: 'Hot 100 榜单模板' }))
+  expect(await screen.findByText('LRU 缓存')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '一键生成全部缺失 Hot 100' }))
+  expect(batchBodies).toEqual([{ all: true }])
+  expect(await screen.findByText(/已投递 1 道出题任务/)).toBeInTheDocument()
 
   // 重置为 ready_for_review 测试「废弃」与「载入出题表单微调」
   currentJob = structuredClone(sampleReadyJob)

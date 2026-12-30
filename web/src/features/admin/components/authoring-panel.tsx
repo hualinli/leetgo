@@ -22,6 +22,7 @@ import {
   type AuthoringJobStatus,
   type ProblemDifficulty,
 } from '../authoring'
+import { Hot100PresetPanel } from './hot100-preset-panel'
 import { problemTextControl } from './problem-content-fields'
 import type { ProblemDraft } from '../problem-draft'
 import { requireCurrentProblemSession, type PublishedProblem } from '../problem-mutations'
@@ -52,6 +53,7 @@ export function AuthoringPanel({
   const [extraNotes, setExtraNotes] = useState('')
   const [formError, setFormError] = useState<string>()
 
+  const [createMode, setCreateMode] = useState<'single' | 'hot100'>('single')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [selectedJobId, setSelectedJobId] = useState<string>()
   const [slugOverrides, setSlugOverrides] = useState<Record<string, string>>({})
@@ -150,6 +152,44 @@ export function AuthoringPanel({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="出题模式">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={createMode === 'single'}
+          onClick={() => setCreateMode('single')}
+          className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+            createMode === 'single'
+              ? 'bg-accent text-white'
+              : 'border border-line bg-panel text-muted hover:text-ink'
+          }`}
+        >
+          单题自定义生成
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={createMode === 'hot100'}
+          onClick={() => setCreateMode('hot100')}
+          className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+            createMode === 'hot100'
+              ? 'bg-accent text-white'
+              : 'border border-line bg-panel text-muted hover:text-ink'
+          }`}
+        >
+          Hot 100 榜单模板
+        </button>
+      </div>
+
+      {createMode === 'hot100' ? (
+        <Hot100PresetPanel
+          userId={userId}
+          onSelectJob={(jobId) => {
+            setStatusFilter('all')
+            setSelectedJobId(jobId)
+          }}
+        />
+      ) : (
       <section aria-labelledby="ai-authoring-create-title" className="rounded-xl border border-line bg-panel p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -229,6 +269,7 @@ export function AuthoringPanel({
           </div>
         </form>
       </section>
+      )}
 
       {publishedBanner && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent-line bg-accent-soft px-4 py-3 text-sm">

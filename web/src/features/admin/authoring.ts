@@ -109,6 +109,43 @@ export type PublishAuthoringJobResponse = {
   problem: PublishedProblem
 }
 
+export type AuthoringPreset = {
+  rank: number
+  slug: string
+  title: string
+  category: string
+  difficulty?: ProblemDifficulty
+  tags?: string[]
+  archetype?: string
+  prompt: string
+  extraNotes?: string
+  existingProblemSlug?: string
+  latestJobId?: string
+  latestJobStatus?: AuthoringJobStatus
+}
+
+export type CreateAuthoringPresetBatchInput = {
+  slugs?: string[]
+  category?: string
+  all?: boolean
+  includeExisting?: boolean
+  retryFailedOnly?: boolean
+}
+
+export type CreateAuthoringPresetBatchResponse = {
+  createdJobs?: AuthoringJobSummary[]
+  skippedSlugs?: string[]
+}
+
+export const authoringArchetypeLabels: Record<string, string> = {
+  standard: '标准',
+  linked_list: '链表',
+  tree: '树',
+  design: '设计',
+  multi_answer: '多解排序',
+  float: '浮点',
+}
+
 export const authoringStatusMeta: Record<AuthoringJobStatus, { label: string; badgeClass: string }> = {
   queued: { label: '排队中', badgeClass: 'bg-elevated text-muted' },
   running: { label: '生成中', badgeClass: 'bg-accent-soft text-accent' },
@@ -175,6 +212,20 @@ export function discardAuthoringJob(id: string) {
       body: {},
     },
   )
+}
+
+export function listAuthoringPresets(category?: string, signal?: AbortSignal) {
+  const params = new URLSearchParams()
+  if (category && category !== 'all') params.set('category', category)
+  const suffix = params.size ? `?${params}` : ''
+  return authorizedRequest<{ presets?: AuthoringPreset[] }>(`/v1/admin/authoring/presets${suffix}`, { signal })
+}
+
+export function createAuthoringPresetBatch(input: CreateAuthoringPresetBatchInput) {
+  return authorizedRequest<CreateAuthoringPresetBatchResponse>('/v1/admin/authoring/presets/batch', {
+    method: 'POST',
+    body: input,
+  })
 }
 
 export function authoringDraftToProblemDraft(draft: AuthoringDraft): ProblemDraft {
