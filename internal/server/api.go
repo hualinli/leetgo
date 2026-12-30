@@ -17,7 +17,7 @@ import (
 	submissiongateway "github.com/hualinli/leetgo/internal/submission/gateway"
 )
 
-func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, authoring *agentgateway.Authoring) *grpc.Server {
+func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, authoring *agentgateway.Authoring, hints *agentgateway.Hints) *grpc.Server {
 	opts := []grpc.ServerOption{grpc.Middleware(recovery.Recovery())}
 	if c.GetGrpc().GetAddr() != "" {
 		opts = append(opts, grpc.Address(c.GetGrpc().GetAddr()))
@@ -33,9 +33,12 @@ func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	if authoring != nil {
 		agentv1.RegisterAuthoringServiceServer(srv, authoring)
 	}
+	if hints != nil {
+		agentv1.RegisterHintServiceServer(srv, hints)
+	}
 	return srv
 }
-func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents, diagnoser *agentgateway.Diagnoser, authoring *agentgateway.Authoring) *http.Server {
+func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents, diagnoser *agentgateway.Diagnoser, authoring *agentgateway.Authoring, hints *agentgateway.Hints) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(recovery.Recovery()),
 		http.Filter(agentgateway.PreserveRequestContext, limitBody(maxRequestBodyBytes)),
@@ -56,6 +59,9 @@ func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	submissionv1.RegisterSubmissionServiceHTTPServer(srv, submissions)
 	if authoring != nil {
 		agentv1.RegisterAuthoringServiceHTTPServer(srv, authoring)
+	}
+	if hints != nil {
+		agentv1.RegisterHintServiceHTTPServer(srv, hints)
 	}
 	if events != nil {
 		srv.Route("").GET("/v1/submissions/{id}/events", events.Stream)

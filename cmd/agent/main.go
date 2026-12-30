@@ -102,10 +102,11 @@ func run() int {
 
 	runner := judge.NewRunnerWithSlots(judgeConn, goJudgeToken, pythonPath, sandboxSlots)
 	coreAgentClient := agentv1.NewInternalAgentCoreServiceClient(coreConn)
+	quota := agent.NewRedisQuota(redisClient, dailyQuota)
 	diagnoser := agent.NewDiagnoser(
 		coreAgentClient,
 		agent.NewJudgeSandboxAdapter(runner),
-		agent.NewRedisQuota(redisClient, dailyQuota),
+		quota,
 		chatModel,
 		agent.Config{
 			ModelName:       modelName,
@@ -118,6 +119,16 @@ func run() int {
 		submissionv1.NewInternalSubmissionServiceClient(coreConn),
 		runner,
 	).WithMemory(agent.NewRedisMemory(redisClient))
+
+	hinter := agent.NewHinter(
+		coreAgentClient,
+		agent.NewRedisHintStore(redisClient),
+		quota,
+		chatModel,
+		agent.HintConfig{
+			ModelName: modelName,
+		},
+	)
 
 	var wg sync.WaitGroup
 	if rabbitURL != "" {
@@ -158,7 +169,7 @@ func run() int {
 	}
 
 	grpcServer := grpc.NewServer()
-	agentv1.RegisterAgentServiceServer(grpcServer, agent.NewGRPCService(diagnoser))
+	agentv1.RegisterAgentServiceServer(grpcServer, agent.NewGRPCService(diagnoser).WithHinter(hinter))
 	healthSrv := health.NewServer()
 	healthSrv.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(grpcServer, healthSrv)

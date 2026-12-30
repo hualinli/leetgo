@@ -42,8 +42,8 @@ func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 	config := &conf.Server{}
 	runs := &gateway.Runs{}
 	submissions := &submissiongateway.Submissions{}
-	httpServer := NewAPIHTTPServer(config, auth, problems, runs, submissions, nil, nil, nil)
-	grpcServer := NewAPIGRPCServer(config, auth, problems, runs, submissions, nil)
+	httpServer := NewAPIHTTPServer(config, auth, problems, runs, submissions, nil, nil, nil, nil)
+	grpcServer := NewAPIGRPCServer(config, auth, problems, runs, submissions, nil, nil)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Server.Stop)
