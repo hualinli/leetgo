@@ -99,6 +99,7 @@ export function CodeEditor({
   restoreRequest,
   rerunRequest,
   onDirtySlotsChange,
+  onActiveCodeChange,
   onLoginRequired,
   onSubmissionCreated,
   onSubmissionJudged,
@@ -114,6 +115,7 @@ export function CodeEditor({
   restoreRequest?: CodeRestoreRequest | null
   rerunRequest?: CodeRerunRequest | null
   onDirtySlotsChange?: (dirty: Partial<Record<EditorSlot, boolean>>) => void
+  onActiveCodeChange?: (snapshot: { mode: ProblemMode; language: Language; source: string }) => void
   onLoginRequired: () => void
   onSubmissionCreated?: (receipt: SubmissionReceipt) => void
   onSubmissionJudged?: (receipt: SubmissionReceipt) => void
@@ -170,6 +172,10 @@ export function CodeEditor({
   const dirtyStdGo = sources['stdin_stdout:go'] !== cleanSources['stdin_stdout:go']
   const dirtyFnPy = sources['function:python'] !== cleanSources['function:python']
   const dirtyFnGo = sources['function:go'] !== cleanSources['function:go']
+
+  useEffect(() => {
+    onActiveCodeChange?.({ mode: activeMode, language, source })
+  }, [onActiveCodeChange, activeMode, language, source])
 
   const receipt = latestSubmissions[currentSlot]
   const isSystemError = Boolean(receipt && (receipt.state === 'failed' || receipt.verdict === 'SE'))

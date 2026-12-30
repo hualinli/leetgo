@@ -14,6 +14,7 @@ import { hasAnyCodeDraft } from '../code-draft'
 import type { CodeRerunRequest, CodeRestoreRequest, EditorSlot } from '../components/code-editor'
 import { ProblemMarkdown } from '../components/markdown'
 import { ProblemStatusBadge } from '../components/problem-status-badge'
+import { ProgressiveHintsPanel } from '../components/progressive-hints-panel'
 import type { Language } from '../components/source-editor'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
@@ -24,7 +25,7 @@ import { invalidateRecentProblems, useFavoriteProblems, useToggleFavoriteProblem
 
 const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
-type ProblemTab = 'statement' | 'submissions'
+type ProblemTab = 'statement' | 'hints' | 'submissions'
 
 const SPLIT_STORAGE_KEY = 'leetgo:problem-split'
 const DEFAULT_SPLIT = 40
@@ -71,6 +72,14 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const [rerunRequest, setRerunRequest] = useState<CodeRerunRequest | null>(null)
   const restoreCounterRef = useRef(0)
   const rerunCounterRef = useRef(0)
+  const codeSnapshotRef = useRef<{ mode: ProblemMode; language: Language; source: string }>({
+    mode: 'stdin_stdout',
+    language: 'python',
+    source: '',
+  })
+  const handleActiveCodeChange = useCallback((snap: { mode: ProblemMode; language: Language; source: string }) => {
+    codeSnapshotRef.current = snap
+  }, [])
   const [previousSlug, setPreviousSlug] = useState(problem.slug)
   if (previousSlug !== problem.slug) {
     setPreviousSlug(problem.slug)
@@ -294,6 +303,14 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               题目描述
             </TabButton>
             <TabButton
+              id="problem-view-hints"
+              panelId="problem-panel-hints"
+              selected={activeTab === 'hints'}
+              onClick={() => selectTab('hints')}
+            >
+              渐进提示
+            </TabButton>
+            <TabButton
               id="problem-view-submissions"
               panelId="problem-panel-submissions"
               selected={activeTab === 'submissions'}
@@ -303,7 +320,17 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             </TabButton>
           </div>
 
-          {activeTab === 'submissions' ? (
+          {activeTab === 'hints' ? (
+            <div role="tabpanel" id="problem-panel-hints" aria-labelledby="problem-view-hints">
+              <ProgressiveHintsPanel
+                key={tabKey}
+                slug={problem.slug}
+                accountId={accountId}
+                getCodeSnapshot={() => codeSnapshotRef.current}
+                onLoginRequired={openLogin}
+              />
+            </div>
+          ) : activeTab === 'submissions' ? (
             <div role="tabpanel" id="problem-panel-submissions" aria-labelledby="problem-view-submissions">
               <SubmissionHistoryPanel
                 key={tabKey}
@@ -373,6 +400,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               restoreRequest={restoreRequest}
               rerunRequest={rerunRequest}
               onDirtySlotsChange={handleDirtySlotsChange}
+              onActiveCodeChange={handleActiveCodeChange}
               onLoginRequired={openLogin}
               onSubmissionCreated={() => {
                 void invalidateProblemSubmissions(queryClient)

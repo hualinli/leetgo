@@ -4,7 +4,7 @@
 
 ---
 
-## 当前焦点：M3 AI 能力落地（WA 诊断 + 自动化出题闭环已完成）
+## 当前焦点：M3 AI 能力落地（WA 诊断 + 自动化出题 + 渐进式提示 L1–L5 已完成）
 
 M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历史、提交限流防重、`/admin` 题库管理闭环、判题终态推送、判题器回归自测集与分阶段耗时打点均已完成，正在推进 M2.5（详见 [`roadmap.md`](roadmap.md#m25可运维可证明生产化与压测)）：
 
@@ -116,9 +116,10 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 * [x] **判题终态 SSE 推送**（M2）：Redis Pub/Sub 通知、归属校验与订阅后重查，浏览器断线查详情并退避重连
 * [x] **判题器自测与耗时打点**（M2）：详见 [`roadmap.md`](roadmap.md)
 
-### 4. AI 特色能力（M3，WA 诊断与自动化出题已落地）
+### 4. AI 特色能力（M3，WA 诊断、自动化出题与渐进式提示已落地）
 
 * [x] **WA 诊断主链路**：迁移 `000019_agent_wa_diagnosis` 新增 `reference_solution` 与 `llm_call` 并预置 `range-sum-queries` 标程；新增 `api/agent/v1` 内部契约与独立进程 `cmd/agent`（Eino ADK + OpenAI 兼容接口 + 后台全量 `verify_fix` 自证 AC + `compare_case` 极简教学用例对拍与编译产物复用 + Redis 每日配额与 `k=1` 递进记忆 + `<user_code>`/`<previous_diff>` 注入防护）；**已打通 AI 自动出题闭环**：任意带已审核 `reference_solution` 的题目均可直接开启 WA 诊断（专用校验器优先，未注册题型走基础安全校验 + 标程沙箱二次拦截）；`api` 暴露 `POST /v1/submissions/{id}/diagnose` SSE 流；前端落地三层防剧透教学卡片；已提供 `scripts/eval`（`//go:build eval`）对照评测脚本。
 * [x] **LLM 自动化出题闭环**：迁移 `000020_authoring_jobs` 新增 `authoring_job` 表（含 Outbox 投递与 `draft_json` / `report_json` 草稿快照）；新增 `api/agent/v1/authoring.proto` 公开管理员契约与内部 `core` 契约；`core` 内嵌完整 100 题 Hot 100 题单模板（17 专题 + 5 类特殊题型 ACM 契约提示）并提供批量投递/去重/失败重试接口，经 RabbitMQ Outbox 投递至 `agent.authoring`（quorum 队列 + `agent.authoring.dead` 死信）；`agent` 使用 Eino `compose.Graph` 执行 `S1 契约 → S2 暴力/最优双解 → S3 混合测试数据（含沙箱固定种子 Python 生成器与 brute_max_n 约束）→ S4 go-judge 双解对拍与真值生成 → S6 脱敏独立盲解验证`，支持定向回环修复（最多 2 轮）与分级终态（`ready_for_review` / `needs_review` / `failed`）；`/admin` 新增「AI 自动出题」审核台与「Hot 100 榜单模板」批量生成面板；已完成 10 题黄金子集实机沙箱对照评测（见 [Hot 100 出题评测报告](benchmark/2026-12-30-hot100-authoring-eval.md)）。
+* [x] **渐进式提示（L1～L5 确定性 FSM）**：迁移 `000022_problem_hints` 新增 `problem_hint` 表并为 `range-sum-queries` / `two-sum` / `reverse-linked-list` 预置 L1/L2/L4 静态提示；`api/agent/v1/hint.proto` 定义公开 `HintService`（`GET /v1/problems/{slug}/hints`、`POST /v1/problems/{slug}/hints/unlock`）与内部契约；`agent` 实现严格由 Go 驱动的 5 级确定性状态机（进度按 `user_id:problem_version_id` 存 Redis 14 天保持无状态）：L1/L2/L4 0 LLM 消耗（缺失预置时零成本自动拼装兜底）、L3 单次 LLM 结合用户实时编辑器代码/最近失败提交给出行级微提示（`<user_code>` 闭合标签中和 + 行号夹紧 + 拦截超过 5 行代码块的防剧透护栏 + 不可用优雅降级 + 每日配额与 `llm_call` 记账）、L5 显式确认与 L4 后 30 秒冷却才展示已审核最优标程；前端题目页新增懒加载「渐进提示」Tab（5 级进度条、L3 实时代码刷新、L5 确认与倒计时）。
 * [ ] **真实模型评测报告**：接入真实 OpenAI 兼容 API Key 后跑出 `scripts/eval` 对比数据并归档报告。
-* [ ] **可选 / 远期**：渐进式提示与 LLM Hack 复核，详见 [AI 设计](design/ai.md)。
+* [ ] **可选 / 远期**：LLM Hack 复核，详见 [AI 设计](design/ai.md)。
