@@ -5,6 +5,7 @@ import { Card } from '../../../components/ui/card'
 import { displayName } from '../../../lib/utils'
 import { useLogout, useSession } from '../../auth/queries'
 import { PasswordSection } from '../components/password-section'
+import { PracticeStatsDashboard } from '../components/practice-stats-dashboard'
 import { ProfileSection } from '../components/profile-section'
 import { SessionCard } from '../components/session-card'
 
@@ -44,6 +45,8 @@ export function AccountPage() {
             浏览题库
           </Link>
         </section>
+
+        <PracticeStatsDashboard accountId={user.id} />
 
         <div className="mt-9 grid gap-5 lg:grid-cols-5">
           <Card className="p-6 sm:p-7 lg:col-span-3">

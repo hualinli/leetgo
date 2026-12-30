@@ -9,6 +9,7 @@ import { cn, formatDateTime } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
 import type { FavoriteProblemSummary, ProblemList, RecentPracticedProblem } from '../api'
 import { DifficultyBadge } from '../components/difficulty-badge'
+import { PracticeStatsStrip } from '../components/practice-stats-strip'
 import { ProblemStatusIcon } from '../components/problem-status-badge'
 import { useAllProblemStatuses, type UserProblemStatusItem } from '../problem-status'
 import { submissionLanguageLabels, submissionModeLabels, submissionVerdictLabels } from '../submission'
@@ -142,6 +143,8 @@ export function ProblemListPage({
             )}
           </p>
         </header>
+
+        <PracticeStatsStrip accountId={accountId} />
 
         <section aria-label="题目列表" className="mt-5 overflow-hidden rounded-2xl border border-line bg-panel sm:mt-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-panel px-3.5 py-2.5 sm:px-6">

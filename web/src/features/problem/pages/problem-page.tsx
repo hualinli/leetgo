@@ -18,6 +18,7 @@ import { ProgressiveHintsPanel } from '../components/progressive-hints-panel'
 import type { Language } from '../components/source-editor'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
+import { invalidatePracticeStats } from '../practice-stats'
 import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
 import type { ListSubmissionsResponse, ProblemMode, SubmissionDetail, SubmissionFailedCase } from '../submission'
 import { invalidateProblemSubmissions } from '../submission-queries'
@@ -410,6 +411,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 void invalidateProblemStatuses(queryClient)
                 void invalidateProblemSubmissions(queryClient)
                 void invalidateRecentProblems(queryClient)
+                void invalidatePracticeStats(queryClient)
               }}
             />
           </Suspense>
