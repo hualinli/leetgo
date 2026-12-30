@@ -135,6 +135,22 @@ func (g *Submissions) ListRecentPracticedProblems(ctx context.Context, req *v1.L
 	return &v1.ListRecentPracticedProblemsResponse{Problems: resp.GetProblems()}, nil
 }
 
+func (g *Submissions) GetPracticeStats(ctx context.Context, req *v1.GetPracticeStatsRequest) (*v1.GetPracticeStatsResponse, error) {
+	userID, err := g.subject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := g.client.GetOwnedPracticeStats(ctx, &v1.GetOwnedPracticeStatsRequest{
+		UserId:          userID,
+		Days:            req.GetDays(),
+		TzOffsetMinutes: req.GetTzOffsetMinutes(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetPracticeStatsResponse{Stats: resp.GetStats()}, nil
+}
+
 // subject 用于获取当前用户的 ID。
 func (g *Submissions) subject(ctx context.Context) (string, error) {
 	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {

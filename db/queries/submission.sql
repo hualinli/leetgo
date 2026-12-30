@@ -178,3 +178,56 @@ FROM (
 ) recent
 ORDER BY recent.last_practiced_at DESC, recent.no ASC
 LIMIT sqlc.arg(page_limit)::integer;
+
+-- name: GetDifficultyProgressStats :many
+SELECT p.difficulty,
+       COUNT(*)::integer AS total_count,
+       COUNT(*) FILTER (WHERE ups.status = 'solved')::integer AS solved_count,
+       COUNT(*) FILTER (WHERE ups.status = 'attempted')::integer AS attempted_count
+FROM problem p
+LEFT JOIN user_problem_status ups
+       ON ups.problem_id = p.id AND ups.user_id = sqlc.arg(user_id)
+WHERE p.status = 'published'
+GROUP BY p.difficulty
+ORDER BY p.difficulty ASC;
+
+-- name: GetTagProgressStats :many
+SELECT tag_elem::text AS tag,
+       COUNT(*)::integer AS total_count,
+       COUNT(*) FILTER (WHERE ups.status = 'solved')::integer AS solved_count
+FROM problem p
+CROSS JOIN LATERAL jsonb_array_elements_text(p.tags) AS tag_elem
+LEFT JOIN user_problem_status ups
+       ON ups.problem_id = p.id AND ups.user_id = sqlc.arg(user_id)
+WHERE p.status = 'published'
+GROUP BY tag_elem
+ORDER BY solved_count DESC, total_count DESC, tag_elem ASC;
+
+-- name: GetSubmissionLanguageStats :many
+SELECT lang,
+       COUNT(*)::integer AS submissions,
+       COUNT(*) FILTER (WHERE verdict = 'AC')::integer AS accepted
+FROM submission
+WHERE user_id = sqlc.arg(user_id)
+  AND state = 'judged'
+GROUP BY lang
+ORDER BY submissions DESC, lang ASC;
+
+-- name: GetSubmissionVerdictStats :many
+SELECT COALESCE(verdict, '')::text AS verdict,
+       COUNT(*)::integer AS submissions
+FROM submission
+WHERE user_id = sqlc.arg(user_id)
+  AND state = 'judged'
+  AND verdict IS NOT NULL
+GROUP BY verdict
+ORDER BY submissions DESC, verdict ASC;
+
+-- name: ListUserDailySubmissionActivity :many
+SELECT ((created_at + make_interval(mins => sqlc.arg(tz_offset_minutes)::integer)) AT TIME ZONE 'UTC')::date AS activity_date,
+       COUNT(*)::integer AS submissions,
+       COUNT(*) FILTER (WHERE state = 'judged' AND verdict = 'AC')::integer AS accepted
+FROM submission
+WHERE user_id = sqlc.arg(user_id)
+GROUP BY activity_date
+ORDER BY activity_date ASC;

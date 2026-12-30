@@ -40,6 +40,11 @@ service SubmissionService {
   rpc ListRecentPracticedProblems(ListRecentPracticedProblemsRequest) returns (ListRecentPracticedProblemsResponse) {
     option (google.api.http) = {get: "/v1/users/me/recent-problems"};
   }
+
+  // 查询当前用户的个人刷题统计看板（难度进度、通过率、连续天数、热力图、标签掌握度、语言与裁决分布）。
+  rpc GetPracticeStats(GetPracticeStatsRequest) returns (GetPracticeStatsResponse) {
+    option (google.api.http) = {get: "/v1/users/me/practice-stats"};
+  }
 }
 
 message CreateSubmissionRequest {
@@ -130,6 +135,9 @@ service InternalSubmissionService {
 
   // 供 api 进程查询指定用户最近练习过的已发布题目（同题去重）。
   rpc ListOwnedRecentPracticedProblems(ListOwnedRecentPracticedProblemsRequest) returns (ListOwnedRecentPracticedProblemsResponse);
+
+  // 供 api 进程查询指定用户的个人刷题统计看板。
+  rpc GetOwnedPracticeStats(GetOwnedPracticeStatsRequest) returns (GetOwnedPracticeStatsResponse);
 
   // 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
   rpc GetJudgeTask(GetJudgeTaskRequest) returns (GetJudgeTaskResponse);
@@ -286,4 +294,73 @@ message Submission {
   FailedCase failed_case = 14;
   google.protobuf.Timestamp judged_at = 15;
   string mode = 16;
+}
+
+message GetPracticeStatsRequest {
+  // 热力图统计天数（默认 180，范围 7~365）。
+  int32 days = 1;
+  // 客户端本地时区相对 UTC 的分钟偏移（如 UTC+8 为 480，范围 -720~840，默认 0）。
+  int32 tz_offset_minutes = 2;
+}
+
+message GetPracticeStatsResponse {
+  PracticeStats stats = 1;
+}
+
+message GetOwnedPracticeStatsRequest {
+  string user_id = 1;
+  int32 days = 2;
+  int32 tz_offset_minutes = 3;
+}
+
+message GetOwnedPracticeStatsResponse {
+  PracticeStats stats = 1;
+}
+
+message PracticeStats {
+  int32 total_problems = 1;
+  int32 solved_problems = 2;
+  int32 attempted_problems = 3;
+  repeated DifficultyProgress by_difficulty = 4;
+  int32 total_submissions = 5;
+  int32 accepted_submissions = 6;
+  int32 active_days = 7;
+  int32 current_streak_days = 8;
+  int32 longest_streak_days = 9;
+  int32 heatmap_days = 10;
+  repeated DailyActivity daily_activity = 11;
+  repeated TagProgress by_tag = 12;
+  repeated LanguageBreakdown by_language = 13;
+  repeated VerdictBreakdown by_verdict = 14;
+}
+
+message DifficultyProgress {
+  problem.v1.Difficulty difficulty = 1;
+  int32 solved = 2;
+  int32 attempted = 3;
+  int32 total = 4;
+}
+
+message DailyActivity {
+  // 客户端本地时区日期（YYYY-MM-DD）。
+  string date = 1;
+  int32 submissions = 2;
+  int32 accepted = 3;
+}
+
+message TagProgress {
+  string tag = 1;
+  int32 solved = 2;
+  int32 total = 3;
+}
+
+message LanguageBreakdown {
+  string language = 1;
+  int32 submissions = 2;
+  int32 accepted = 3;
+}
+
+message VerdictBreakdown {
+  string verdict = 1;
+  int32 submissions = 2;
 }

@@ -90,6 +90,51 @@ func (q *Queries) CompleteSubmissionByJob(ctx context.Context, arg CompleteSubmi
 	return items, nil
 }
 
+const getDifficultyProgressStats = `-- name: GetDifficultyProgressStats :many
+SELECT p.difficulty,
+       COUNT(*)::integer AS total_count,
+       COUNT(*) FILTER (WHERE ups.status = 'solved')::integer AS solved_count,
+       COUNT(*) FILTER (WHERE ups.status = 'attempted')::integer AS attempted_count
+FROM problem p
+LEFT JOIN user_problem_status ups
+       ON ups.problem_id = p.id AND ups.user_id = $1
+WHERE p.status = 'published'
+GROUP BY p.difficulty
+ORDER BY p.difficulty ASC
+`
+
+type GetDifficultyProgressStatsRow struct {
+	Difficulty     int16 `db:"difficulty" json:"difficulty"`
+	TotalCount     int32 `db:"total_count" json:"total_count"`
+	SolvedCount    int32 `db:"solved_count" json:"solved_count"`
+	AttemptedCount int32 `db:"attempted_count" json:"attempted_count"`
+}
+
+func (q *Queries) GetDifficultyProgressStats(ctx context.Context, userID uuid.UUID) ([]GetDifficultyProgressStatsRow, error) {
+	rows, err := q.db.Query(ctx, getDifficultyProgressStats, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetDifficultyProgressStatsRow
+	for rows.Next() {
+		var i GetDifficultyProgressStatsRow
+		if err := rows.Scan(
+			&i.Difficulty,
+			&i.TotalCount,
+			&i.SolvedCount,
+			&i.AttemptedCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getJudgeTask = `-- name: GetJudgeTask :one
 SELECT j.id AS job_id,
        s.id AS submission_id,
@@ -251,6 +296,43 @@ func (q *Queries) GetPublishedProblemVersionForSubmit(ctx context.Context, slug 
 	return i, err
 }
 
+const getSubmissionLanguageStats = `-- name: GetSubmissionLanguageStats :many
+SELECT lang,
+       COUNT(*)::integer AS submissions,
+       COUNT(*) FILTER (WHERE verdict = 'AC')::integer AS accepted
+FROM submission
+WHERE user_id = $1
+  AND state = 'judged'
+GROUP BY lang
+ORDER BY submissions DESC, lang ASC
+`
+
+type GetSubmissionLanguageStatsRow struct {
+	Lang        string `db:"lang" json:"lang"`
+	Submissions int32  `db:"submissions" json:"submissions"`
+	Accepted    int32  `db:"accepted" json:"accepted"`
+}
+
+func (q *Queries) GetSubmissionLanguageStats(ctx context.Context, userID uuid.UUID) ([]GetSubmissionLanguageStatsRow, error) {
+	rows, err := q.db.Query(ctx, getSubmissionLanguageStats, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetSubmissionLanguageStatsRow
+	for rows.Next() {
+		var i GetSubmissionLanguageStatsRow
+		if err := rows.Scan(&i.Lang, &i.Submissions, &i.Accepted); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getSubmissionStateByJob = `-- name: GetSubmissionStateByJob :one
 SELECT s.state
 FROM judge_job j
@@ -263,6 +345,81 @@ func (q *Queries) GetSubmissionStateByJob(ctx context.Context, id string) (strin
 	var state string
 	err := row.Scan(&state)
 	return state, err
+}
+
+const getSubmissionVerdictStats = `-- name: GetSubmissionVerdictStats :many
+SELECT COALESCE(verdict, '')::text AS verdict,
+       COUNT(*)::integer AS submissions
+FROM submission
+WHERE user_id = $1
+  AND state = 'judged'
+  AND verdict IS NOT NULL
+GROUP BY verdict
+ORDER BY submissions DESC, verdict ASC
+`
+
+type GetSubmissionVerdictStatsRow struct {
+	Verdict     string `db:"verdict" json:"verdict"`
+	Submissions int32  `db:"submissions" json:"submissions"`
+}
+
+func (q *Queries) GetSubmissionVerdictStats(ctx context.Context, userID uuid.UUID) ([]GetSubmissionVerdictStatsRow, error) {
+	rows, err := q.db.Query(ctx, getSubmissionVerdictStats, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetSubmissionVerdictStatsRow
+	for rows.Next() {
+		var i GetSubmissionVerdictStatsRow
+		if err := rows.Scan(&i.Verdict, &i.Submissions); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getTagProgressStats = `-- name: GetTagProgressStats :many
+SELECT tag_elem::text AS tag,
+       COUNT(*)::integer AS total_count,
+       COUNT(*) FILTER (WHERE ups.status = 'solved')::integer AS solved_count
+FROM problem p
+CROSS JOIN LATERAL jsonb_array_elements_text(p.tags) AS tag_elem
+LEFT JOIN user_problem_status ups
+       ON ups.problem_id = p.id AND ups.user_id = $1
+WHERE p.status = 'published'
+GROUP BY tag_elem
+ORDER BY solved_count DESC, total_count DESC, tag_elem ASC
+`
+
+type GetTagProgressStatsRow struct {
+	Tag         string `db:"tag" json:"tag"`
+	TotalCount  int32  `db:"total_count" json:"total_count"`
+	SolvedCount int32  `db:"solved_count" json:"solved_count"`
+}
+
+func (q *Queries) GetTagProgressStats(ctx context.Context, userID uuid.UUID) ([]GetTagProgressStatsRow, error) {
+	rows, err := q.db.Query(ctx, getTagProgressStats, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetTagProgressStatsRow
+	for rows.Next() {
+		var i GetTagProgressStatsRow
+		if err := rows.Scan(&i.Tag, &i.TotalCount, &i.SolvedCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertSubmission = `-- name: InsertSubmission :one
@@ -539,6 +696,47 @@ func (q *Queries) ListRecentPracticedProblems(ctx context.Context, arg ListRecen
 			&i.LastVerdict,
 			&i.LastPracticedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserDailySubmissionActivity = `-- name: ListUserDailySubmissionActivity :many
+SELECT ((created_at + make_interval(mins => $1::integer)) AT TIME ZONE 'UTC')::date AS activity_date,
+       COUNT(*)::integer AS submissions,
+       COUNT(*) FILTER (WHERE state = 'judged' AND verdict = 'AC')::integer AS accepted
+FROM submission
+WHERE user_id = $2
+GROUP BY activity_date
+ORDER BY activity_date ASC
+`
+
+type ListUserDailySubmissionActivityParams struct {
+	TzOffsetMinutes int32     `db:"tz_offset_minutes" json:"tz_offset_minutes"`
+	UserID          uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+type ListUserDailySubmissionActivityRow struct {
+	ActivityDate pgtype.Date `db:"activity_date" json:"activity_date"`
+	Submissions  int32       `db:"submissions" json:"submissions"`
+	Accepted     int32       `db:"accepted" json:"accepted"`
+}
+
+func (q *Queries) ListUserDailySubmissionActivity(ctx context.Context, arg ListUserDailySubmissionActivityParams) ([]ListUserDailySubmissionActivityRow, error) {
+	rows, err := q.db.Query(ctx, listUserDailySubmissionActivity, arg.TzOffsetMinutes, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserDailySubmissionActivityRow
+	for rows.Next() {
+		var i ListUserDailySubmissionActivityRow
+		if err := rows.Scan(&i.ActivityDate, &i.Submissions, &i.Accepted); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

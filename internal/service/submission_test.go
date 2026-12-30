@@ -43,6 +43,9 @@ type fakeSubmissionRepo struct {
 	lastListBefore   *biz.SubmissionCursor
 	lastListLimit    int32
 	created          []biz.Submission
+	stats            *biz.PracticeStats
+	lastStatsDays    int32
+	lastStatsTZ      int32
 }
 
 func (r *fakeSubmissionRepo) CreateSubmission(_ context.Context, _ uuid.UUID, s biz.Submission) (*biz.Submission, string, error) {
@@ -85,6 +88,12 @@ func (r *fakeSubmissionRepo) ListProblemVersionTestCases(_ context.Context, vers
 func (r *fakeSubmissionRepo) ReportJudgeResult(_ context.Context, res biz.JudgeResult) (string, error) {
 	r.reported = append(r.reported, res)
 	return r.applied, nil
+}
+
+func (r *fakeSubmissionRepo) GetPracticeStats(_ context.Context, _ uuid.UUID, days, tzOffsetMinutes int32) (*biz.PracticeStats, error) {
+	r.lastStatsDays = days
+	r.lastStatsTZ = tzOffsetMinutes
+	return r.stats, nil
 }
 
 func int32Ptr(v int32) *int32 { return &v }
@@ -518,5 +527,47 @@ func TestCreateSubmissionRequestIDValidation(t *testing.T) {
 		UserId: userID, Slug: "two-sum", Mode: "unknown", Language: "python", Source: "print(1)",
 	}); !errors.IsBadRequest(err) || errors.Reason(err) != v1.ErrorReason_ERROR_REASON_SUBMISSION_UNSUPPORTED_MODE.String() {
 		t.Fatalf("unsupported mode -> %v, want UNSUPPORTED_MODE", err)
+	}
+}
+
+func TestGetOwnedPracticeStats(t *testing.T) {
+	repo := &fakeSubmissionRepo{
+		stats: &biz.PracticeStats{
+			TotalProblems:       10,
+			SolvedProblems:      3,
+			AttemptedProblems:   2,
+			TotalSubmissions:    8,
+			AcceptedSubmissions: 4,
+			ActiveDays:          5,
+			CurrentStreakDays:   2,
+			LongestStreakDays:   4,
+			HeatmapDays:         180,
+			ByDifficulty:        []biz.DifficultyProgress{{Difficulty: 1, Solved: 2, Attempted: 1, Total: 5}},
+			DailyActivity:       []biz.DailyActivity{{Date: "2026-12-30", Submissions: 3, Accepted: 1}},
+			ByTag:               []biz.TagProgress{{Tag: "数组", Solved: 2, Total: 4}},
+			ByLanguage:          []biz.LanguageBreakdown{{Language: "go", Submissions: 5, Accepted: 3}},
+			ByVerdict:           []biz.VerdictBreakdown{{Verdict: "AC", Submissions: 4}},
+		},
+	}
+	svc := NewSubmissionService(biz.NewSubmissionUsecase(repo, nil, nil))
+
+	// 默认 days=0 归一化为 180，超范围 tz_offset 夹紧到 [-720, 840]。
+	resp, err := svc.GetOwnedPracticeStats(t.Context(), &v1.GetOwnedPracticeStatsRequest{
+		UserId:          uuid.NewString(),
+		Days:            0,
+		TzOffsetMinutes: 9999,
+	})
+	if err != nil {
+		t.Fatalf("GetOwnedPracticeStats = %v", err)
+	}
+	if repo.lastStatsDays != 180 || repo.lastStatsTZ != 840 {
+		t.Fatalf("normalized args = (%d, %d), want (180, 840)", repo.lastStatsDays, repo.lastStatsTZ)
+	}
+	got := resp.GetStats()
+	if got.GetSolvedProblems() != 3 || got.GetTotalProblems() != 10 || got.GetCurrentStreakDays() != 2 {
+		t.Fatalf("unexpected proto stats: %+v", got)
+	}
+	if len(got.GetByDifficulty()) != 1 || got.GetByDifficulty()[0].GetDifficulty().String() != "DIFFICULTY_EASY" {
+		t.Fatalf("unexpected difficulty proto: %+v", got.GetByDifficulty())
 	}
 }

@@ -122,6 +122,7 @@ type SubmissionRepo interface {
 	ListOwnedSubmissions(context.Context, uuid.UUID, string, *SubmissionCursor, int32) ([]SubmissionSummary, error)
 	ListUserProblemStatuses(context.Context, uuid.UUID, string, []string) ([]UserProblemStatus, error)
 	ListRecentPracticedProblems(context.Context, uuid.UUID, int32) ([]RecentPracticedProblem, error)
+	GetPracticeStats(context.Context, uuid.UUID, int32, int32) (*PracticeStats, error)
 	GetJudgeTask(context.Context, string) (*JudgeTask, error)
 	ListProblemVersionTestCases(context.Context, string) ([]JudgeTestCase, error)
 	ReportJudgeResult(context.Context, JudgeResult) (string, error)
@@ -139,6 +140,53 @@ type RecentPracticedProblem struct {
 	LastState        string
 	LastVerdict      string
 	LastPracticedAt  time.Time
+}
+
+type DifficultyProgress struct {
+	Difficulty int16
+	Solved     int32
+	Attempted  int32
+	Total      int32
+}
+
+type DailyActivity struct {
+	Date        string
+	Submissions int32
+	Accepted    int32
+}
+
+type TagProgress struct {
+	Tag    string
+	Solved int32
+	Total  int32
+}
+
+type LanguageBreakdown struct {
+	Language    string
+	Submissions int32
+	Accepted    int32
+}
+
+type VerdictBreakdown struct {
+	Verdict     string
+	Submissions int32
+}
+
+type PracticeStats struct {
+	TotalProblems       int32
+	SolvedProblems      int32
+	AttemptedProblems   int32
+	ByDifficulty        []DifficultyProgress
+	TotalSubmissions    int32
+	AcceptedSubmissions int32
+	ActiveDays          int32
+	CurrentStreakDays   int32
+	LongestStreakDays   int32
+	HeatmapDays         int32
+	DailyActivity       []DailyActivity
+	ByTag               []TagProgress
+	ByLanguage          []LanguageBreakdown
+	ByVerdict           []VerdictBreakdown
 }
 
 type SubmissionJobRepo interface {
@@ -219,6 +267,31 @@ func (uc *SubmissionUsecase) ListRecentPracticedProblems(ctx context.Context, us
 		limit = 20
 	}
 	return uc.repo.ListRecentPracticedProblems(ctx, userID, limit)
+}
+
+const (
+	defaultStatsHeatmapDays = 180
+	minStatsHeatmapDays     = 7
+	maxStatsHeatmapDays     = 365
+	minStatsTZOffsetMinutes = -720
+	maxStatsTZOffsetMinutes = 840
+)
+
+// GetPracticeStats 查询当前用户的个人刷题统计，并对窗口天数与时区偏移做安全归一化。
+func (uc *SubmissionUsecase) GetPracticeStats(ctx context.Context, userID uuid.UUID, days, tzOffsetMinutes int32) (*PracticeStats, error) {
+	if days == 0 {
+		days = defaultStatsHeatmapDays
+	} else if days < minStatsHeatmapDays {
+		days = minStatsHeatmapDays
+	} else if days > maxStatsHeatmapDays {
+		days = maxStatsHeatmapDays
+	}
+	if tzOffsetMinutes < minStatsTZOffsetMinutes {
+		tzOffsetMinutes = minStatsTZOffsetMinutes
+	} else if tzOffsetMinutes > maxStatsTZOffsetMinutes {
+		tzOffsetMinutes = maxStatsTZOffsetMinutes
+	}
+	return uc.repo.GetPracticeStats(ctx, userID, days, tzOffsetMinutes)
 }
 
 func (uc *SubmissionUsecase) ListUserProblemStatuses(ctx context.Context, userID uuid.UUID, status string, slugs []string) ([]UserProblemStatus, error) {

@@ -680,6 +680,32 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /v1/users/me/practice-stats:
+        get:
+            tags:
+                - SubmissionService
+            description: 查询当前用户的个人刷题统计看板（难度进度、通过率、连续天数、热力图、标签掌握度、语言与裁决分布）。
+            operationId: SubmissionService_GetPracticeStats
+            parameters:
+                - name: days
+                  in: query
+                  description: 热力图统计天数（默认 180，范围 7~365）。
+                  schema:
+                    type: integer
+                    format: int32
+                - name: tzOffsetMinutes
+                  in: query
+                  description: 客户端本地时区相对 UTC 的分钟偏移（如 UTC+8 为 480，范围 -720~840，默认 0）。
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/submission.v1.GetPracticeStatsResponse'
     /v1/users/me/problem-statuses:
         get:
             tags:
@@ -1580,6 +1606,33 @@ components:
                 mode:
                     type: string
                     description: 提交模式：stdin_stdout（默认）或 function。
+        submission.v1.DailyActivity:
+            type: object
+            properties:
+                date:
+                    type: string
+                    description: 客户端本地时区日期（YYYY-MM-DD）。
+                submissions:
+                    type: integer
+                    format: int32
+                accepted:
+                    type: integer
+                    format: int32
+        submission.v1.DifficultyProgress:
+            type: object
+            properties:
+                difficulty:
+                    type: integer
+                    format: enum
+                solved:
+                    type: integer
+                    format: int32
+                attempted:
+                    type: integer
+                    format: int32
+                total:
+                    type: integer
+                    format: int32
         submission.v1.FailedCase:
             type: object
             properties:
@@ -1598,6 +1651,22 @@ components:
                     type: string
                 truncated:
                     type: boolean
+        submission.v1.GetPracticeStatsResponse:
+            type: object
+            properties:
+                stats:
+                    $ref: '#/components/schemas/submission.v1.PracticeStats'
+        submission.v1.LanguageBreakdown:
+            type: object
+            properties:
+                language:
+                    type: string
+                submissions:
+                    type: integer
+                    format: int32
+                accepted:
+                    type: integer
+                    format: int32
         submission.v1.ListProblemStatusesResponse:
             type: object
             properties:
@@ -1621,6 +1690,56 @@ components:
                         $ref: '#/components/schemas/submission.v1.SubmissionSummary'
                 nextCursor:
                     type: string
+        submission.v1.PracticeStats:
+            type: object
+            properties:
+                totalProblems:
+                    type: integer
+                    format: int32
+                solvedProblems:
+                    type: integer
+                    format: int32
+                attemptedProblems:
+                    type: integer
+                    format: int32
+                byDifficulty:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.DifficultyProgress'
+                totalSubmissions:
+                    type: integer
+                    format: int32
+                acceptedSubmissions:
+                    type: integer
+                    format: int32
+                activeDays:
+                    type: integer
+                    format: int32
+                currentStreakDays:
+                    type: integer
+                    format: int32
+                longestStreakDays:
+                    type: integer
+                    format: int32
+                heatmapDays:
+                    type: integer
+                    format: int32
+                dailyActivity:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.DailyActivity'
+                byTag:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.TagProgress'
+                byLanguage:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.LanguageBreakdown'
+                byVerdict:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.VerdictBreakdown'
         submission.v1.RecentPracticedProblem:
             type: object
             properties:
@@ -1731,6 +1850,17 @@ components:
                     format: date-time
                 mode:
                     type: string
+        submission.v1.TagProgress:
+            type: object
+            properties:
+                tag:
+                    type: string
+                solved:
+                    type: integer
+                    format: int32
+                total:
+                    type: integer
+                    format: int32
         submission.v1.UserProblemStatus:
             type: object
             properties:
@@ -1751,6 +1881,14 @@ components:
                 difficulty:
                     type: integer
                     format: enum
+        submission.v1.VerdictBreakdown:
+            type: object
+            properties:
+                verdict:
+                    type: string
+                submissions:
+                    type: integer
+                    format: int32
 tags:
     - name: AuthService
     - name: AuthoringService

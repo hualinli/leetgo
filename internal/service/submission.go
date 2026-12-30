@@ -171,6 +171,18 @@ func (s *SubmissionService) ListOwnedRecentPracticedProblems(ctx context.Context
 	return &v1.ListOwnedRecentPracticedProblemsResponse{Problems: problems}, nil
 }
 
+func (s *SubmissionService) GetOwnedPracticeStats(ctx context.Context, req *v1.GetOwnedPracticeStatsRequest) (*v1.GetOwnedPracticeStatsResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	stats, err := s.usecase.GetPracticeStats(ctx, userID, req.GetDays(), req.GetTzOffsetMinutes())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetOwnedPracticeStatsResponse{Stats: practiceStatsProto(stats)}, nil
+}
+
 func (s *SubmissionService) GetJudgeTask(ctx context.Context, req *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
 	jobID := req.GetJobId()
 	if !submissionIDPattern.MatchString(jobID) {
@@ -257,6 +269,64 @@ func submissionProto(s *biz.Submission) *v1.Submission {
 	}
 	if s.JudgedAt != nil {
 		out.JudgedAt = timestamppb.New(*s.JudgedAt)
+	}
+	return out
+}
+
+func practiceStatsProto(s *biz.PracticeStats) *v1.PracticeStats {
+	if s == nil {
+		return &v1.PracticeStats{}
+	}
+	out := &v1.PracticeStats{
+		TotalProblems:       s.TotalProblems,
+		SolvedProblems:      s.SolvedProblems,
+		AttemptedProblems:   s.AttemptedProblems,
+		ByDifficulty:        make([]*v1.DifficultyProgress, 0, len(s.ByDifficulty)),
+		TotalSubmissions:    s.TotalSubmissions,
+		AcceptedSubmissions: s.AcceptedSubmissions,
+		ActiveDays:          s.ActiveDays,
+		CurrentStreakDays:   s.CurrentStreakDays,
+		LongestStreakDays:   s.LongestStreakDays,
+		HeatmapDays:         s.HeatmapDays,
+		DailyActivity:       make([]*v1.DailyActivity, 0, len(s.DailyActivity)),
+		ByTag:               make([]*v1.TagProgress, 0, len(s.ByTag)),
+		ByLanguage:          make([]*v1.LanguageBreakdown, 0, len(s.ByLanguage)),
+		ByVerdict:           make([]*v1.VerdictBreakdown, 0, len(s.ByVerdict)),
+	}
+	for _, d := range s.ByDifficulty {
+		out.ByDifficulty = append(out.ByDifficulty, &v1.DifficultyProgress{
+			Difficulty: problemv1.Difficulty(d.Difficulty),
+			Solved:     d.Solved,
+			Attempted:  d.Attempted,
+			Total:      d.Total,
+		})
+	}
+	for _, day := range s.DailyActivity {
+		out.DailyActivity = append(out.DailyActivity, &v1.DailyActivity{
+			Date:        day.Date,
+			Submissions: day.Submissions,
+			Accepted:    day.Accepted,
+		})
+	}
+	for _, tag := range s.ByTag {
+		out.ByTag = append(out.ByTag, &v1.TagProgress{
+			Tag:    tag.Tag,
+			Solved: tag.Solved,
+			Total:  tag.Total,
+		})
+	}
+	for _, lang := range s.ByLanguage {
+		out.ByLanguage = append(out.ByLanguage, &v1.LanguageBreakdown{
+			Language:    lang.Language,
+			Submissions: lang.Submissions,
+			Accepted:    lang.Accepted,
+		})
+	}
+	for _, v := range s.ByVerdict {
+		out.ByVerdict = append(out.ByVerdict, &v1.VerdictBreakdown{
+			Verdict:     v.Verdict,
+			Submissions: v.Submissions,
+		})
 	}
 	return out
 }

@@ -311,6 +311,127 @@ func (r *submissionRepo) ReportJudgeResult(ctx context.Context, result biz.Judge
 	return "", nil
 }
 
+func (r *submissionRepo) GetPracticeStats(ctx context.Context, userID uuid.UUID, days, tzOffsetMinutes int32) (*biz.PracticeStats, error) {
+	diffRows, err := r.data.queries.GetDifficultyProgressStats(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	tagRows, err := r.data.queries.GetTagProgressStats(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	langRows, err := r.data.queries.GetSubmissionLanguageStats(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	verdictRows, err := r.data.queries.GetSubmissionVerdictStats(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	dailyRows, err := r.data.queries.ListUserDailySubmissionActivity(ctx, sqlc.ListUserDailySubmissionActivityParams{
+		TzOffsetMinutes: tzOffsetMinutes,
+		UserID:          userID,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	diffByLevel := make(map[int16]sqlc.GetDifficultyProgressStatsRow, len(diffRows))
+	for _, row := range diffRows {
+		diffByLevel[row.Difficulty] = row
+	}
+	stats := &biz.PracticeStats{
+		ByDifficulty: make([]biz.DifficultyProgress, 0, 3),
+		HeatmapDays:  days,
+		ByTag:        make([]biz.TagProgress, 0, len(tagRows)),
+		ByLanguage:   make([]biz.LanguageBreakdown, 0, len(langRows)),
+		ByVerdict:    make([]biz.VerdictBreakdown, 0, len(verdictRows)),
+	}
+	for _, level := range []int16{1, 2, 3} {
+		row := diffByLevel[level]
+		stats.TotalProblems += row.TotalCount
+		stats.SolvedProblems += row.SolvedCount
+		stats.AttemptedProblems += row.AttemptedCount
+		stats.ByDifficulty = append(stats.ByDifficulty, biz.DifficultyProgress{
+			Difficulty: level,
+			Solved:     row.SolvedCount,
+			Attempted:  row.AttemptedCount,
+			Total:      row.TotalCount,
+		})
+	}
+	for _, row := range tagRows {
+		stats.ByTag = append(stats.ByTag, biz.TagProgress{
+			Tag:    row.Tag,
+			Solved: row.SolvedCount,
+			Total:  row.TotalCount,
+		})
+	}
+	for _, row := range langRows {
+		stats.TotalSubmissions += row.Submissions
+		stats.AcceptedSubmissions += row.Accepted
+		stats.ByLanguage = append(stats.ByLanguage, biz.LanguageBreakdown{
+			Language:    row.Lang,
+			Submissions: row.Submissions,
+			Accepted:    row.Accepted,
+		})
+	}
+	for _, row := range verdictRows {
+		stats.ByVerdict = append(stats.ByVerdict, biz.VerdictBreakdown{
+			Verdict:     row.Verdict,
+			Submissions: row.Submissions,
+		})
+	}
+
+	nowLocal := time.Now().UTC().Add(time.Duration(tzOffsetMinutes) * time.Minute)
+	today := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, time.UTC)
+	stats.ActiveDays, stats.CurrentStreakDays, stats.LongestStreakDays, stats.DailyActivity = summarizeDailyActivity(dailyRows, today, days)
+	return stats, nil
+}
+
+// summarizeDailyActivity 从按日期升序排列的每日记录中计算总活跃天数、当前/最长连续天数以及热力图窗口明细。
+func summarizeDailyActivity(rows []sqlc.ListUserDailySubmissionActivityRow, today time.Time, windowDays int32) (activeDays, currentStreak, longestStreak int32, windowed []biz.DailyActivity) {
+	if len(rows) == 0 {
+		return 0, 0, 0, nil
+	}
+	cutoff := today.AddDate(0, 0, -int(windowDays)+1)
+	var prevDay time.Time
+	var run int32
+	var lastDay time.Time
+
+	for _, row := range rows {
+		if !row.ActivityDate.Valid {
+			continue
+		}
+		d := time.Date(row.ActivityDate.Time.Year(), row.ActivityDate.Time.Month(), row.ActivityDate.Time.Day(), 0, 0, 0, 0, time.UTC)
+		activeDays++
+		if !prevDay.IsZero() && d.Equal(prevDay.AddDate(0, 0, 1)) {
+			run++
+		} else {
+			run = 1
+		}
+		if run > longestStreak {
+			longestStreak = run
+		}
+		prevDay = d
+		lastDay = d
+
+		if !d.Before(cutoff) && !d.After(today) {
+			windowed = append(windowed, biz.DailyActivity{
+				Date:        d.Format("2006-01-02"),
+				Submissions: row.Submissions,
+				Accepted:    row.Accepted,
+			})
+		}
+	}
+
+	// 若最近一次提交落在今天或昨天，则当前连续天数有效；否则说明已断签。
+	yesterday := today.AddDate(0, 0, -1)
+	if !lastDay.IsZero() && (lastDay.Equal(today) || lastDay.Equal(yesterday)) {
+		currentStreak = run
+	}
+	return activeDays, currentStreak, longestStreak, windowed
+}
+
 func submissionToBiz(row sqlc.Submission, slug string) (*biz.Submission, error) {
 	var failed *biz.SubmissionFailedCase
 	if len(row.FailedCase) > 0 {

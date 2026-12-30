@@ -18,6 +18,7 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationSubmissionServiceCreateSubmission = "/submission.v1.SubmissionService/CreateSubmission"
+const OperationSubmissionServiceGetPracticeStats = "/submission.v1.SubmissionService/GetPracticeStats"
 const OperationSubmissionServiceGetSubmission = "/submission.v1.SubmissionService/GetSubmission"
 const OperationSubmissionServiceListProblemStatuses = "/submission.v1.SubmissionService/ListProblemStatuses"
 const OperationSubmissionServiceListRecentPracticedProblems = "/submission.v1.SubmissionService/ListRecentPracticedProblems"
@@ -28,6 +29,8 @@ type SubmissionServiceHTTPServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	CreateSubmission(context.Context, *CreateSubmissionRequest) (*Submission, error)
+	// GetPracticeStats 查询当前用户的个人刷题统计看板（难度进度、通过率、连续天数、热力图、标签掌握度、语言与裁决分布）。
+	GetPracticeStats(context.Context, *GetPracticeStatsRequest) (*GetPracticeStatsResponse, error)
 	// GetSubmission 查询当前用户自己的提交。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -47,6 +50,7 @@ func RegisterSubmissionServiceHTTPServer(s *http.Server, srv SubmissionServiceHT
 	r.Handle("GET", "/v1/users/me/problem-statuses", _SubmissionService_ListProblemStatuses0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/submissions", _SubmissionService_ListSubmissions0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/users/me/recent-problems", _SubmissionService_ListRecentPracticedProblems0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/users/me/practice-stats", _SubmissionService_GetPracticeStats0_HTTP_Handler(srv))
 }
 
 func _SubmissionService_CreateSubmission0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
@@ -147,11 +151,32 @@ func _SubmissionService_ListRecentPracticedProblems0_HTTP_Handler(srv Submission
 	}
 }
 
+func _SubmissionService_GetPracticeStats0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetPracticeStatsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSubmissionServiceGetPracticeStats)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetPracticeStats(ctx, req.(*GetPracticeStatsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*GetPracticeStatsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SubmissionServiceHTTPClient interface {
 	// CreateSubmission 为当前发布版本创建一条待判题的提交。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	CreateSubmission(ctx context.Context, req *CreateSubmissionRequest, opts ...http.CallOption) (rsp *Submission, err error)
+	// GetPracticeStats 查询当前用户的个人刷题统计看板（难度进度、通过率、连续天数、热力图、标签掌握度、语言与裁决分布）。
+	GetPracticeStats(ctx context.Context, req *GetPracticeStatsRequest, opts ...http.CallOption) (rsp *GetPracticeStatsResponse, err error)
 	// GetSubmission 查询当前用户自己的提交。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -186,6 +211,23 @@ func (c *SubmissionServiceHTTPClientImpl) CreateSubmission(ctx context.Context, 
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetPracticeStats 查询当前用户的个人刷题统计看板（难度进度、通过率、连续天数、热力图、标签掌握度、语言与裁决分布）。
+func (c *SubmissionServiceHTTPClientImpl) GetPracticeStats(ctx context.Context, in *GetPracticeStatsRequest, opts ...http.CallOption) (*GetPracticeStatsResponse, error) {
+	var out GetPracticeStatsResponse
+	pattern := "/v1/users/me/practice-stats"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSubmissionServiceGetPracticeStats),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
