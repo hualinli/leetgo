@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -184,6 +185,31 @@ func (s *compareSession) Compare(ctx context.Context, input string) (compareCase
 	refRes, err := s.refProg.Run(ctx, input, s.cpuLimit, s.memLimit)
 	if err != nil {
 		return compareCaseToolResult{}, fmt.Errorf("run reference solution: %w", err)
+	}
+	// 对于未注册专用 Go 校验器的题目（如 AI 自动生成的题目），若标程在候选输入上非正常退出或无输出，
+	// 视为候选输入格式不合法，直接拦截而不作为有效试验或反例。
+	if !HasStrictValidator(s.dc.GetSlug()) && (refRes.Verdict != "OK" || strings.TrimSpace(refRes.Stdout) == "") {
+		valErr := fmt.Sprintf("reference solution rejected candidate input (verdict=%s)", refRes.Verdict)
+		if refRes.Verdict == "OK" {
+			valErr = "reference solution produced empty output for candidate input"
+		}
+		trial := &agentv1.CompareCaseTrial{
+			Ordinal:         ordinal,
+			Input:           truncatePreview(input, judge.DiagnosticLimit),
+			Valid:           false,
+			ValidationError: valErr,
+			RefVerdict:      refRes.Verdict,
+		}
+		if s.onTrial != nil {
+			s.onTrial(trial)
+		}
+		return compareCaseToolResult{
+			Ordinal:         ordinal,
+			Valid:           false,
+			ValidationError: valErr,
+			RefVerdict:      refRes.Verdict,
+			Message:         "candidate input appears malformed or violates constraints; strictly follow the problem input format and try a smaller valid input.",
+		}, nil
 	}
 	userRes, err := s.userProg.Run(ctx, input, s.cpuLimit, s.memLimit)
 	if err != nil {

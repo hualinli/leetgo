@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // MaxDiagnosticInputBytes 与自由试跑自定义 stdin 上限保持一致，
@@ -18,28 +19,43 @@ var problemValidators = map[string]InputValidator{
 	"range-sum-queries": validateRangeSumQueries,
 }
 
-// SupportsProblem 返回指定题目是否已注册输入校验器，支持 WA 诊断对拍。
-func SupportsProblem(slug string) bool {
+// HasStrictValidator 返回指定题目是否注册了题型专用 Go 输入校验器。
+func HasStrictValidator(slug string) bool {
 	_, ok := problemValidators[slug]
 	return ok
 }
 
-// ValidateProblemInput 按题目约束校验输入合法性。
-func ValidateProblemInput(slug, input string) error {
-	validator, ok := problemValidators[slug]
-	if !ok {
-		return fmt.Errorf("problem %q is not supported for WA diagnosis yet", slug)
-	}
-	if len(input) == 0 {
+// SupportsProblem 保留兼容查询，等价于 HasStrictValidator。
+func SupportsProblem(slug string) bool {
+	return HasStrictValidator(slug)
+}
+
+// ValidateBaselineInput 对所有支持 WA 诊断（含 AI 自动出题带已审核标程）的题目执行基础输入安全校验。
+func ValidateBaselineInput(input string) error {
+	if strings.TrimSpace(input) == "" {
 		return errors.New("input must not be empty")
 	}
 	if len(input) > MaxDiagnosticInputBytes {
 		return fmt.Errorf("input exceeds %d bytes limit (got %d)", MaxDiagnosticInputBytes, len(input))
 	}
+	if !utf8.ValidString(input) {
+		return errors.New("input must be valid UTF-8")
+	}
 	if strings.ContainsRune(input, '\x00') {
 		return errors.New("input must not contain NUL bytes")
 	}
-	return validator(input)
+	return nil
+}
+
+// ValidateProblemInput 按题目约束校验输入合法性；未注册专用校验器的题目（如 AI 自动出题）走基础安全校验并由标程沙箱二次兜底。
+func ValidateProblemInput(slug, input string) error {
+	if err := ValidateBaselineInput(input); err != nil {
+		return err
+	}
+	if validator, ok := problemValidators[slug]; ok {
+		return validator(input)
+	}
+	return nil
 }
 
 func validateRangeSumQueries(input string) error {

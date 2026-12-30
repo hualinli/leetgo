@@ -351,6 +351,7 @@ func TestDiagnoseWABudgetExhaustionAndCancellation(t *testing.T) {
 func TestDiagnoseWAUnsupportedProblemDoesNotConsumeQuota(t *testing.T) {
 	dc := sampleDiagnosisContext()
 	dc.Slug = "two-sum"
+	dc.ReferenceSolution = nil
 	core := &fakeCoreClient{dc: dc}
 	quota := &fakeQuota{limit: 1}
 	diag := NewDiagnoser(core, &fakeSandbox{}, quota, &scriptedChatModel{}, Config{ModelName: "test-gpt"})
@@ -360,5 +361,60 @@ func TestDiagnoseWAUnsupportedProblemDoesNotConsumeQuota(t *testing.T) {
 	}
 	if quota.consumed != 0 {
 		t.Fatalf("quota consumed = %d, want 0 for unsupported problem", quota.consumed)
+	}
+}
+
+func TestDiagnoseWASupportsAIAuthoredProblemWithApprovedReference(t *testing.T) {
+	dc := sampleDiagnosisContext()
+	dc.Slug = "two-sum-sorted"
+	dc.Title = "两数之和（有序序列）"
+	core := &fakeCoreClient{dc: dc}
+	quota := &fakeQuota{limit: 5}
+	sandbox := &fakeSandbox{
+		refFn: func(input string) judge.Result {
+			if strings.Contains(input, "BAD_INPUT") {
+				return judge.Result{Verdict: "RE"}
+			}
+			return judge.Result{Verdict: "OK", Stdout: "0 1\n"}
+		},
+		userFn: func(string) judge.Result {
+			return judge.Result{Verdict: "OK", Stdout: "-1\n"}
+		},
+	}
+
+	cm := &scriptedChatModel{
+		steps: func(round int, _ []*schema.Message) (*schema.Message, error) {
+			if round == 1 {
+				return &schema.Message{
+					Role: schema.Assistant,
+					ToolCalls: []schema.ToolCall{
+						{ID: "bad", Function: schema.FunctionCall{Name: "compare_case", Arguments: `{"input":"BAD_INPUT"}`}},
+						{ID: "good", Function: schema.FunctionCall{Name: "compare_case", Arguments: `{"input":"1\n2 3\n1 2\n"}`}},
+					},
+				}, nil
+			}
+			return &schema.Message{
+				Role:    schema.Assistant,
+				Content: `{"summary":"双指针边界漏判","root_cause":"循环条件写成了 l < r-1","line_start":3,"line_end":4,"suggestion":"改为 l < r"}`,
+			}, nil
+		},
+	}
+
+	diag := NewDiagnoser(core, sandbox, quota, cm, Config{ModelName: "test-gpt"})
+	var trials []*agentv1.CompareCaseTrial
+	res, err := diag.DiagnoseWA(t.Context(), uuid.New().String(), dc.GetSubmissionId(), func(ev *agentv1.DiagnoseWaResponse) error {
+		if tr := ev.GetCaseTrial(); tr != nil {
+			trials = append(trials, tr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("DiagnoseWA on AI-authored problem: %v", err)
+	}
+	if !res.GetFoundCounterexample() || res.GetVerifiedCounterexample().GetExpected() != "0 1\n" {
+		t.Fatalf("expected verified counterexample, got %+v", res)
+	}
+	if len(trials) != 2 || trials[0].GetValid() || !trials[1].GetValid() || !trials[1].GetVerifiedDiff() {
+		t.Fatalf("expected trial[0] rejected by reference guard and trial[1] verified diff, got %+v", trials)
 	}
 }

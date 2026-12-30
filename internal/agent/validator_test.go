@@ -21,7 +21,8 @@ func TestValidateRangeSumQueries(t *testing.T) {
 		slug  string
 		input string
 	}{
-		{"unsupported slug", "two-sum", "2 3\n1 2\n"},
+		{"generic whitespace only", "two-sum-sorted", "   \n\t "},
+		{"generic nul byte", "two-sum-sorted", "1\x00\n"},
 		{"empty", "range-sum-queries", ""},
 		{"nul byte", "range-sum-queries", "1 1\n1\x00\n0 0"},
 		{"too large", "range-sum-queries", strings.Repeat("1 ", MaxDiagnosticInputBytes)},

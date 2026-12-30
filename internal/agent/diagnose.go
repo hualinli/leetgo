@@ -112,7 +112,7 @@ func (d *Diagnoser) DiagnoseWA(ctx context.Context, userID, submissionID string,
 	if err != nil {
 		return nil, err
 	}
-	if !SupportsProblem(dc.GetSlug()) {
+	if dc.GetReferenceSolution() == nil || strings.TrimSpace(dc.GetReferenceSolution().GetSource()) == "" {
 		return nil, ErrProblemUnsupported
 	}
 	if d.quota != nil {
