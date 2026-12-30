@@ -19,10 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	SubmissionService_CreateSubmission_FullMethodName    = "/submission.v1.SubmissionService/CreateSubmission"
-	SubmissionService_GetSubmission_FullMethodName       = "/submission.v1.SubmissionService/GetSubmission"
-	SubmissionService_ListProblemStatuses_FullMethodName = "/submission.v1.SubmissionService/ListProblemStatuses"
-	SubmissionService_ListSubmissions_FullMethodName     = "/submission.v1.SubmissionService/ListSubmissions"
+	SubmissionService_CreateSubmission_FullMethodName            = "/submission.v1.SubmissionService/CreateSubmission"
+	SubmissionService_GetSubmission_FullMethodName               = "/submission.v1.SubmissionService/GetSubmission"
+	SubmissionService_ListProblemStatuses_FullMethodName         = "/submission.v1.SubmissionService/ListProblemStatuses"
+	SubmissionService_ListSubmissions_FullMethodName             = "/submission.v1.SubmissionService/ListSubmissions"
+	SubmissionService_ListRecentPracticedProblems_FullMethodName = "/submission.v1.SubmissionService/ListRecentPracticedProblems"
 )
 
 // SubmissionServiceClient is the client API for SubmissionService service.
@@ -41,6 +42,8 @@ type SubmissionServiceClient interface {
 	ListProblemStatuses(ctx context.Context, in *ListProblemStatusesRequest, opts ...grpc.CallOption) (*ListProblemStatusesResponse, error)
 	// 按提交时间倒序查询当前用户自己的提交摘要列表。
 	ListSubmissions(ctx context.Context, in *ListSubmissionsRequest, opts ...grpc.CallOption) (*ListSubmissionsResponse, error)
+	// 按最近提交时间倒序查询当前用户最近练习过的已发布题目（同题去重）。
+	ListRecentPracticedProblems(ctx context.Context, in *ListRecentPracticedProblemsRequest, opts ...grpc.CallOption) (*ListRecentPracticedProblemsResponse, error)
 }
 
 type submissionServiceClient struct {
@@ -91,6 +94,16 @@ func (c *submissionServiceClient) ListSubmissions(ctx context.Context, in *ListS
 	return out, nil
 }
 
+func (c *submissionServiceClient) ListRecentPracticedProblems(ctx context.Context, in *ListRecentPracticedProblemsRequest, opts ...grpc.CallOption) (*ListRecentPracticedProblemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListRecentPracticedProblemsResponse)
+	err := c.cc.Invoke(ctx, SubmissionService_ListRecentPracticedProblems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SubmissionServiceServer is the server API for SubmissionService service.
 // All implementations must embed UnimplementedSubmissionServiceServer
 // for forward compatibility.
@@ -107,6 +120,8 @@ type SubmissionServiceServer interface {
 	ListProblemStatuses(context.Context, *ListProblemStatusesRequest) (*ListProblemStatusesResponse, error)
 	// 按提交时间倒序查询当前用户自己的提交摘要列表。
 	ListSubmissions(context.Context, *ListSubmissionsRequest) (*ListSubmissionsResponse, error)
+	// 按最近提交时间倒序查询当前用户最近练习过的已发布题目（同题去重）。
+	ListRecentPracticedProblems(context.Context, *ListRecentPracticedProblemsRequest) (*ListRecentPracticedProblemsResponse, error)
 	mustEmbedUnimplementedSubmissionServiceServer()
 }
 
@@ -128,6 +143,9 @@ func (UnimplementedSubmissionServiceServer) ListProblemStatuses(context.Context,
 }
 func (UnimplementedSubmissionServiceServer) ListSubmissions(context.Context, *ListSubmissionsRequest) (*ListSubmissionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSubmissions not implemented")
+}
+func (UnimplementedSubmissionServiceServer) ListRecentPracticedProblems(context.Context, *ListRecentPracticedProblemsRequest) (*ListRecentPracticedProblemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListRecentPracticedProblems not implemented")
 }
 func (UnimplementedSubmissionServiceServer) mustEmbedUnimplementedSubmissionServiceServer() {}
 func (UnimplementedSubmissionServiceServer) testEmbeddedByValue()                           {}
@@ -222,6 +240,24 @@ func _SubmissionService_ListSubmissions_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SubmissionService_ListRecentPracticedProblems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListRecentPracticedProblemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SubmissionServiceServer).ListRecentPracticedProblems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SubmissionService_ListRecentPracticedProblems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SubmissionServiceServer).ListRecentPracticedProblems(ctx, req.(*ListRecentPracticedProblemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SubmissionService_ServiceDesc is the grpc.ServiceDesc for SubmissionService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -245,19 +281,24 @@ var SubmissionService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListSubmissions",
 			Handler:    _SubmissionService_ListSubmissions_Handler,
 		},
+		{
+			MethodName: "ListRecentPracticedProblems",
+			Handler:    _SubmissionService_ListRecentPracticedProblems_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "submission/v1/submission.proto",
 }
 
 const (
-	InternalSubmissionService_CreateOwnedSubmission_FullMethodName       = "/submission.v1.InternalSubmissionService/CreateOwnedSubmission"
-	InternalSubmissionService_GetOwnedSubmission_FullMethodName          = "/submission.v1.InternalSubmissionService/GetOwnedSubmission"
-	InternalSubmissionService_ListOwnedProblemStatuses_FullMethodName    = "/submission.v1.InternalSubmissionService/ListOwnedProblemStatuses"
-	InternalSubmissionService_ListOwnedSubmissions_FullMethodName        = "/submission.v1.InternalSubmissionService/ListOwnedSubmissions"
-	InternalSubmissionService_GetJudgeTask_FullMethodName                = "/submission.v1.InternalSubmissionService/GetJudgeTask"
-	InternalSubmissionService_ListProblemVersionTestCases_FullMethodName = "/submission.v1.InternalSubmissionService/ListProblemVersionTestCases"
-	InternalSubmissionService_ReportJudgeResult_FullMethodName           = "/submission.v1.InternalSubmissionService/ReportJudgeResult"
+	InternalSubmissionService_CreateOwnedSubmission_FullMethodName            = "/submission.v1.InternalSubmissionService/CreateOwnedSubmission"
+	InternalSubmissionService_GetOwnedSubmission_FullMethodName               = "/submission.v1.InternalSubmissionService/GetOwnedSubmission"
+	InternalSubmissionService_ListOwnedProblemStatuses_FullMethodName         = "/submission.v1.InternalSubmissionService/ListOwnedProblemStatuses"
+	InternalSubmissionService_ListOwnedSubmissions_FullMethodName             = "/submission.v1.InternalSubmissionService/ListOwnedSubmissions"
+	InternalSubmissionService_ListOwnedRecentPracticedProblems_FullMethodName = "/submission.v1.InternalSubmissionService/ListOwnedRecentPracticedProblems"
+	InternalSubmissionService_GetJudgeTask_FullMethodName                     = "/submission.v1.InternalSubmissionService/GetJudgeTask"
+	InternalSubmissionService_ListProblemVersionTestCases_FullMethodName      = "/submission.v1.InternalSubmissionService/ListProblemVersionTestCases"
+	InternalSubmissionService_ReportJudgeResult_FullMethodName                = "/submission.v1.InternalSubmissionService/ReportJudgeResult"
 )
 
 // InternalSubmissionServiceClient is the client API for InternalSubmissionService service.
@@ -276,6 +317,8 @@ type InternalSubmissionServiceClient interface {
 	ListOwnedProblemStatuses(ctx context.Context, in *ListOwnedProblemStatusesRequest, opts ...grpc.CallOption) (*ListOwnedProblemStatusesResponse, error)
 	// 供 api 进程按时间倒序查询指定用户的提交摘要列表。
 	ListOwnedSubmissions(ctx context.Context, in *ListOwnedSubmissionsRequest, opts ...grpc.CallOption) (*ListOwnedSubmissionsResponse, error)
+	// 供 api 进程查询指定用户最近练习过的已发布题目（同题去重）。
+	ListOwnedRecentPracticedProblems(ctx context.Context, in *ListOwnedRecentPracticedProblemsRequest, opts ...grpc.CallOption) (*ListOwnedRecentPracticedProblemsResponse, error)
 	// 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
 	GetJudgeTask(ctx context.Context, in *GetJudgeTaskRequest, opts ...grpc.CallOption) (*GetJudgeTaskResponse, error)
 	// 供 judge-worker 按不可变题目版本拉取全量测试用例（先 sample，后 hidden、edge）。
@@ -332,6 +375,16 @@ func (c *internalSubmissionServiceClient) ListOwnedSubmissions(ctx context.Conte
 	return out, nil
 }
 
+func (c *internalSubmissionServiceClient) ListOwnedRecentPracticedProblems(ctx context.Context, in *ListOwnedRecentPracticedProblemsRequest, opts ...grpc.CallOption) (*ListOwnedRecentPracticedProblemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListOwnedRecentPracticedProblemsResponse)
+	err := c.cc.Invoke(ctx, InternalSubmissionService_ListOwnedRecentPracticedProblems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *internalSubmissionServiceClient) GetJudgeTask(ctx context.Context, in *GetJudgeTaskRequest, opts ...grpc.CallOption) (*GetJudgeTaskResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetJudgeTaskResponse)
@@ -378,6 +431,8 @@ type InternalSubmissionServiceServer interface {
 	ListOwnedProblemStatuses(context.Context, *ListOwnedProblemStatusesRequest) (*ListOwnedProblemStatusesResponse, error)
 	// 供 api 进程按时间倒序查询指定用户的提交摘要列表。
 	ListOwnedSubmissions(context.Context, *ListOwnedSubmissionsRequest) (*ListOwnedSubmissionsResponse, error)
+	// 供 api 进程查询指定用户最近练习过的已发布题目（同题去重）。
+	ListOwnedRecentPracticedProblems(context.Context, *ListOwnedRecentPracticedProblemsRequest) (*ListOwnedRecentPracticedProblemsResponse, error)
 	// 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
 	GetJudgeTask(context.Context, *GetJudgeTaskRequest) (*GetJudgeTaskResponse, error)
 	// 供 judge-worker 按不可变题目版本拉取全量测试用例（先 sample，后 hidden、edge）。
@@ -405,6 +460,9 @@ func (UnimplementedInternalSubmissionServiceServer) ListOwnedProblemStatuses(con
 }
 func (UnimplementedInternalSubmissionServiceServer) ListOwnedSubmissions(context.Context, *ListOwnedSubmissionsRequest) (*ListOwnedSubmissionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListOwnedSubmissions not implemented")
+}
+func (UnimplementedInternalSubmissionServiceServer) ListOwnedRecentPracticedProblems(context.Context, *ListOwnedRecentPracticedProblemsRequest) (*ListOwnedRecentPracticedProblemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListOwnedRecentPracticedProblems not implemented")
 }
 func (UnimplementedInternalSubmissionServiceServer) GetJudgeTask(context.Context, *GetJudgeTaskRequest) (*GetJudgeTaskResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetJudgeTask not implemented")
@@ -509,6 +567,24 @@ func _InternalSubmissionService_ListOwnedSubmissions_Handler(srv interface{}, ct
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalSubmissionService_ListOwnedRecentPracticedProblems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListOwnedRecentPracticedProblemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalSubmissionServiceServer).ListOwnedRecentPracticedProblems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalSubmissionService_ListOwnedRecentPracticedProblems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalSubmissionServiceServer).ListOwnedRecentPracticedProblems(ctx, req.(*ListOwnedRecentPracticedProblemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _InternalSubmissionService_GetJudgeTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetJudgeTaskRequest)
 	if err := dec(in); err != nil {
@@ -585,6 +661,10 @@ var InternalSubmissionService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListOwnedSubmissions",
 			Handler:    _InternalSubmissionService_ListOwnedSubmissions_Handler,
+		},
+		{
+			MethodName: "ListOwnedRecentPracticedProblems",
+			Handler:    _InternalSubmissionService_ListOwnedRecentPracticedProblems_Handler,
 		},
 		{
 			MethodName: "GetJudgeTask",

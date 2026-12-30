@@ -35,6 +35,11 @@ service SubmissionService {
   rpc ListSubmissions(ListSubmissionsRequest) returns (ListSubmissionsResponse) {
     option (google.api.http) = {get: "/v1/submissions"};
   }
+
+  // 按最近提交时间倒序查询当前用户最近练习过的已发布题目（同题去重）。
+  rpc ListRecentPracticedProblems(ListRecentPracticedProblemsRequest) returns (ListRecentPracticedProblemsResponse) {
+    option (google.api.http) = {get: "/v1/users/me/recent-problems"};
+  }
 }
 
 message CreateSubmissionRequest {
@@ -76,6 +81,37 @@ message ListSubmissionsResponse {
   string next_cursor = 2;
 }
 
+message ListRecentPracticedProblemsRequest {
+  int32 limit = 1;
+}
+
+message ListRecentPracticedProblemsResponse {
+  repeated RecentPracticedProblem problems = 1;
+}
+
+message ListOwnedRecentPracticedProblemsRequest {
+  string user_id = 1;
+  int32 limit = 2;
+}
+
+message ListOwnedRecentPracticedProblemsResponse {
+  repeated RecentPracticedProblem problems = 1;
+}
+
+message RecentPracticedProblem {
+  string slug = 1;
+  int32 no = 2;
+  string title = 3;
+  problem.v1.Difficulty difficulty = 4;
+  repeated string tags = 5;
+  string last_submission_id = 6;
+  string last_language = 7;
+  string last_mode = 8;
+  string last_state = 9;
+  string last_verdict = 10;
+  google.protobuf.Timestamp last_practiced_at = 11;
+}
+
 // 只在 core 的内部 gRPC 端口注册。用户身份由 api 进程验证后传入。
 service InternalSubmissionService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -91,6 +127,9 @@ service InternalSubmissionService {
 
   // 供 api 进程按时间倒序查询指定用户的提交摘要列表。
   rpc ListOwnedSubmissions(ListOwnedSubmissionsRequest) returns (ListOwnedSubmissionsResponse);
+
+  // 供 api 进程查询指定用户最近练习过的已发布题目（同题去重）。
+  rpc ListOwnedRecentPracticedProblems(ListOwnedRecentPracticedProblemsRequest) returns (ListOwnedRecentPracticedProblemsResponse);
 
   // 供 judge-worker 按 judge_job ID 拉取判题任务上下文。
   rpc GetJudgeTask(GetJudgeTaskRequest) returns (GetJudgeTaskResponse);

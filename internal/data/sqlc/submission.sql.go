@@ -463,6 +463,92 @@ func (q *Queries) ListProblemVersionTestCases(ctx context.Context, problemVersio
 	return items, nil
 }
 
+const listRecentPracticedProblems = `-- name: ListRecentPracticedProblems :many
+SELECT recent.slug,
+       recent.no,
+       recent.title,
+       recent.difficulty,
+       recent.tags,
+       recent.last_submission_id,
+       recent.last_language,
+       recent.last_mode,
+       recent.last_state,
+       recent.last_verdict,
+       recent.last_practiced_at
+FROM (
+    SELECT DISTINCT ON (s.problem_id)
+           p.slug,
+           p.no,
+           p.title,
+           p.difficulty,
+           p.tags,
+           s.id AS last_submission_id,
+           s.lang AS last_language,
+           s.mode AS last_mode,
+           s.state AS last_state,
+           COALESCE(s.verdict, '')::text AS last_verdict,
+           s.created_at AS last_practiced_at
+    FROM submission s
+    JOIN problem p ON p.id = s.problem_id
+    WHERE s.user_id = $1
+      AND p.status = 'published'
+    ORDER BY s.problem_id, s.created_at DESC, s.id DESC
+) recent
+ORDER BY recent.last_practiced_at DESC, recent.no ASC
+LIMIT $2::integer
+`
+
+type ListRecentPracticedProblemsParams struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	PageLimit int32     `db:"page_limit" json:"page_limit"`
+}
+
+type ListRecentPracticedProblemsRow struct {
+	Slug             string      `db:"slug" json:"slug"`
+	No               pgtype.Int4 `db:"no" json:"no"`
+	Title            string      `db:"title" json:"title"`
+	Difficulty       int16       `db:"difficulty" json:"difficulty"`
+	Tags             []byte      `db:"tags" json:"tags"`
+	LastSubmissionID string      `db:"last_submission_id" json:"last_submission_id"`
+	LastLanguage     string      `db:"last_language" json:"last_language"`
+	LastMode         string      `db:"last_mode" json:"last_mode"`
+	LastState        string      `db:"last_state" json:"last_state"`
+	LastVerdict      string      `db:"last_verdict" json:"last_verdict"`
+	LastPracticedAt  time.Time   `db:"last_practiced_at" json:"last_practiced_at"`
+}
+
+func (q *Queries) ListRecentPracticedProblems(ctx context.Context, arg ListRecentPracticedProblemsParams) ([]ListRecentPracticedProblemsRow, error) {
+	rows, err := q.db.Query(ctx, listRecentPracticedProblems, arg.UserID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecentPracticedProblemsRow
+	for rows.Next() {
+		var i ListRecentPracticedProblemsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.No,
+			&i.Title,
+			&i.Difficulty,
+			&i.Tags,
+			&i.LastSubmissionID,
+			&i.LastLanguage,
+			&i.LastMode,
+			&i.LastState,
+			&i.LastVerdict,
+			&i.LastPracticedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserProblemStatuses = `-- name: ListUserProblemStatuses :many
 SELECT p.slug, p.no, p.title, p.difficulty, ups.status, ups.first_ac_at
 FROM user_problem_status ups

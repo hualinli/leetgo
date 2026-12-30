@@ -20,14 +20,17 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ProblemService_ListProblems_FullMethodName      = "/problem.v1.ProblemService/ListProblems"
-	ProblemService_GetProblem_FullMethodName        = "/problem.v1.ProblemService/GetProblem"
-	ProblemService_ListAdminProblems_FullMethodName = "/problem.v1.ProblemService/ListAdminProblems"
-	ProblemService_GetAdminProblem_FullMethodName   = "/problem.v1.ProblemService/GetAdminProblem"
-	ProblemService_CreateProblem_FullMethodName     = "/problem.v1.ProblemService/CreateProblem"
-	ProblemService_UpdateProblem_FullMethodName     = "/problem.v1.ProblemService/UpdateProblem"
-	ProblemService_DeleteProblem_FullMethodName     = "/problem.v1.ProblemService/DeleteProblem"
-	ProblemService_RestoreProblem_FullMethodName    = "/problem.v1.ProblemService/RestoreProblem"
+	ProblemService_ListProblems_FullMethodName         = "/problem.v1.ProblemService/ListProblems"
+	ProblemService_GetProblem_FullMethodName           = "/problem.v1.ProblemService/GetProblem"
+	ProblemService_ListAdminProblems_FullMethodName    = "/problem.v1.ProblemService/ListAdminProblems"
+	ProblemService_GetAdminProblem_FullMethodName      = "/problem.v1.ProblemService/GetAdminProblem"
+	ProblemService_CreateProblem_FullMethodName        = "/problem.v1.ProblemService/CreateProblem"
+	ProblemService_UpdateProblem_FullMethodName        = "/problem.v1.ProblemService/UpdateProblem"
+	ProblemService_DeleteProblem_FullMethodName        = "/problem.v1.ProblemService/DeleteProblem"
+	ProblemService_RestoreProblem_FullMethodName       = "/problem.v1.ProblemService/RestoreProblem"
+	ProblemService_ListFavoriteProblems_FullMethodName = "/problem.v1.ProblemService/ListFavoriteProblems"
+	ProblemService_FavoriteProblem_FullMethodName      = "/problem.v1.ProblemService/FavoriteProblem"
+	ProblemService_UnfavoriteProblem_FullMethodName    = "/problem.v1.ProblemService/UnfavoriteProblem"
 )
 
 // ProblemServiceClient is the client API for ProblemService service.
@@ -60,6 +63,16 @@ type ProblemServiceClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	RestoreProblem(ctx context.Context, in *RestoreProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
+	ListFavoriteProblems(ctx context.Context, in *ListFavoriteProblemsRequest, opts ...grpc.CallOption) (*ListFavoriteProblemsResponse, error)
+	// 收藏一道已发布题目（幂等，不绕过草稿或下架可见性限制）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	FavoriteProblem(ctx context.Context, in *FavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 取消收藏一道题目（幂等）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	UnfavoriteProblem(ctx context.Context, in *UnfavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type problemServiceClient struct {
@@ -150,6 +163,36 @@ func (c *problemServiceClient) RestoreProblem(ctx context.Context, in *RestorePr
 	return out, nil
 }
 
+func (c *problemServiceClient) ListFavoriteProblems(ctx context.Context, in *ListFavoriteProblemsRequest, opts ...grpc.CallOption) (*ListFavoriteProblemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFavoriteProblemsResponse)
+	err := c.cc.Invoke(ctx, ProblemService_ListFavoriteProblems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *problemServiceClient) FavoriteProblem(ctx context.Context, in *FavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ProblemService_FavoriteProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *problemServiceClient) UnfavoriteProblem(ctx context.Context, in *UnfavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ProblemService_UnfavoriteProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ProblemServiceServer is the server API for ProblemService service.
 // All implementations must embed UnimplementedProblemServiceServer
 // for forward compatibility.
@@ -180,6 +223,16 @@ type ProblemServiceServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	RestoreProblem(context.Context, *RestoreProblemRequest) (*emptypb.Empty, error)
+	// 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
+	ListFavoriteProblems(context.Context, *ListFavoriteProblemsRequest) (*ListFavoriteProblemsResponse, error)
+	// 收藏一道已发布题目（幂等，不绕过草稿或下架可见性限制）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	FavoriteProblem(context.Context, *FavoriteProblemRequest) (*emptypb.Empty, error)
+	// 取消收藏一道题目（幂等）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	UnfavoriteProblem(context.Context, *UnfavoriteProblemRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedProblemServiceServer()
 }
 
@@ -213,6 +266,15 @@ func (UnimplementedProblemServiceServer) DeleteProblem(context.Context, *DeleteP
 }
 func (UnimplementedProblemServiceServer) RestoreProblem(context.Context, *RestoreProblemRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method RestoreProblem not implemented")
+}
+func (UnimplementedProblemServiceServer) ListFavoriteProblems(context.Context, *ListFavoriteProblemsRequest) (*ListFavoriteProblemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFavoriteProblems not implemented")
+}
+func (UnimplementedProblemServiceServer) FavoriteProblem(context.Context, *FavoriteProblemRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method FavoriteProblem not implemented")
+}
+func (UnimplementedProblemServiceServer) UnfavoriteProblem(context.Context, *UnfavoriteProblemRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method UnfavoriteProblem not implemented")
 }
 func (UnimplementedProblemServiceServer) mustEmbedUnimplementedProblemServiceServer() {}
 func (UnimplementedProblemServiceServer) testEmbeddedByValue()                        {}
@@ -379,6 +441,60 @@ func _ProblemService_RestoreProblem_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ProblemService_ListFavoriteProblems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFavoriteProblemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).ListFavoriteProblems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_ListFavoriteProblems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).ListFavoriteProblems(ctx, req.(*ListFavoriteProblemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ProblemService_FavoriteProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FavoriteProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).FavoriteProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_FavoriteProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).FavoriteProblem(ctx, req.(*FavoriteProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ProblemService_UnfavoriteProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnfavoriteProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).UnfavoriteProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_UnfavoriteProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).UnfavoriteProblem(ctx, req.(*UnfavoriteProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ProblemService_ServiceDesc is the grpc.ServiceDesc for ProblemService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -418,22 +534,44 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "RestoreProblem",
 			Handler:    _ProblemService_RestoreProblem_Handler,
 		},
+		{
+			MethodName: "ListFavoriteProblems",
+			Handler:    _ProblemService_ListFavoriteProblems_Handler,
+		},
+		{
+			MethodName: "FavoriteProblem",
+			Handler:    _ProblemService_FavoriteProblem_Handler,
+		},
+		{
+			MethodName: "UnfavoriteProblem",
+			Handler:    _ProblemService_UnfavoriteProblem_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "problem/v1/problem.proto",
 }
 
 const (
-	InternalProblemService_GetProblemRunConfig_FullMethodName = "/problem.v1.InternalProblemService/GetProblemRunConfig"
+	InternalProblemService_GetProblemRunConfig_FullMethodName        = "/problem.v1.InternalProblemService/GetProblemRunConfig"
+	InternalProblemService_ListOwnedFavoriteProblems_FullMethodName  = "/problem.v1.InternalProblemService/ListOwnedFavoriteProblems"
+	InternalProblemService_AddOwnedFavoriteProblem_FullMethodName    = "/problem.v1.InternalProblemService/AddOwnedFavoriteProblem"
+	InternalProblemService_RemoveOwnedFavoriteProblem_FullMethodName = "/problem.v1.InternalProblemService/RemoveOwnedFavoriteProblem"
 )
 
 // InternalProblemServiceClient is the client API for InternalProblemService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// 只在 core 的内部 gRPC 端口注册，向 api 试跑网关提供含服务端 driver 的运行配置。
+// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏读写。
 type InternalProblemServiceClient interface {
 	GetProblemRunConfig(ctx context.Context, in *GetProblemRunConfigRequest, opts ...grpc.CallOption) (*GetProblemRunConfigResponse, error)
+	ListOwnedFavoriteProblems(ctx context.Context, in *ListOwnedFavoriteProblemsRequest, opts ...grpc.CallOption) (*ListOwnedFavoriteProblemsResponse, error)
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	AddOwnedFavoriteProblem(ctx context.Context, in *AddOwnedFavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	RemoveOwnedFavoriteProblem(ctx context.Context, in *RemoveOwnedFavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type internalProblemServiceClient struct {
@@ -454,13 +592,50 @@ func (c *internalProblemServiceClient) GetProblemRunConfig(ctx context.Context, 
 	return out, nil
 }
 
+func (c *internalProblemServiceClient) ListOwnedFavoriteProblems(ctx context.Context, in *ListOwnedFavoriteProblemsRequest, opts ...grpc.CallOption) (*ListOwnedFavoriteProblemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListOwnedFavoriteProblemsResponse)
+	err := c.cc.Invoke(ctx, InternalProblemService_ListOwnedFavoriteProblems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalProblemServiceClient) AddOwnedFavoriteProblem(ctx context.Context, in *AddOwnedFavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, InternalProblemService_AddOwnedFavoriteProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalProblemServiceClient) RemoveOwnedFavoriteProblem(ctx context.Context, in *RemoveOwnedFavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, InternalProblemService_RemoveOwnedFavoriteProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalProblemServiceServer is the server API for InternalProblemService service.
 // All implementations must embed UnimplementedInternalProblemServiceServer
 // for forward compatibility.
 //
-// 只在 core 的内部 gRPC 端口注册，向 api 试跑网关提供含服务端 driver 的运行配置。
+// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏读写。
 type InternalProblemServiceServer interface {
 	GetProblemRunConfig(context.Context, *GetProblemRunConfigRequest) (*GetProblemRunConfigResponse, error)
+	ListOwnedFavoriteProblems(context.Context, *ListOwnedFavoriteProblemsRequest) (*ListOwnedFavoriteProblemsResponse, error)
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	AddOwnedFavoriteProblem(context.Context, *AddOwnedFavoriteProblemRequest) (*emptypb.Empty, error)
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	RemoveOwnedFavoriteProblem(context.Context, *RemoveOwnedFavoriteProblemRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedInternalProblemServiceServer()
 }
 
@@ -473,6 +648,15 @@ type UnimplementedInternalProblemServiceServer struct{}
 
 func (UnimplementedInternalProblemServiceServer) GetProblemRunConfig(context.Context, *GetProblemRunConfigRequest) (*GetProblemRunConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetProblemRunConfig not implemented")
+}
+func (UnimplementedInternalProblemServiceServer) ListOwnedFavoriteProblems(context.Context, *ListOwnedFavoriteProblemsRequest) (*ListOwnedFavoriteProblemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListOwnedFavoriteProblems not implemented")
+}
+func (UnimplementedInternalProblemServiceServer) AddOwnedFavoriteProblem(context.Context, *AddOwnedFavoriteProblemRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method AddOwnedFavoriteProblem not implemented")
+}
+func (UnimplementedInternalProblemServiceServer) RemoveOwnedFavoriteProblem(context.Context, *RemoveOwnedFavoriteProblemRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveOwnedFavoriteProblem not implemented")
 }
 func (UnimplementedInternalProblemServiceServer) mustEmbedUnimplementedInternalProblemServiceServer() {
 }
@@ -514,6 +698,60 @@ func _InternalProblemService_GetProblemRunConfig_Handler(srv interface{}, ctx co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalProblemService_ListOwnedFavoriteProblems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListOwnedFavoriteProblemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProblemServiceServer).ListOwnedFavoriteProblems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProblemService_ListOwnedFavoriteProblems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProblemServiceServer).ListOwnedFavoriteProblems(ctx, req.(*ListOwnedFavoriteProblemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalProblemService_AddOwnedFavoriteProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddOwnedFavoriteProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProblemServiceServer).AddOwnedFavoriteProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProblemService_AddOwnedFavoriteProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProblemServiceServer).AddOwnedFavoriteProblem(ctx, req.(*AddOwnedFavoriteProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalProblemService_RemoveOwnedFavoriteProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveOwnedFavoriteProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProblemServiceServer).RemoveOwnedFavoriteProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProblemService_RemoveOwnedFavoriteProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProblemServiceServer).RemoveOwnedFavoriteProblem(ctx, req.(*RemoveOwnedFavoriteProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalProblemService_ServiceDesc is the grpc.ServiceDesc for InternalProblemService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -524,6 +762,18 @@ var InternalProblemService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetProblemRunConfig",
 			Handler:    _InternalProblemService_GetProblemRunConfig_Handler,
+		},
+		{
+			MethodName: "ListOwnedFavoriteProblems",
+			Handler:    _InternalProblemService_ListOwnedFavoriteProblems_Handler,
+		},
+		{
+			MethodName: "AddOwnedFavoriteProblem",
+			Handler:    _InternalProblemService_AddOwnedFavoriteProblem_Handler,
+		},
+		{
+			MethodName: "RemoveOwnedFavoriteProblem",
+			Handler:    _InternalProblemService_RemoveOwnedFavoriteProblem_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

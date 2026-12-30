@@ -69,6 +69,7 @@ SELECT slug, title, difficulty, tags, no
 FROM problem
 WHERE status = 'published' AND no > sqlc.arg(after_no)::integer
   AND (sqlc.arg(tag)::text = '' OR tags ? sqlc.arg(tag)::text)
+  AND (sqlc.arg(query)::text = '' OR strpos(lower(title), lower(sqlc.arg(query)::text)) > 0)
 ORDER BY no
 LIMIT sqlc.arg(page_limit)::integer;
 
@@ -157,3 +158,28 @@ WHERE slug = $1 AND status IN ('published', 'archived');
 -- name: RestoreProblem :execrows
 UPDATE problem SET status = 'published'
 WHERE slug = $1 AND status IN ('published', 'archived') AND current_version_id IS NOT NULL;
+
+-- name: GetPublishedProblemIDBySlug :one
+SELECT id
+FROM problem
+WHERE slug = $1 AND status = 'published';
+
+-- name: InsertUserProblemFavorite :exec
+INSERT INTO user_problem_favorite (user_id, problem_id)
+VALUES ($1, $2)
+ON CONFLICT (user_id, problem_id) DO NOTHING;
+
+-- name: DeleteUserProblemFavoriteBySlug :exec
+DELETE FROM user_problem_favorite f
+USING problem p
+WHERE f.problem_id = p.id
+  AND f.user_id = $1
+  AND p.slug = $2;
+
+-- name: ListUserFavoriteProblems :many
+SELECT p.slug, p.title, p.difficulty, p.tags, p.no, f.created_at AS favorited_at
+FROM user_problem_favorite f
+JOIN problem p ON p.id = f.problem_id
+WHERE f.user_id = $1
+  AND p.status = 'published'
+ORDER BY f.created_at DESC, p.no ASC;

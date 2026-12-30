@@ -121,9 +121,24 @@ type SubmissionRepo interface {
 	GetOwnedSubmission(context.Context, uuid.UUID, string) (*Submission, error)
 	ListOwnedSubmissions(context.Context, uuid.UUID, string, *SubmissionCursor, int32) ([]SubmissionSummary, error)
 	ListUserProblemStatuses(context.Context, uuid.UUID, string, []string) ([]UserProblemStatus, error)
+	ListRecentPracticedProblems(context.Context, uuid.UUID, int32) ([]RecentPracticedProblem, error)
 	GetJudgeTask(context.Context, string) (*JudgeTask, error)
 	ListProblemVersionTestCases(context.Context, string) ([]JudgeTestCase, error)
 	ReportJudgeResult(context.Context, JudgeResult) (string, error)
+}
+
+type RecentPracticedProblem struct {
+	Slug             string
+	No               int32
+	Title            string
+	Difficulty       int16
+	Tags             []string
+	LastSubmissionID string
+	LastLanguage     string
+	LastMode         string
+	LastState        string
+	LastVerdict      string
+	LastPracticedAt  time.Time
 }
 
 type SubmissionJobRepo interface {
@@ -197,6 +212,13 @@ func (uc *SubmissionUsecase) ListOwnedSubmissions(ctx context.Context, userID uu
 		next = &SubmissionCursor{CreatedAt: last.CreatedAt, ID: last.ID}
 	}
 	return items, next, nil
+}
+
+func (uc *SubmissionUsecase) ListRecentPracticedProblems(ctx context.Context, userID uuid.UUID, limit int32) ([]RecentPracticedProblem, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	return uc.repo.ListRecentPracticedProblems(ctx, userID, limit)
 }
 
 func (uc *SubmissionUsecase) ListUserProblemStatuses(ctx context.Context, userID uuid.UUID, status string, slugs []string) ([]UserProblemStatus, error) {

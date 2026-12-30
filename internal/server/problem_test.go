@@ -38,7 +38,7 @@ func TestProblemAdminAccessOnHTTPAndGRPC(t *testing.T) {
 	}
 	users := publishUsers{roles: map[string]string{"member": "user", "owner": "admin"}}
 	auth := authservice.NewAuthService(authbiz.New(users, nil, nil, jwt), authservice.ProxyPolicy{})
-	problems := gateway.NewProblems(publishClient{}, auth)
+	problems := gateway.NewProblems(publishClient{}, nil, auth)
 	config := &conf.Server{}
 	runs := &gateway.Runs{}
 	submissions := &submissiongateway.Submissions{}

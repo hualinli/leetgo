@@ -2,8 +2,10 @@ package biz
 
 import (
 	"context"
+	"time"
 
 	"github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/uuid"
 	v1 "github.com/hualinli/leetgo/api/problem/v1"
 )
 
@@ -68,8 +70,17 @@ type ProblemSummary struct {
 	Status     string
 }
 
+type FavoriteProblemSummary struct {
+	Slug        string
+	Title       string
+	Difficulty  int16
+	Tags        []string
+	No          int32
+	FavoritedAt time.Time
+}
+
 type ProblemRepo interface {
-	ListPublished(context.Context, int32, string, int32) ([]ProblemSummary, error)
+	ListPublished(context.Context, int32, string, string, int32) ([]ProblemSummary, error)
 	ListAdmin(context.Context, int32, string, int32) ([]ProblemSummary, error)
 	GetPublished(context.Context, string) (*Problem, error)
 	GetPublishedRunConfig(context.Context, string) (*ProblemRunConfig, error)
@@ -78,6 +89,9 @@ type ProblemRepo interface {
 	UpdatePublished(context.Context, string, ProblemUpdate) (*Problem, error)
 	ArchiveProblem(context.Context, string) error
 	RestoreProblem(context.Context, string) error
+	ListFavorites(context.Context, uuid.UUID) ([]FavoriteProblemSummary, error)
+	AddFavorite(context.Context, uuid.UUID, string) error
+	RemoveFavorite(context.Context, uuid.UUID, string) error
 }
 
 type ProblemUsecase struct {
@@ -118,13 +132,25 @@ func (uc *ProblemUsecase) RestoreProblem(ctx context.Context, slug string) error
 
 const problemPageSize = 30
 
-func (uc *ProblemUsecase) ListPublished(ctx context.Context, afterNo int32, tag string) ([]ProblemSummary, int32, error) {
-	problems, err := uc.repo.ListPublished(ctx, afterNo, tag, problemPageSize+1)
+func (uc *ProblemUsecase) ListPublished(ctx context.Context, afterNo int32, tag, query string) ([]ProblemSummary, int32, error) {
+	problems, err := uc.repo.ListPublished(ctx, afterNo, tag, query, problemPageSize+1)
 	if err != nil {
 		return nil, 0, err
 	}
 	page, next := paginateProblemSummaries(problems)
 	return page, next, nil
+}
+
+func (uc *ProblemUsecase) ListFavorites(ctx context.Context, userID uuid.UUID) ([]FavoriteProblemSummary, error) {
+	return uc.repo.ListFavorites(ctx, userID)
+}
+
+func (uc *ProblemUsecase) AddFavorite(ctx context.Context, userID uuid.UUID, slug string) error {
+	return uc.repo.AddFavorite(ctx, userID, slug)
+}
+
+func (uc *ProblemUsecase) RemoveFavorite(ctx context.Context, userID uuid.UUID, slug string) error {
+	return uc.repo.RemoveFavorite(ctx, userID, slug)
 }
 
 func (uc *ProblemUsecase) ListAdmin(ctx context.Context, afterNo int32, status string) ([]ProblemSummary, int32, error) {

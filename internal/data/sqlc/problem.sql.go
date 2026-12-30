@@ -7,7 +7,9 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -43,6 +45,24 @@ type CopyProblemVersionCasesParams struct {
 
 func (q *Queries) CopyProblemVersionCases(ctx context.Context, arg CopyProblemVersionCasesParams) error {
 	_, err := q.db.Exec(ctx, copyProblemVersionCases, arg.VersionID, arg.SourceIds, arg.TargetIds)
+	return err
+}
+
+const deleteUserProblemFavoriteBySlug = `-- name: DeleteUserProblemFavoriteBySlug :exec
+DELETE FROM user_problem_favorite f
+USING problem p
+WHERE f.problem_id = p.id
+  AND f.user_id = $1
+  AND p.slug = $2
+`
+
+type DeleteUserProblemFavoriteBySlugParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Slug   string    `db:"slug" json:"slug"`
+}
+
+func (q *Queries) DeleteUserProblemFavoriteBySlug(ctx context.Context, arg DeleteUserProblemFavoriteBySlugParams) error {
+	_, err := q.db.Exec(ctx, deleteUserProblemFavoriteBySlug, arg.UserID, arg.Slug)
 	return err
 }
 
@@ -226,6 +246,19 @@ func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPubl
 	return i, err
 }
 
+const getPublishedProblemIDBySlug = `-- name: GetPublishedProblemIDBySlug :one
+SELECT id
+FROM problem
+WHERE slug = $1 AND status = 'published'
+`
+
+func (q *Queries) GetPublishedProblemIDBySlug(ctx context.Context, slug string) (string, error) {
+	row := q.db.QueryRow(ctx, getPublishedProblemIDBySlug, slug)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getPublishedProblemRunConfig = `-- name: GetPublishedProblemRunConfig :one
 SELECT v.time_limit_ms, v.memory_limit_kb, v.drivers,
        COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes,
@@ -381,6 +414,22 @@ func (q *Queries) InsertProblemTestCase(ctx context.Context, arg InsertProblemTe
 	return err
 }
 
+const insertUserProblemFavorite = `-- name: InsertUserProblemFavorite :exec
+INSERT INTO user_problem_favorite (user_id, problem_id)
+VALUES ($1, $2)
+ON CONFLICT (user_id, problem_id) DO NOTHING
+`
+
+type InsertUserProblemFavoriteParams struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProblemID string    `db:"problem_id" json:"problem_id"`
+}
+
+func (q *Queries) InsertUserProblemFavorite(ctx context.Context, arg InsertUserProblemFavoriteParams) error {
+	_, err := q.db.Exec(ctx, insertUserProblemFavorite, arg.UserID, arg.ProblemID)
+	return err
+}
+
 const listAdminProblems = `-- name: ListAdminProblems :many
 SELECT slug, title, difficulty, tags, no, status
 FROM problem
@@ -480,13 +529,15 @@ SELECT slug, title, difficulty, tags, no
 FROM problem
 WHERE status = 'published' AND no > $1::integer
   AND ($2::text = '' OR tags ? $2::text)
+  AND ($3::text = '' OR strpos(lower(title), lower($3::text)) > 0)
 ORDER BY no
-LIMIT $3::integer
+LIMIT $4::integer
 `
 
 type ListPublishedProblemsParams struct {
 	AfterNo   int32  `db:"after_no" json:"after_no"`
 	Tag       string `db:"tag" json:"tag"`
+	Query     string `db:"query" json:"query"`
 	PageLimit int32  `db:"page_limit" json:"page_limit"`
 }
 
@@ -499,7 +550,12 @@ type ListPublishedProblemsRow struct {
 }
 
 func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedProblemsParams) ([]ListPublishedProblemsRow, error) {
-	rows, err := q.db.Query(ctx, listPublishedProblems, arg.AfterNo, arg.Tag, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listPublishedProblems,
+		arg.AfterNo,
+		arg.Tag,
+		arg.Query,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -513,6 +569,51 @@ func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedPr
 			&i.Difficulty,
 			&i.Tags,
 			&i.No,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserFavoriteProblems = `-- name: ListUserFavoriteProblems :many
+SELECT p.slug, p.title, p.difficulty, p.tags, p.no, f.created_at AS favorited_at
+FROM user_problem_favorite f
+JOIN problem p ON p.id = f.problem_id
+WHERE f.user_id = $1
+  AND p.status = 'published'
+ORDER BY f.created_at DESC, p.no ASC
+`
+
+type ListUserFavoriteProblemsRow struct {
+	Slug        string      `db:"slug" json:"slug"`
+	Title       string      `db:"title" json:"title"`
+	Difficulty  int16       `db:"difficulty" json:"difficulty"`
+	Tags        []byte      `db:"tags" json:"tags"`
+	No          pgtype.Int4 `db:"no" json:"no"`
+	FavoritedAt time.Time   `db:"favorited_at" json:"favorited_at"`
+}
+
+func (q *Queries) ListUserFavoriteProblems(ctx context.Context, userID uuid.UUID) ([]ListUserFavoriteProblemsRow, error) {
+	rows, err := q.db.Query(ctx, listUserFavoriteProblems, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserFavoriteProblemsRow
+	for rows.Next() {
+		var i ListUserFavoriteProblemsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Title,
+			&i.Difficulty,
+			&i.Tags,
+			&i.No,
+			&i.FavoritedAt,
 		); err != nil {
 			return nil, err
 		}

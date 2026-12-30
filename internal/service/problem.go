@@ -7,10 +7,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	v1 "github.com/hualinli/leetgo/api/problem/v1"
 	"github.com/hualinli/leetgo/internal/biz"
 	"go.einride.tech/aip/fieldmask"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const maxProblemDriverBytes = 64 << 10
@@ -112,7 +114,11 @@ func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsR
 	if afterNo < 0 {
 		return nil, biz.ErrProblemInvalidCursor
 	}
-	problems, next, err := s.usecase.ListPublished(ctx, afterNo, strings.TrimSpace(req.GetTag()))
+	query := strings.TrimSpace(req.GetQuery())
+	if utf8.RuneCountInString(query) > 100 {
+		return nil, biz.ErrProblemInvalidContent("search query must be at most 100 characters")
+	}
+	problems, next, err := s.usecase.ListPublished(ctx, afterNo, strings.TrimSpace(req.GetTag()), query)
 	if err != nil {
 		return nil, err
 	}
@@ -123,6 +129,59 @@ func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsR
 		})
 	}
 	return response, nil
+}
+
+func (s *ProblemService) ListOwnedFavoriteProblems(ctx context.Context, req *v1.ListOwnedFavoriteProblemsRequest) (*v1.ListOwnedFavoriteProblemsResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	items, err := s.usecase.ListFavorites(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*v1.FavoriteProblemSummary, 0, len(items))
+	for _, item := range items {
+		out = append(out, &v1.FavoriteProblemSummary{
+			Slug:        item.Slug,
+			Title:       item.Title,
+			Difficulty:  v1.Difficulty(item.Difficulty),
+			Tags:        item.Tags,
+			No:          item.No,
+			FavoritedAt: timestamppb.New(item.FavoritedAt),
+		})
+	}
+	return &v1.ListOwnedFavoriteProblemsResponse{Problems: out}, nil
+}
+
+func (s *ProblemService) AddOwnedFavoriteProblem(ctx context.Context, req *v1.AddOwnedFavoriteProblemRequest) (*emptypb.Empty, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	if err := s.usecase.AddFavorite(ctx, userID, slug); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func (s *ProblemService) RemoveOwnedFavoriteProblem(ctx context.Context, req *v1.RemoveOwnedFavoriteProblemRequest) (*emptypb.Empty, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	if err := s.usecase.RemoveFavorite(ctx, userID, slug); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
 }
 
 func (s *ProblemService) CreateProblem(ctx context.Context, req *v1.CreateProblemRequest) (*v1.Problem, error) {

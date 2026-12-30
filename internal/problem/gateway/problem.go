@@ -14,12 +14,13 @@ import (
 
 type Problems struct {
 	v1.UnimplementedProblemServiceServer
-	client v1.ProblemServiceClient
-	auth   *authservice.AuthService
+	client   v1.ProblemServiceClient
+	internal v1.InternalProblemServiceClient
+	auth     *authservice.AuthService
 }
 
-func NewProblems(client v1.ProblemServiceClient, auth *authservice.AuthService) *Problems {
-	return &Problems{client: client, auth: auth}
+func NewProblems(client v1.ProblemServiceClient, internal v1.InternalProblemServiceClient, auth *authservice.AuthService) *Problems {
+	return &Problems{client: client, internal: internal, auth: auth}
 }
 
 func (g *Problems) GetProblem(ctx context.Context, req *v1.GetProblemRequest) (*v1.Problem, error) {
@@ -70,6 +71,47 @@ func (g *Problems) RestoreProblem(ctx context.Context, req *v1.RestoreProblemReq
 		return nil, err
 	}
 	return g.client.RestoreProblem(ctx, req)
+}
+
+func (g *Problems) ListFavoriteProblems(ctx context.Context, _ *v1.ListFavoriteProblemsRequest) (*v1.ListFavoriteProblemsResponse, error) {
+	userID, err := g.subject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := g.internal.ListOwnedFavoriteProblems(ctx, &v1.ListOwnedFavoriteProblemsRequest{UserId: userID})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListFavoriteProblemsResponse{Problems: resp.GetProblems()}, nil
+}
+
+func (g *Problems) FavoriteProblem(ctx context.Context, req *v1.FavoriteProblemRequest) (*emptypb.Empty, error) {
+	userID, err := g.subject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return g.internal.AddOwnedFavoriteProblem(ctx, &v1.AddOwnedFavoriteProblemRequest{
+		UserId: userID,
+		Slug:   req.GetSlug(),
+	})
+}
+
+func (g *Problems) UnfavoriteProblem(ctx context.Context, req *v1.UnfavoriteProblemRequest) (*emptypb.Empty, error) {
+	userID, err := g.subject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return g.internal.RemoveOwnedFavoriteProblem(ctx, &v1.RemoveOwnedFavoriteProblemRequest{
+		UserId: userID,
+		Slug:   req.GetSlug(),
+	})
+}
+
+func (g *Problems) subject(ctx context.Context) (string, error) {
+	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {
+		tr.ReplyHeader().Set("Cache-Control", "no-store")
+	}
+	return g.auth.Subject(ctx)
 }
 
 func (g *Problems) requireAdmin(ctx context.Context) error {

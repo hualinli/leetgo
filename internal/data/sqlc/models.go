@@ -135,6 +135,12 @@ type User struct {
 	Role              string    `db:"role" json:"role"`
 }
 
+type UserProblemFavorite struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProblemID string    `db:"problem_id" json:"problem_id"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 type UserProblemStatus struct {
 	UserID    uuid.UUID          `db:"user_id" json:"user_id"`
 	ProblemID string             `db:"problem_id" json:"problem_id"`

@@ -20,11 +20,14 @@ const _ = http.SupportPackageIsVersion3
 
 const OperationProblemServiceCreateProblem = "/problem.v1.ProblemService/CreateProblem"
 const OperationProblemServiceDeleteProblem = "/problem.v1.ProblemService/DeleteProblem"
+const OperationProblemServiceFavoriteProblem = "/problem.v1.ProblemService/FavoriteProblem"
 const OperationProblemServiceGetAdminProblem = "/problem.v1.ProblemService/GetAdminProblem"
 const OperationProblemServiceGetProblem = "/problem.v1.ProblemService/GetProblem"
 const OperationProblemServiceListAdminProblems = "/problem.v1.ProblemService/ListAdminProblems"
+const OperationProblemServiceListFavoriteProblems = "/problem.v1.ProblemService/ListFavoriteProblems"
 const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProblems"
 const OperationProblemServiceRestoreProblem = "/problem.v1.ProblemService/RestoreProblem"
+const OperationProblemServiceUnfavoriteProblem = "/problem.v1.ProblemService/UnfavoriteProblem"
 const OperationProblemServiceUpdateProblem = "/problem.v1.ProblemService/UpdateProblem"
 
 type ProblemServiceHTTPServer interface {
@@ -36,6 +39,10 @@ type ProblemServiceHTTPServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(context.Context, *DeleteProblemRequest) (*emptypb.Empty, error)
+	// FavoriteProblem 收藏一道已发布题目（幂等，不绕过草稿或下架可见性限制）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	FavoriteProblem(context.Context, *FavoriteProblemRequest) (*emptypb.Empty, error)
 	// GetAdminProblem 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	GetAdminProblem(context.Context, *GetAdminProblemRequest) (*AdminProblem, error)
@@ -45,11 +52,17 @@ type ProblemServiceHTTPServer interface {
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
 	// ListAdminProblems 管理员分页列出已发布与已下架题目。
 	ListAdminProblems(context.Context, *ListAdminProblemsRequest) (*ListAdminProblemsResponse, error)
+	// ListFavoriteProblems 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
+	ListFavoriteProblems(context.Context, *ListFavoriteProblemsRequest) (*ListFavoriteProblemsResponse, error)
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
 	// RestoreProblem 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	RestoreProblem(context.Context, *RestoreProblemRequest) (*emptypb.Empty, error)
+	// UnfavoriteProblem 取消收藏一道题目（幂等）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	UnfavoriteProblem(context.Context, *UnfavoriteProblemRequest) (*emptypb.Empty, error)
 	// UpdateProblem 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -66,6 +79,9 @@ func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServ
 	r.Handle("PATCH", "/v1/admin/problems/{slug}", _ProblemService_UpdateProblem0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/v1/admin/problems/{slug}", _ProblemService_DeleteProblem0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/admin/problems/{slug}/restore", _ProblemService_RestoreProblem0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/users/me/favorites", _ProblemService_ListFavoriteProblems0_HTTP_Handler(srv))
+	r.Handle("PUT", "/v1/users/me/favorites/{slug}", _ProblemService_FavoriteProblem0_HTTP_Handler(srv))
+	r.Handle("DELETE", "/v1/users/me/favorites/{slug}", _ProblemService_UnfavoriteProblem0_HTTP_Handler(srv))
 }
 
 func _ProblemService_ListProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
@@ -235,6 +251,69 @@ func _ProblemService_RestoreProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) 
 	}
 }
 
+func _ProblemService_ListFavoriteProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListFavoriteProblemsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceListFavoriteProblems)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListFavoriteProblems(ctx, req.(*ListFavoriteProblemsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListFavoriteProblemsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_FavoriteProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in FavoriteProblemRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceFavoriteProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.FavoriteProblem(ctx, req.(*FavoriteProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_UnfavoriteProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UnfavoriteProblemRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceUnfavoriteProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UnfavoriteProblem(ctx, req.(*UnfavoriteProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProblemServiceHTTPClient interface {
 	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -244,6 +323,10 @@ type ProblemServiceHTTPClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	DeleteProblem(ctx context.Context, req *DeleteProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// FavoriteProblem 收藏一道已发布题目（幂等，不绕过草稿或下架可见性限制）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	FavoriteProblem(ctx context.Context, req *FavoriteProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// GetAdminProblem 管理员获取已发布或已下架题目的完整内容（含隐藏与边界测试用例）。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	GetAdminProblem(ctx context.Context, req *GetAdminProblemRequest, opts ...http.CallOption) (rsp *AdminProblem, err error)
@@ -253,11 +336,17 @@ type ProblemServiceHTTPClient interface {
 	GetProblem(ctx context.Context, req *GetProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
 	// ListAdminProblems 管理员分页列出已发布与已下架题目。
 	ListAdminProblems(ctx context.Context, req *ListAdminProblemsRequest, opts ...http.CallOption) (rsp *ListAdminProblemsResponse, err error)
+	// ListFavoriteProblems 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
+	ListFavoriteProblems(ctx context.Context, req *ListFavoriteProblemsRequest, opts ...http.CallOption) (rsp *ListFavoriteProblemsResponse, err error)
 	ListProblems(ctx context.Context, req *ListProblemsRequest, opts ...http.CallOption) (rsp *ListProblemsResponse, err error)
 	// RestoreProblem 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	RestoreProblem(ctx context.Context, req *RestoreProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// UnfavoriteProblem 取消收藏一道题目（幂等）。
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	UnfavoriteProblem(ctx context.Context, req *UnfavoriteProblemRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// UpdateProblem 管理员更新已发布或已下架题目的题面或测试用例，并生成新版本。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -305,6 +394,25 @@ func (c *ProblemServiceHTTPClientImpl) DeleteProblem(ctx context.Context, in *De
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// FavoriteProblem 收藏一道已发布题目（幂等，不绕过草稿或下架可见性限制）。
+// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+func (c *ProblemServiceHTTPClientImpl) FavoriteProblem(ctx context.Context, in *FavoriteProblemRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/users/me/favorites/{slug}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceFavoriteProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -365,6 +473,23 @@ func (c *ProblemServiceHTTPClientImpl) ListAdminProblems(ctx context.Context, in
 	return &out, nil
 }
 
+// ListFavoriteProblems 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
+func (c *ProblemServiceHTTPClientImpl) ListFavoriteProblems(ctx context.Context, in *ListFavoriteProblemsRequest, opts ...http.CallOption) (*ListFavoriteProblemsResponse, error) {
+	var out ListFavoriteProblemsResponse
+	pattern := "/v1/users/me/favorites"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceListFavoriteProblems),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *ProblemServiceHTTPClientImpl) ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...http.CallOption) (*ListProblemsResponse, error) {
 	var out ListProblemsResponse
 	pattern := "/v1/problems"
@@ -394,6 +519,25 @@ func (c *ProblemServiceHTTPClientImpl) RestoreProblem(ctx context.Context, in *R
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UnfavoriteProblem 取消收藏一道题目（幂等）。
+// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+func (c *ProblemServiceHTTPClientImpl) UnfavoriteProblem(ctx context.Context, in *UnfavoriteProblemRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/v1/users/me/favorites/{slug}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceUnfavoriteProblem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

@@ -120,6 +120,21 @@ func (g *Submissions) ListSubmissions(ctx context.Context, req *v1.ListSubmissio
 	}, nil
 }
 
+func (g *Submissions) ListRecentPracticedProblems(ctx context.Context, req *v1.ListRecentPracticedProblemsRequest) (*v1.ListRecentPracticedProblemsResponse, error) {
+	userID, err := g.subject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := g.client.ListOwnedRecentPracticedProblems(ctx, &v1.ListOwnedRecentPracticedProblemsRequest{
+		UserId: userID,
+		Limit:  req.GetLimit(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListRecentPracticedProblemsResponse{Problems: resp.GetProblems()}, nil
+}
+
 // subject 用于获取当前用户的 ID。
 func (g *Submissions) subject(ctx context.Context) (string, error) {
 	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {

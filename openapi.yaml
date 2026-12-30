@@ -435,6 +435,11 @@ paths:
                   schema:
                     type: integer
                     format: int32
+                - name: query
+                  in: query
+                  description: 可选按标题片段模糊搜索（不区分大小写，可与 tag 与 after_no 组合）。
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -581,6 +586,56 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/auth.v1.UserProfile'
+    /v1/users/me/favorites:
+        get:
+            tags:
+                - ProblemService
+            description: 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
+            operationId: ProblemService_ListFavoriteProblems
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.ListFavoriteProblemsResponse'
+    /v1/users/me/favorites/{slug}:
+        put:
+            tags:
+                - ProblemService
+            description: |-
+                收藏一道已发布题目（幂等，不绕过草稿或下架可见性限制）。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: ProblemService_FavoriteProblem
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+        delete:
+            tags:
+                - ProblemService
+            description: |-
+                取消收藏一道题目（幂等）。
+                 buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+                 buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+            operationId: ProblemService_UnfavoriteProblem
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /v1/users/me/problem-statuses:
         get:
             tags:
@@ -607,6 +662,25 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/submission.v1.ListProblemStatusesResponse'
+    /v1/users/me/recent-problems:
+        get:
+            tags:
+                - SubmissionService
+            description: 按最近提交时间倒序查询当前用户最近练习过的已发布题目（同题去重）。
+            operationId: SubmissionService_ListRecentPracticedProblems
+            parameters:
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/submission.v1.ListRecentPracticedProblemsResponse'
 components:
     schemas:
         agent.v1.AuthoringDraft:
@@ -1151,6 +1225,26 @@ components:
                 enableFunctionMode:
                     type: boolean
                     description: 是否同时开启核心代码（LeetCode）模式。所有题目默认支持 stdin_stdout（ACM）模式。
+        problem.v1.FavoriteProblemSummary:
+            type: object
+            properties:
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                no:
+                    type: integer
+                    format: int32
+                favoritedAt:
+                    type: string
+                    format: date-time
         problem.v1.ListAdminProblemsResponse:
             type: object
             properties:
@@ -1162,6 +1256,13 @@ components:
                     type: integer
                     description: 本页最后一题的展示编号。没有下一页时为 0。
                     format: int32
+        problem.v1.ListFavoriteProblemsResponse:
+            type: object
+            properties:
+                problems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.FavoriteProblemSummary'
         problem.v1.ListProblemsResponse:
             type: object
             properties:
@@ -1374,6 +1475,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/submission.v1.UserProblemStatus'
+        submission.v1.ListRecentPracticedProblemsResponse:
+            type: object
+            properties:
+                problems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/submission.v1.RecentPracticedProblem'
         submission.v1.ListSubmissionsResponse:
             type: object
             properties:
@@ -1383,6 +1491,36 @@ components:
                         $ref: '#/components/schemas/submission.v1.SubmissionSummary'
                 nextCursor:
                     type: string
+        submission.v1.RecentPracticedProblem:
+            type: object
+            properties:
+                slug:
+                    type: string
+                no:
+                    type: integer
+                    format: int32
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                lastSubmissionId:
+                    type: string
+                lastLanguage:
+                    type: string
+                lastMode:
+                    type: string
+                lastState:
+                    type: string
+                lastVerdict:
+                    type: string
+                lastPracticedAt:
+                    type: string
+                    format: date-time
         submission.v1.Submission:
             type: object
             properties:

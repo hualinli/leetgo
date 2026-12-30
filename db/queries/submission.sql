@@ -144,3 +144,37 @@ SELECT s.state
 FROM judge_job j
 JOIN submission s ON s.id = j.submission_id
 WHERE j.id = $1;
+
+-- name: ListRecentPracticedProblems :many
+SELECT recent.slug,
+       recent.no,
+       recent.title,
+       recent.difficulty,
+       recent.tags,
+       recent.last_submission_id,
+       recent.last_language,
+       recent.last_mode,
+       recent.last_state,
+       recent.last_verdict,
+       recent.last_practiced_at
+FROM (
+    SELECT DISTINCT ON (s.problem_id)
+           p.slug,
+           p.no,
+           p.title,
+           p.difficulty,
+           p.tags,
+           s.id AS last_submission_id,
+           s.lang AS last_language,
+           s.mode AS last_mode,
+           s.state AS last_state,
+           COALESCE(s.verdict, '')::text AS last_verdict,
+           s.created_at AS last_practiced_at
+    FROM submission s
+    JOIN problem p ON p.id = s.problem_id
+    WHERE s.user_id = sqlc.arg(user_id)
+      AND p.status = 'published'
+    ORDER BY s.problem_id, s.created_at DESC, s.id DESC
+) recent
+ORDER BY recent.last_practiced_at DESC, recent.no ASC
+LIMIT sqlc.arg(page_limit)::integer;

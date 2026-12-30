@@ -20,6 +20,7 @@ const _ = http.SupportPackageIsVersion3
 const OperationSubmissionServiceCreateSubmission = "/submission.v1.SubmissionService/CreateSubmission"
 const OperationSubmissionServiceGetSubmission = "/submission.v1.SubmissionService/GetSubmission"
 const OperationSubmissionServiceListProblemStatuses = "/submission.v1.SubmissionService/ListProblemStatuses"
+const OperationSubmissionServiceListRecentPracticedProblems = "/submission.v1.SubmissionService/ListRecentPracticedProblems"
 const OperationSubmissionServiceListSubmissions = "/submission.v1.SubmissionService/ListSubmissions"
 
 type SubmissionServiceHTTPServer interface {
@@ -33,6 +34,8 @@ type SubmissionServiceHTTPServer interface {
 	GetSubmission(context.Context, *GetSubmissionRequest) (*Submission, error)
 	// ListProblemStatuses 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
 	ListProblemStatuses(context.Context, *ListProblemStatusesRequest) (*ListProblemStatusesResponse, error)
+	// ListRecentPracticedProblems 按最近提交时间倒序查询当前用户最近练习过的已发布题目（同题去重）。
+	ListRecentPracticedProblems(context.Context, *ListRecentPracticedProblemsRequest) (*ListRecentPracticedProblemsResponse, error)
 	// ListSubmissions 按提交时间倒序查询当前用户自己的提交摘要列表。
 	ListSubmissions(context.Context, *ListSubmissionsRequest) (*ListSubmissionsResponse, error)
 }
@@ -43,6 +46,7 @@ func RegisterSubmissionServiceHTTPServer(s *http.Server, srv SubmissionServiceHT
 	r.Handle("GET", "/v1/submissions/{id}", _SubmissionService_GetSubmission0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/users/me/problem-statuses", _SubmissionService_ListProblemStatuses0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/submissions", _SubmissionService_ListSubmissions0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/users/me/recent-problems", _SubmissionService_ListRecentPracticedProblems0_HTTP_Handler(srv))
 }
 
 func _SubmissionService_CreateSubmission0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
@@ -124,6 +128,25 @@ func _SubmissionService_ListSubmissions0_HTTP_Handler(srv SubmissionServiceHTTPS
 	}
 }
 
+func _SubmissionService_ListRecentPracticedProblems0_HTTP_Handler(srv SubmissionServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListRecentPracticedProblemsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSubmissionServiceListRecentPracticedProblems)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListRecentPracticedProblems(ctx, req.(*ListRecentPracticedProblemsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListRecentPracticedProblemsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SubmissionServiceHTTPClient interface {
 	// CreateSubmission 为当前发布版本创建一条待判题的提交。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -135,6 +158,8 @@ type SubmissionServiceHTTPClient interface {
 	GetSubmission(ctx context.Context, req *GetSubmissionRequest, opts ...http.CallOption) (rsp *Submission, err error)
 	// ListProblemStatuses 查询当前用户的题目完成状态（仅包含已尝试或已通过的题目）。
 	ListProblemStatuses(ctx context.Context, req *ListProblemStatusesRequest, opts ...http.CallOption) (rsp *ListProblemStatusesResponse, err error)
+	// ListRecentPracticedProblems 按最近提交时间倒序查询当前用户最近练习过的已发布题目（同题去重）。
+	ListRecentPracticedProblems(ctx context.Context, req *ListRecentPracticedProblemsRequest, opts ...http.CallOption) (rsp *ListRecentPracticedProblemsResponse, err error)
 	// ListSubmissions 按提交时间倒序查询当前用户自己的提交摘要列表。
 	ListSubmissions(ctx context.Context, req *ListSubmissionsRequest, opts ...http.CallOption) (rsp *ListSubmissionsResponse, err error)
 }
@@ -194,6 +219,23 @@ func (c *SubmissionServiceHTTPClientImpl) ListProblemStatuses(ctx context.Contex
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationSubmissionServiceListProblemStatuses),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListRecentPracticedProblems 按最近提交时间倒序查询当前用户最近练习过的已发布题目（同题去重）。
+func (c *SubmissionServiceHTTPClientImpl) ListRecentPracticedProblems(ctx context.Context, in *ListRecentPracticedProblemsRequest, opts ...http.CallOption) (*ListRecentPracticedProblemsResponse, error) {
+	var out ListRecentPracticedProblemsResponse
+	pattern := "/v1/users/me/recent-problems"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSubmissionServiceListRecentPracticedProblems),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

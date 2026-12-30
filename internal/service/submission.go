@@ -143,6 +143,34 @@ func (s *SubmissionService) ListOwnedSubmissions(ctx context.Context, req *v1.Li
 	}, nil
 }
 
+func (s *SubmissionService) ListOwnedRecentPracticedProblems(ctx context.Context, req *v1.ListOwnedRecentPracticedProblemsRequest) (*v1.ListOwnedRecentPracticedProblemsResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	items, err := s.usecase.ListRecentPracticedProblems(ctx, userID, req.GetLimit())
+	if err != nil {
+		return nil, err
+	}
+	problems := make([]*v1.RecentPracticedProblem, 0, len(items))
+	for _, item := range items {
+		problems = append(problems, &v1.RecentPracticedProblem{
+			Slug:             item.Slug,
+			No:               item.No,
+			Title:            item.Title,
+			Difficulty:       problemv1.Difficulty(item.Difficulty),
+			Tags:             item.Tags,
+			LastSubmissionId: item.LastSubmissionID,
+			LastLanguage:     item.LastLanguage,
+			LastMode:         item.LastMode,
+			LastState:        item.LastState,
+			LastVerdict:      item.LastVerdict,
+			LastPracticedAt:  timestamppb.New(item.LastPracticedAt),
+		})
+	}
+	return &v1.ListOwnedRecentPracticedProblemsResponse{Problems: problems}, nil
+}
+
 func (s *SubmissionService) GetJudgeTask(ctx context.Context, req *v1.GetJudgeTaskRequest) (*v1.GetJudgeTaskResponse, error) {
 	jobID := req.GetJobId()
 	if !submissionIDPattern.MatchString(jobID) {

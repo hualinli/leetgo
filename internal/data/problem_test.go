@@ -59,7 +59,7 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 	if err != nil || len(adminList) != 1 || adminList[0].Slug != problem.Slug || adminList[0].Status != "published" {
 		t.Fatalf("admin list = %+v, %v", adminList, err)
 	}
-	list, err := repo.ListPublished(ctx, 0, tags[0], 30)
+	list, err := repo.ListPublished(ctx, 0, tags[0], "", 30)
 	if err != nil || len(list) != 1 || list[0].Slug != problem.Slug || list[0].No != no || !reflect.DeepEqual(list[0].Tags, tags) {
 		t.Fatalf("published list = %+v, %v", list, err)
 	}
@@ -257,7 +257,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	if _, err := repo.GetPublished(ctx, original.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
 		t.Fatalf("read archived problem = %v", err)
 	}
-	if list, err := repo.ListPublished(ctx, 0, "", 30); err != nil || len(list) != 0 {
+	if list, err := repo.ListPublished(ctx, 0, "", "", 30); err != nil || len(list) != 0 {
 		t.Fatalf("list after archival = %+v, %v", list, err)
 	}
 
@@ -295,7 +295,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	if err != nil || got.No != original.No || got.StatementMD != want.StatementMD {
 		t.Fatalf("published after restore = %+v, %v", got, err)
 	}
-	if list, err := repo.ListPublished(ctx, 0, "", 30); err != nil || len(list) != 1 || list[0].No != original.No {
+	if list, err := repo.ListPublished(ctx, 0, "", "", 30); err != nil || len(list) != 1 || list[0].No != original.No {
 		t.Fatalf("public list after restore = %+v, %v", list, err)
 	}
 
@@ -496,5 +496,111 @@ func TestDualModeProblemPostgres(t *testing.T) {
 	fnTaskAfterDisable, err := subRepo.GetJudgeTask(ctx, fnJobID)
 	if err != nil || fnTaskAfterDisable.Mode != "function" || fnTaskAfterDisable.Driver != newDrivers["go"] {
 		t.Fatalf("old version function task after disable = %+v, %v", fnTaskAfterDisable, err)
+	}
+}
+
+func TestProblemSearchFavoritesAndRecentPracticePostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	ctx := t.Context()
+	problemRepo := NewProblemRepo(data)
+	subRepo := NewSubmissionRepo(data)
+	userRepo := NewUserRepo(data)
+
+	user, err := userRepo.CreateUser(ctx, &biz.User{
+		Email:        "m261@example.com",
+		Nickname:     "M261",
+		PasswordHash: "hash",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	makeProb := func(slug, title string, tags []string) int32 {
+		no, err := problemRepo.CreatePublished(ctx, biz.Problem{
+			Slug: slug, Title: title, Difficulty: 1, StatementMD: "desc",
+			Modes: []string{"stdin_stdout"}, TimeLimitMS: 2000, MemoryLimitKB: 65536,
+			Samples: []biz.ProblemSample{{Input: "1", ExpectedOutput: "1"}},
+		}, tags)
+		if err != nil {
+			t.Fatalf("create %s: %v", slug, err)
+		}
+		return no
+	}
+	no1 := makeProb("two-sum", "Two Sum 两数之和", []string{"哈希表", "数组"})
+	no2 := makeProb("three-sum", "Three Sum 三数之和", []string{"双指针", "数组"})
+	_ = makeProb("archived-sum", "Archived Sum 已下架之和", []string{"数组"})
+	if err := problemRepo.ArchiveProblem(ctx, "archived-sum"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 模糊搜索：支持中英文大小写不敏感、组合标签与游标分页，自动排除下架题。
+	got, err := problemRepo.ListPublished(ctx, 0, "数组", "sum", 30)
+	if err != nil || len(got) != 2 || got[0].No != no1 || got[1].No != no2 {
+		t.Fatalf("search 'sum' + tag '数组' = %+v, %v", got, err)
+	}
+	gotPage2, err := problemRepo.ListPublished(ctx, no1, "数组", "之和", 30)
+	if err != nil || len(gotPage2) != 1 || gotPage2[0].Slug != "three-sum" {
+		t.Fatalf("search page2 = %+v, %v", gotPage2, err)
+	}
+
+	// 2. 收藏：幂等重复收藏、禁止收藏下架题、下架后自动从收藏列表隐藏、取消收藏幂等。
+	for range 2 {
+		if err := problemRepo.AddFavorite(ctx, user.ID, "two-sum"); err != nil {
+			t.Fatalf("add favorite: %v", err)
+		}
+	}
+	if err := problemRepo.AddFavorite(ctx, user.ID, "three-sum"); err != nil {
+		t.Fatalf("add favorite 2: %v", err)
+	}
+	if err := problemRepo.AddFavorite(ctx, user.ID, "archived-sum"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("favorite archived problem = %v, want ErrProblemNotFound", err)
+	}
+	favs, err := problemRepo.ListFavorites(ctx, user.ID)
+	if err != nil || len(favs) != 2 || favs[0].Slug != "three-sum" || favs[1].Slug != "two-sum" {
+		t.Fatalf("favorites = %+v, %v", favs, err)
+	}
+	if err := problemRepo.RemoveFavorite(ctx, user.ID, "three-sum"); err != nil {
+		t.Fatalf("remove favorite: %v", err)
+	}
+	if err := problemRepo.RemoveFavorite(ctx, user.ID, "three-sum"); err != nil {
+		t.Fatalf("idempotent remove favorite: %v", err)
+	}
+	favs, err = problemRepo.ListFavorites(ctx, user.ID)
+	if err != nil || len(favs) != 1 || favs[0].Slug != "two-sum" {
+		t.Fatalf("favorites after remove = %+v, %v", favs, err)
+	}
+
+	// 3. 最近练习：按最近提交倒序、同题去重、保留最新提交语言/模式。
+	if _, _, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: "two-sum", Mode: "stdin_stdout", Language: "python", Source: "print(1)",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: "three-sum", Mode: "stdin_stdout", Language: "go", Source: "package main\nfunc main(){}",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	latestTwoSum, _, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: "two-sum", Mode: "stdin_stdout", Language: "go", Source: "package main\nfunc main(){}",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recent, err := subRepo.ListRecentPracticedProblems(ctx, user.ID, 10)
+	if err != nil || len(recent) != 2 {
+		t.Fatalf("recent practiced = %+v, %v", recent, err)
+	}
+	if recent[0].Slug != "two-sum" || recent[0].LastSubmissionID != latestTwoSum.ID || recent[0].LastLanguage != "go" {
+		t.Fatalf("recent[0] = %+v, want latest two-sum go submission", recent[0])
+	}
+	if recent[1].Slug != "three-sum" {
+		t.Fatalf("recent[1] = %+v, want three-sum", recent[1])
 	}
 }

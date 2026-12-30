@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/google/uuid"
 	"github.com/hualinli/leetgo/internal/biz"
 	"github.com/hualinli/leetgo/internal/data/sqlc"
 	"github.com/jackc/pgx/v5"
@@ -495,9 +496,9 @@ func hasBothLanguages(values map[string]string) bool {
 	return values["python"] != "" && values["go"] != ""
 }
 
-func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag string, limit int32) ([]biz.ProblemSummary, error) {
+func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag, query string, limit int32) ([]biz.ProblemSummary, error) {
 	rows, err := r.data.queries.ListPublishedProblems(ctx, sqlc.ListPublishedProblemsParams{
-		AfterNo: afterNo, Tag: tag, PageLimit: limit,
+		AfterNo: afterNo, Tag: tag, Query: query, PageLimit: limit,
 	})
 	if err != nil {
 		return nil, err
@@ -511,6 +512,55 @@ func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag stri
 		problems = append(problems, summary)
 	}
 	return problems, nil
+}
+
+func (r *problemRepo) ListFavorites(ctx context.Context, userID uuid.UUID) ([]biz.FavoriteProblemSummary, error) {
+	rows, err := r.data.queries.ListUserFavoriteProblems(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]biz.FavoriteProblemSummary, 0, len(rows))
+	for _, row := range rows {
+		summary, err := buildProblemSummary(row.Slug, row.Title, row.Difficulty, row.Tags, row.No, "")
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, biz.FavoriteProblemSummary{
+			Slug:        summary.Slug,
+			Title:       summary.Title,
+			Difficulty:  summary.Difficulty,
+			Tags:        summary.Tags,
+			No:          summary.No,
+			FavoritedAt: row.FavoritedAt,
+		})
+	}
+	return items, nil
+}
+
+func (r *problemRepo) AddFavorite(ctx context.Context, userID uuid.UUID, slug string) error {
+	problemID, err := r.data.queries.GetPublishedProblemIDBySlug(ctx, slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return err
+	}
+	err = r.data.queries.InsertUserProblemFavorite(ctx, sqlc.InsertUserProblemFavoriteParams{
+		UserID:    userID,
+		ProblemID: problemID,
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return biz.ErrUserNotFound
+	}
+	return err
+}
+
+func (r *problemRepo) RemoveFavorite(ctx context.Context, userID uuid.UUID, slug string) error {
+	return r.data.queries.DeleteUserProblemFavoriteBySlug(ctx, sqlc.DeleteUserProblemFavoriteBySlugParams{
+		UserID: userID,
+		Slug:   slug,
+	})
 }
 
 func (r *problemRepo) ListAdmin(ctx context.Context, afterNo int32, status string, limit int32) ([]biz.ProblemSummary, error) {

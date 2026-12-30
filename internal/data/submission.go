@@ -176,6 +176,39 @@ func (r *submissionRepo) ListUserProblemStatuses(ctx context.Context, userID uui
 	return items, nil
 }
 
+func (r *submissionRepo) ListRecentPracticedProblems(ctx context.Context, userID uuid.UUID, limit int32) ([]biz.RecentPracticedProblem, error) {
+	rows, err := r.data.queries.ListRecentPracticedProblems(ctx, sqlc.ListRecentPracticedProblemsParams{
+		UserID:    userID,
+		PageLimit: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]biz.RecentPracticedProblem, 0, len(rows))
+	for _, row := range rows {
+		var tags []string
+		if len(row.Tags) > 0 {
+			if err := json.Unmarshal(row.Tags, &tags); err != nil {
+				return nil, fmt.Errorf("decode tags for recent problem %s: %w", row.Slug, err)
+			}
+		}
+		items = append(items, biz.RecentPracticedProblem{
+			Slug:             row.Slug,
+			No:               row.No.Int32,
+			Title:            row.Title,
+			Difficulty:       row.Difficulty,
+			Tags:             tags,
+			LastSubmissionID: row.LastSubmissionID,
+			LastLanguage:     row.LastLanguage,
+			LastMode:         row.LastMode,
+			LastState:        row.LastState,
+			LastVerdict:      row.LastVerdict,
+			LastPracticedAt:  row.LastPracticedAt,
+		})
+	}
+	return items, nil
+}
+
 func (r *submissionRepo) GetJudgeTask(ctx context.Context, jobID string) (*biz.JudgeTask, error) {
 	row, err := r.data.queries.GetJudgeTask(ctx, jobID)
 	if errors.Is(err, pgx.ErrNoRows) {

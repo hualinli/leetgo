@@ -5,6 +5,7 @@ package problem.v1;
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/hualinli/leetgo/api/problem/v1;v1";
 
@@ -64,11 +65,37 @@ service ProblemService {
   rpc RestoreProblem(RestoreProblemRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {post: "/v1/admin/problems/{slug}/restore"};
   }
+
+  // 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
+  rpc ListFavoriteProblems(ListFavoriteProblemsRequest) returns (ListFavoriteProblemsResponse) {
+    option (google.api.http) = {get: "/v1/users/me/favorites"};
+  }
+
+  // 收藏一道已发布题目（幂等，不绕过草稿或下架可见性限制）。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc FavoriteProblem(FavoriteProblemRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {put: "/v1/users/me/favorites/{slug}"};
+  }
+
+  // 取消收藏一道题目（幂等）。
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UnfavoriteProblem(UnfavoriteProblemRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/users/me/favorites/{slug}"};
+  }
 }
 
-// 只在 core 的内部 gRPC 端口注册，向 api 试跑网关提供含服务端 driver 的运行配置。
+// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏读写。
 service InternalProblemService {
   rpc GetProblemRunConfig(GetProblemRunConfigRequest) returns (GetProblemRunConfigResponse);
+  rpc ListOwnedFavoriteProblems(ListOwnedFavoriteProblemsRequest) returns (ListOwnedFavoriteProblemsResponse);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc AddOwnedFavoriteProblem(AddOwnedFavoriteProblemRequest) returns (google.protobuf.Empty);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RemoveOwnedFavoriteProblem(RemoveOwnedFavoriteProblemRequest) returns (google.protobuf.Empty);
 }
 
 message GetProblemRunConfigRequest {
@@ -139,6 +166,8 @@ message ListProblemsRequest {
   string tag = 2;
   // 上一页最后一题的展示编号。请求第一页时不传。
   int32 after_no = 3;
+  // 可选按标题片段模糊搜索（不区分大小写，可与 tag 与 after_no 组合）。
+  string query = 4;
 }
 
 message ListProblemsResponse {
@@ -301,4 +330,45 @@ enum Difficulty {
 message Sample {
   string input = 1;
   string expected_output = 2;
+}
+
+message ListFavoriteProblemsRequest {}
+
+message ListFavoriteProblemsResponse {
+  repeated FavoriteProblemSummary problems = 1;
+}
+
+message FavoriteProblemRequest {
+  string slug = 1;
+}
+
+message UnfavoriteProblemRequest {
+  string slug = 1;
+}
+
+message ListOwnedFavoriteProblemsRequest {
+  string user_id = 1;
+}
+
+message ListOwnedFavoriteProblemsResponse {
+  repeated FavoriteProblemSummary problems = 1;
+}
+
+message AddOwnedFavoriteProblemRequest {
+  string user_id = 1;
+  string slug = 2;
+}
+
+message RemoveOwnedFavoriteProblemRequest {
+  string user_id = 1;
+  string slug = 2;
+}
+
+message FavoriteProblemSummary {
+  string slug = 1;
+  string title = 2;
+  Difficulty difficulty = 3;
+  repeated string tags = 4;
+  int32 no = 5;
+  google.protobuf.Timestamp favorited_at = 6;
 }
