@@ -282,6 +282,78 @@ func (q *Queries) ListAuthoringJobs(ctx context.Context, arg ListAuthoringJobsPa
 	return items, nil
 }
 
+const listExistingProblemSlugs = `-- name: ListExistingProblemSlugs :many
+SELECT slug
+FROM problem
+WHERE slug = ANY($1::text[])
+`
+
+func (q *Queries) ListExistingProblemSlugs(ctx context.Context, slugs []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listExistingProblemSlugs, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentAuthoringJobPresetRefs = `-- name: ListRecentAuthoringJobPresetRefs :many
+SELECT
+  id,
+  status,
+  extra_notes,
+  COALESCE(published_slug, '')::text AS published_slug,
+  COALESCE(draft_json->>'slug', '')::text AS draft_slug
+FROM authoring_job
+ORDER BY created_at DESC, id DESC
+LIMIT 500
+`
+
+type ListRecentAuthoringJobPresetRefsRow struct {
+	ID            string `db:"id" json:"id"`
+	Status        string `db:"status" json:"status"`
+	ExtraNotes    string `db:"extra_notes" json:"extra_notes"`
+	PublishedSlug string `db:"published_slug" json:"published_slug"`
+	DraftSlug     string `db:"draft_slug" json:"draft_slug"`
+}
+
+func (q *Queries) ListRecentAuthoringJobPresetRefs(ctx context.Context) ([]ListRecentAuthoringJobPresetRefsRow, error) {
+	rows, err := q.db.Query(ctx, listRecentAuthoringJobPresetRefs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecentAuthoringJobPresetRefsRow
+	for rows.Next() {
+		var i ListRecentAuthoringJobPresetRefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.ExtraNotes,
+			&i.PublishedSlug,
+			&i.DraftSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAuthoringJobForPublish = `-- name: LockAuthoringJobForPublish :one
 SELECT id, created_by, prompt, difficulty, tags, extra_notes, status, current_stage, repair_rounds, published_at, draft_json, report_json, error_message, published_problem_id, published_slug, created_at, updated_at, finished_at
 FROM authoring_job

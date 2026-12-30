@@ -130,6 +130,43 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/agent.v1.PublishAuthoringJobResponse'
+    /v1/admin/authoring/presets:
+        get:
+            tags:
+                - AuthoringService
+            description: 获取内置题单模板（Hot 100）及每道题在当前题库与任务中的实时状态。
+            operationId: AuthoringService_ListAuthoringPresets
+            parameters:
+                - name: category
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.ListAuthoringPresetsResponse'
+    /v1/admin/authoring/presets/batch:
+        post:
+            tags:
+                - AuthoringService
+            description: 从内置题单批量创建异步出题任务（支持按专题/勾选/全量投递，默认跳过已入库或进行中的题目）。
+            operationId: AuthoringService_CreateAuthoringPresetBatch
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.CreateAuthoringPresetBatchRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.CreateAuthoringPresetBatchResponse'
     /v1/admin/problems:
         get:
             tags:
@@ -704,6 +741,37 @@ components:
                 finishedAt:
                     type: string
                     format: date-time
+        agent.v1.AuthoringPreset:
+            type: object
+            properties:
+                rank:
+                    type: integer
+                    format: int32
+                slug:
+                    type: string
+                title:
+                    type: string
+                category:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                archetype:
+                    type: string
+                prompt:
+                    type: string
+                extraNotes:
+                    type: string
+                existingProblemSlug:
+                    type: string
+                latestJobId:
+                    type: string
+                latestJobStatus:
+                    type: string
         agent.v1.AuthoringReport:
             type: object
             properties:
@@ -776,6 +844,37 @@ components:
             properties:
                 job:
                     $ref: '#/components/schemas/agent.v1.AuthoringJob'
+        agent.v1.CreateAuthoringPresetBatchRequest:
+            type: object
+            properties:
+                slugs:
+                    type: array
+                    items:
+                        type: string
+                    description: 指定要投递的题单 slug 列表；为空时可配合 category 或 all=true 选择。
+                category:
+                    type: string
+                    description: 按专题批量投递（如「链表」「二叉树」）。
+                all:
+                    type: boolean
+                    description: 为 true 且 slugs/category 均为空时，投递全部 Hot 100。
+                includeExisting:
+                    type: boolean
+                    description: 默认跳过已入库或已处于 queued/running/ready_for_review/needs_review/published 的题。
+                retryFailedOnly:
+                    type: boolean
+                    description: 仅重试当前最新任务为 failed/discarded 的预设题。
+        agent.v1.CreateAuthoringPresetBatchResponse:
+            type: object
+            properties:
+                createdJobs:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/agent.v1.AuthoringJobSummary'
+                skippedSlugs:
+                    type: array
+                    items:
+                        type: string
         agent.v1.DiscardAuthoringJobRequest:
             type: object
             properties:
@@ -798,6 +897,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/agent.v1.AuthoringJobSummary'
+        agent.v1.ListAuthoringPresetsResponse:
+            type: object
+            properties:
+                presets:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/agent.v1.AuthoringPreset'
         agent.v1.PublishAuthoringJobRequest:
             type: object
             properties:

@@ -19,11 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AuthoringService_CreateAuthoringJob_FullMethodName  = "/agent.v1.AuthoringService/CreateAuthoringJob"
-	AuthoringService_ListAuthoringJobs_FullMethodName   = "/agent.v1.AuthoringService/ListAuthoringJobs"
-	AuthoringService_GetAuthoringJob_FullMethodName     = "/agent.v1.AuthoringService/GetAuthoringJob"
-	AuthoringService_PublishAuthoringJob_FullMethodName = "/agent.v1.AuthoringService/PublishAuthoringJob"
-	AuthoringService_DiscardAuthoringJob_FullMethodName = "/agent.v1.AuthoringService/DiscardAuthoringJob"
+	AuthoringService_CreateAuthoringJob_FullMethodName         = "/agent.v1.AuthoringService/CreateAuthoringJob"
+	AuthoringService_ListAuthoringJobs_FullMethodName          = "/agent.v1.AuthoringService/ListAuthoringJobs"
+	AuthoringService_GetAuthoringJob_FullMethodName            = "/agent.v1.AuthoringService/GetAuthoringJob"
+	AuthoringService_PublishAuthoringJob_FullMethodName        = "/agent.v1.AuthoringService/PublishAuthoringJob"
+	AuthoringService_DiscardAuthoringJob_FullMethodName        = "/agent.v1.AuthoringService/DiscardAuthoringJob"
+	AuthoringService_ListAuthoringPresets_FullMethodName       = "/agent.v1.AuthoringService/ListAuthoringPresets"
+	AuthoringService_CreateAuthoringPresetBatch_FullMethodName = "/agent.v1.AuthoringService/CreateAuthoringPresetBatch"
 )
 
 // AuthoringServiceClient is the client API for AuthoringService service.
@@ -42,6 +44,10 @@ type AuthoringServiceClient interface {
 	PublishAuthoringJob(ctx context.Context, in *PublishAuthoringJobRequest, opts ...grpc.CallOption) (*PublishAuthoringJobResponse, error)
 	// 废弃草稿或失败的出题任务。
 	DiscardAuthoringJob(ctx context.Context, in *DiscardAuthoringJobRequest, opts ...grpc.CallOption) (*DiscardAuthoringJobResponse, error)
+	// 获取内置题单模板（Hot 100）及每道题在当前题库与任务中的实时状态。
+	ListAuthoringPresets(ctx context.Context, in *ListAuthoringPresetsRequest, opts ...grpc.CallOption) (*ListAuthoringPresetsResponse, error)
+	// 从内置题单批量创建异步出题任务（支持按专题/勾选/全量投递，默认跳过已入库或进行中的题目）。
+	CreateAuthoringPresetBatch(ctx context.Context, in *CreateAuthoringPresetBatchRequest, opts ...grpc.CallOption) (*CreateAuthoringPresetBatchResponse, error)
 }
 
 type authoringServiceClient struct {
@@ -102,6 +108,26 @@ func (c *authoringServiceClient) DiscardAuthoringJob(ctx context.Context, in *Di
 	return out, nil
 }
 
+func (c *authoringServiceClient) ListAuthoringPresets(ctx context.Context, in *ListAuthoringPresetsRequest, opts ...grpc.CallOption) (*ListAuthoringPresetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAuthoringPresetsResponse)
+	err := c.cc.Invoke(ctx, AuthoringService_ListAuthoringPresets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authoringServiceClient) CreateAuthoringPresetBatch(ctx context.Context, in *CreateAuthoringPresetBatchRequest, opts ...grpc.CallOption) (*CreateAuthoringPresetBatchResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateAuthoringPresetBatchResponse)
+	err := c.cc.Invoke(ctx, AuthoringService_CreateAuthoringPresetBatch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AuthoringServiceServer is the server API for AuthoringService service.
 // All implementations must embed UnimplementedAuthoringServiceServer
 // for forward compatibility.
@@ -118,6 +144,10 @@ type AuthoringServiceServer interface {
 	PublishAuthoringJob(context.Context, *PublishAuthoringJobRequest) (*PublishAuthoringJobResponse, error)
 	// 废弃草稿或失败的出题任务。
 	DiscardAuthoringJob(context.Context, *DiscardAuthoringJobRequest) (*DiscardAuthoringJobResponse, error)
+	// 获取内置题单模板（Hot 100）及每道题在当前题库与任务中的实时状态。
+	ListAuthoringPresets(context.Context, *ListAuthoringPresetsRequest) (*ListAuthoringPresetsResponse, error)
+	// 从内置题单批量创建异步出题任务（支持按专题/勾选/全量投递，默认跳过已入库或进行中的题目）。
+	CreateAuthoringPresetBatch(context.Context, *CreateAuthoringPresetBatchRequest) (*CreateAuthoringPresetBatchResponse, error)
 	mustEmbedUnimplementedAuthoringServiceServer()
 }
 
@@ -142,6 +172,12 @@ func (UnimplementedAuthoringServiceServer) PublishAuthoringJob(context.Context, 
 }
 func (UnimplementedAuthoringServiceServer) DiscardAuthoringJob(context.Context, *DiscardAuthoringJobRequest) (*DiscardAuthoringJobResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiscardAuthoringJob not implemented")
+}
+func (UnimplementedAuthoringServiceServer) ListAuthoringPresets(context.Context, *ListAuthoringPresetsRequest) (*ListAuthoringPresetsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAuthoringPresets not implemented")
+}
+func (UnimplementedAuthoringServiceServer) CreateAuthoringPresetBatch(context.Context, *CreateAuthoringPresetBatchRequest) (*CreateAuthoringPresetBatchResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAuthoringPresetBatch not implemented")
 }
 func (UnimplementedAuthoringServiceServer) mustEmbedUnimplementedAuthoringServiceServer() {}
 func (UnimplementedAuthoringServiceServer) testEmbeddedByValue()                          {}
@@ -254,6 +290,42 @@ func _AuthoringService_DiscardAuthoringJob_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AuthoringService_ListAuthoringPresets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAuthoringPresetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthoringServiceServer).ListAuthoringPresets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthoringService_ListAuthoringPresets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthoringServiceServer).ListAuthoringPresets(ctx, req.(*ListAuthoringPresetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AuthoringService_CreateAuthoringPresetBatch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateAuthoringPresetBatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthoringServiceServer).CreateAuthoringPresetBatch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthoringService_CreateAuthoringPresetBatch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthoringServiceServer).CreateAuthoringPresetBatch(ctx, req.(*CreateAuthoringPresetBatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AuthoringService_ServiceDesc is the grpc.ServiceDesc for AuthoringService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -281,20 +353,30 @@ var AuthoringService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "DiscardAuthoringJob",
 			Handler:    _AuthoringService_DiscardAuthoringJob_Handler,
 		},
+		{
+			MethodName: "ListAuthoringPresets",
+			Handler:    _AuthoringService_ListAuthoringPresets_Handler,
+		},
+		{
+			MethodName: "CreateAuthoringPresetBatch",
+			Handler:    _AuthoringService_CreateAuthoringPresetBatch_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "agent/v1/authoring.proto",
 }
 
 const (
-	InternalAuthoringService_CreateAdminAuthoringJob_FullMethodName  = "/agent.v1.InternalAuthoringService/CreateAdminAuthoringJob"
-	InternalAuthoringService_ListAdminAuthoringJobs_FullMethodName   = "/agent.v1.InternalAuthoringService/ListAdminAuthoringJobs"
-	InternalAuthoringService_GetAdminAuthoringJob_FullMethodName     = "/agent.v1.InternalAuthoringService/GetAdminAuthoringJob"
-	InternalAuthoringService_PublishAdminAuthoringJob_FullMethodName = "/agent.v1.InternalAuthoringService/PublishAdminAuthoringJob"
-	InternalAuthoringService_DiscardAdminAuthoringJob_FullMethodName = "/agent.v1.InternalAuthoringService/DiscardAdminAuthoringJob"
-	InternalAuthoringService_ClaimAuthoringJob_FullMethodName        = "/agent.v1.InternalAuthoringService/ClaimAuthoringJob"
-	InternalAuthoringService_UpdateAuthoringProgress_FullMethodName  = "/agent.v1.InternalAuthoringService/UpdateAuthoringProgress"
-	InternalAuthoringService_CompleteAuthoringJob_FullMethodName     = "/agent.v1.InternalAuthoringService/CompleteAuthoringJob"
+	InternalAuthoringService_CreateAdminAuthoringJob_FullMethodName         = "/agent.v1.InternalAuthoringService/CreateAdminAuthoringJob"
+	InternalAuthoringService_ListAdminAuthoringJobs_FullMethodName          = "/agent.v1.InternalAuthoringService/ListAdminAuthoringJobs"
+	InternalAuthoringService_GetAdminAuthoringJob_FullMethodName            = "/agent.v1.InternalAuthoringService/GetAdminAuthoringJob"
+	InternalAuthoringService_PublishAdminAuthoringJob_FullMethodName        = "/agent.v1.InternalAuthoringService/PublishAdminAuthoringJob"
+	InternalAuthoringService_DiscardAdminAuthoringJob_FullMethodName        = "/agent.v1.InternalAuthoringService/DiscardAdminAuthoringJob"
+	InternalAuthoringService_ListAdminAuthoringPresets_FullMethodName       = "/agent.v1.InternalAuthoringService/ListAdminAuthoringPresets"
+	InternalAuthoringService_CreateAdminAuthoringPresetBatch_FullMethodName = "/agent.v1.InternalAuthoringService/CreateAdminAuthoringPresetBatch"
+	InternalAuthoringService_ClaimAuthoringJob_FullMethodName               = "/agent.v1.InternalAuthoringService/ClaimAuthoringJob"
+	InternalAuthoringService_UpdateAuthoringProgress_FullMethodName         = "/agent.v1.InternalAuthoringService/UpdateAuthoringProgress"
+	InternalAuthoringService_CompleteAuthoringJob_FullMethodName            = "/agent.v1.InternalAuthoringService/CompleteAuthoringJob"
 )
 
 // InternalAuthoringServiceClient is the client API for InternalAuthoringService service.
@@ -308,6 +390,8 @@ type InternalAuthoringServiceClient interface {
 	GetAdminAuthoringJob(ctx context.Context, in *GetAdminAuthoringJobRequest, opts ...grpc.CallOption) (*GetAdminAuthoringJobResponse, error)
 	PublishAdminAuthoringJob(ctx context.Context, in *PublishAdminAuthoringJobRequest, opts ...grpc.CallOption) (*PublishAdminAuthoringJobResponse, error)
 	DiscardAdminAuthoringJob(ctx context.Context, in *DiscardAdminAuthoringJobRequest, opts ...grpc.CallOption) (*DiscardAdminAuthoringJobResponse, error)
+	ListAdminAuthoringPresets(ctx context.Context, in *ListAdminAuthoringPresetsRequest, opts ...grpc.CallOption) (*ListAdminAuthoringPresetsResponse, error)
+	CreateAdminAuthoringPresetBatch(ctx context.Context, in *CreateAdminAuthoringPresetBatchRequest, opts ...grpc.CallOption) (*CreateAdminAuthoringPresetBatchResponse, error)
 	ClaimAuthoringJob(ctx context.Context, in *ClaimAuthoringJobRequest, opts ...grpc.CallOption) (*ClaimAuthoringJobResponse, error)
 	UpdateAuthoringProgress(ctx context.Context, in *UpdateAuthoringProgressRequest, opts ...grpc.CallOption) (*UpdateAuthoringProgressResponse, error)
 	CompleteAuthoringJob(ctx context.Context, in *CompleteAuthoringJobRequest, opts ...grpc.CallOption) (*CompleteAuthoringJobResponse, error)
@@ -371,6 +455,26 @@ func (c *internalAuthoringServiceClient) DiscardAdminAuthoringJob(ctx context.Co
 	return out, nil
 }
 
+func (c *internalAuthoringServiceClient) ListAdminAuthoringPresets(ctx context.Context, in *ListAdminAuthoringPresetsRequest, opts ...grpc.CallOption) (*ListAdminAuthoringPresetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAdminAuthoringPresetsResponse)
+	err := c.cc.Invoke(ctx, InternalAuthoringService_ListAdminAuthoringPresets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalAuthoringServiceClient) CreateAdminAuthoringPresetBatch(ctx context.Context, in *CreateAdminAuthoringPresetBatchRequest, opts ...grpc.CallOption) (*CreateAdminAuthoringPresetBatchResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateAdminAuthoringPresetBatchResponse)
+	err := c.cc.Invoke(ctx, InternalAuthoringService_CreateAdminAuthoringPresetBatch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *internalAuthoringServiceClient) ClaimAuthoringJob(ctx context.Context, in *ClaimAuthoringJobRequest, opts ...grpc.CallOption) (*ClaimAuthoringJobResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ClaimAuthoringJobResponse)
@@ -412,6 +516,8 @@ type InternalAuthoringServiceServer interface {
 	GetAdminAuthoringJob(context.Context, *GetAdminAuthoringJobRequest) (*GetAdminAuthoringJobResponse, error)
 	PublishAdminAuthoringJob(context.Context, *PublishAdminAuthoringJobRequest) (*PublishAdminAuthoringJobResponse, error)
 	DiscardAdminAuthoringJob(context.Context, *DiscardAdminAuthoringJobRequest) (*DiscardAdminAuthoringJobResponse, error)
+	ListAdminAuthoringPresets(context.Context, *ListAdminAuthoringPresetsRequest) (*ListAdminAuthoringPresetsResponse, error)
+	CreateAdminAuthoringPresetBatch(context.Context, *CreateAdminAuthoringPresetBatchRequest) (*CreateAdminAuthoringPresetBatchResponse, error)
 	ClaimAuthoringJob(context.Context, *ClaimAuthoringJobRequest) (*ClaimAuthoringJobResponse, error)
 	UpdateAuthoringProgress(context.Context, *UpdateAuthoringProgressRequest) (*UpdateAuthoringProgressResponse, error)
 	CompleteAuthoringJob(context.Context, *CompleteAuthoringJobRequest) (*CompleteAuthoringJobResponse, error)
@@ -439,6 +545,12 @@ func (UnimplementedInternalAuthoringServiceServer) PublishAdminAuthoringJob(cont
 }
 func (UnimplementedInternalAuthoringServiceServer) DiscardAdminAuthoringJob(context.Context, *DiscardAdminAuthoringJobRequest) (*DiscardAdminAuthoringJobResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiscardAdminAuthoringJob not implemented")
+}
+func (UnimplementedInternalAuthoringServiceServer) ListAdminAuthoringPresets(context.Context, *ListAdminAuthoringPresetsRequest) (*ListAdminAuthoringPresetsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAdminAuthoringPresets not implemented")
+}
+func (UnimplementedInternalAuthoringServiceServer) CreateAdminAuthoringPresetBatch(context.Context, *CreateAdminAuthoringPresetBatchRequest) (*CreateAdminAuthoringPresetBatchResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAdminAuthoringPresetBatch not implemented")
 }
 func (UnimplementedInternalAuthoringServiceServer) ClaimAuthoringJob(context.Context, *ClaimAuthoringJobRequest) (*ClaimAuthoringJobResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ClaimAuthoringJob not implemented")
@@ -561,6 +673,42 @@ func _InternalAuthoringService_DiscardAdminAuthoringJob_Handler(srv interface{},
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalAuthoringService_ListAdminAuthoringPresets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAdminAuthoringPresetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAuthoringServiceServer).ListAdminAuthoringPresets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAuthoringService_ListAdminAuthoringPresets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAuthoringServiceServer).ListAdminAuthoringPresets(ctx, req.(*ListAdminAuthoringPresetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalAuthoringService_CreateAdminAuthoringPresetBatch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateAdminAuthoringPresetBatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAuthoringServiceServer).CreateAdminAuthoringPresetBatch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAuthoringService_CreateAdminAuthoringPresetBatch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAuthoringServiceServer).CreateAdminAuthoringPresetBatch(ctx, req.(*CreateAdminAuthoringPresetBatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _InternalAuthoringService_ClaimAuthoringJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ClaimAuthoringJobRequest)
 	if err := dec(in); err != nil {
@@ -641,6 +789,14 @@ var InternalAuthoringService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiscardAdminAuthoringJob",
 			Handler:    _InternalAuthoringService_DiscardAdminAuthoringJob_Handler,
+		},
+		{
+			MethodName: "ListAdminAuthoringPresets",
+			Handler:    _InternalAuthoringService_ListAdminAuthoringPresets_Handler,
+		},
+		{
+			MethodName: "CreateAdminAuthoringPresetBatch",
+			Handler:    _InternalAuthoringService_CreateAdminAuthoringPresetBatch_Handler,
 		},
 		{
 			MethodName: "ClaimAuthoringJob",

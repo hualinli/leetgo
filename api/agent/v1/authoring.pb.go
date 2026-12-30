@@ -2073,6 +2073,583 @@ func (x *AuthoringReport) GetStages() []*AuthoringStageLog {
 	return nil
 }
 
+type AuthoringPreset struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Rank                int32                  `protobuf:"varint,1,opt,name=rank,proto3" json:"rank,omitempty"`
+	Slug                string                 `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
+	Title               string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Category            string                 `protobuf:"bytes,4,opt,name=category,proto3" json:"category,omitempty"`
+	Difficulty          v1.Difficulty          `protobuf:"varint,5,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	Tags                []string               `protobuf:"bytes,6,rep,name=tags,proto3" json:"tags,omitempty"`
+	Archetype           string                 `protobuf:"bytes,7,opt,name=archetype,proto3" json:"archetype,omitempty"`
+	Prompt              string                 `protobuf:"bytes,8,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	ExtraNotes          string                 `protobuf:"bytes,9,opt,name=extra_notes,json=extraNotes,proto3" json:"extra_notes,omitempty"`
+	ExistingProblemSlug string                 `protobuf:"bytes,10,opt,name=existing_problem_slug,json=existingProblemSlug,proto3" json:"existing_problem_slug,omitempty"`
+	LatestJobId         string                 `protobuf:"bytes,11,opt,name=latest_job_id,json=latestJobId,proto3" json:"latest_job_id,omitempty"`
+	LatestJobStatus     string                 `protobuf:"bytes,12,opt,name=latest_job_status,json=latestJobStatus,proto3" json:"latest_job_status,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *AuthoringPreset) Reset() {
+	*x = AuthoringPreset{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuthoringPreset) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuthoringPreset) ProtoMessage() {}
+
+func (x *AuthoringPreset) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuthoringPreset.ProtoReflect.Descriptor instead.
+func (*AuthoringPreset) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *AuthoringPreset) GetRank() int32 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *AuthoringPreset) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetDifficulty() v1.Difficulty {
+	if x != nil {
+		return x.Difficulty
+	}
+	return v1.Difficulty(0)
+}
+
+func (x *AuthoringPreset) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+func (x *AuthoringPreset) GetArchetype() string {
+	if x != nil {
+		return x.Archetype
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetExtraNotes() string {
+	if x != nil {
+		return x.ExtraNotes
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetExistingProblemSlug() string {
+	if x != nil {
+		return x.ExistingProblemSlug
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetLatestJobId() string {
+	if x != nil {
+		return x.LatestJobId
+	}
+	return ""
+}
+
+func (x *AuthoringPreset) GetLatestJobStatus() string {
+	if x != nil {
+		return x.LatestJobStatus
+	}
+	return ""
+}
+
+type ListAuthoringPresetsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Category      string                 `protobuf:"bytes,1,opt,name=category,proto3" json:"category,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAuthoringPresetsRequest) Reset() {
+	*x = ListAuthoringPresetsRequest{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAuthoringPresetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAuthoringPresetsRequest) ProtoMessage() {}
+
+func (x *ListAuthoringPresetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAuthoringPresetsRequest.ProtoReflect.Descriptor instead.
+func (*ListAuthoringPresetsRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ListAuthoringPresetsRequest) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+type ListAuthoringPresetsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Presets       []*AuthoringPreset     `protobuf:"bytes,1,rep,name=presets,proto3" json:"presets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAuthoringPresetsResponse) Reset() {
+	*x = ListAuthoringPresetsResponse{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAuthoringPresetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAuthoringPresetsResponse) ProtoMessage() {}
+
+func (x *ListAuthoringPresetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAuthoringPresetsResponse.ProtoReflect.Descriptor instead.
+func (*ListAuthoringPresetsResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ListAuthoringPresetsResponse) GetPresets() []*AuthoringPreset {
+	if x != nil {
+		return x.Presets
+	}
+	return nil
+}
+
+type ListAdminAuthoringPresetsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Category      string                 `protobuf:"bytes,1,opt,name=category,proto3" json:"category,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAdminAuthoringPresetsRequest) Reset() {
+	*x = ListAdminAuthoringPresetsRequest{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAdminAuthoringPresetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAdminAuthoringPresetsRequest) ProtoMessage() {}
+
+func (x *ListAdminAuthoringPresetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAdminAuthoringPresetsRequest.ProtoReflect.Descriptor instead.
+func (*ListAdminAuthoringPresetsRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ListAdminAuthoringPresetsRequest) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+type ListAdminAuthoringPresetsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Presets       []*AuthoringPreset     `protobuf:"bytes,1,rep,name=presets,proto3" json:"presets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAdminAuthoringPresetsResponse) Reset() {
+	*x = ListAdminAuthoringPresetsResponse{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAdminAuthoringPresetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAdminAuthoringPresetsResponse) ProtoMessage() {}
+
+func (x *ListAdminAuthoringPresetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAdminAuthoringPresetsResponse.ProtoReflect.Descriptor instead.
+func (*ListAdminAuthoringPresetsResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ListAdminAuthoringPresetsResponse) GetPresets() []*AuthoringPreset {
+	if x != nil {
+		return x.Presets
+	}
+	return nil
+}
+
+type CreateAuthoringPresetBatchRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 指定要投递的题单 slug 列表；为空时可配合 category 或 all=true 选择。
+	Slugs []string `protobuf:"bytes,1,rep,name=slugs,proto3" json:"slugs,omitempty"`
+	// 按专题批量投递（如「链表」「二叉树」）。
+	Category string `protobuf:"bytes,2,opt,name=category,proto3" json:"category,omitempty"`
+	// 为 true 且 slugs/category 均为空时，投递全部 Hot 100。
+	All bool `protobuf:"varint,3,opt,name=all,proto3" json:"all,omitempty"`
+	// 默认跳过已入库或已处于 queued/running/ready_for_review/needs_review/published 的题。
+	IncludeExisting bool `protobuf:"varint,4,opt,name=include_existing,json=includeExisting,proto3" json:"include_existing,omitempty"`
+	// 仅重试当前最新任务为 failed/discarded 的预设题。
+	RetryFailedOnly bool `protobuf:"varint,5,opt,name=retry_failed_only,json=retryFailedOnly,proto3" json:"retry_failed_only,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CreateAuthoringPresetBatchRequest) Reset() {
+	*x = CreateAuthoringPresetBatchRequest{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAuthoringPresetBatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAuthoringPresetBatchRequest) ProtoMessage() {}
+
+func (x *CreateAuthoringPresetBatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAuthoringPresetBatchRequest.ProtoReflect.Descriptor instead.
+func (*CreateAuthoringPresetBatchRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *CreateAuthoringPresetBatchRequest) GetSlugs() []string {
+	if x != nil {
+		return x.Slugs
+	}
+	return nil
+}
+
+func (x *CreateAuthoringPresetBatchRequest) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *CreateAuthoringPresetBatchRequest) GetAll() bool {
+	if x != nil {
+		return x.All
+	}
+	return false
+}
+
+func (x *CreateAuthoringPresetBatchRequest) GetIncludeExisting() bool {
+	if x != nil {
+		return x.IncludeExisting
+	}
+	return false
+}
+
+func (x *CreateAuthoringPresetBatchRequest) GetRetryFailedOnly() bool {
+	if x != nil {
+		return x.RetryFailedOnly
+	}
+	return false
+}
+
+type CreateAuthoringPresetBatchResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CreatedJobs   []*AuthoringJobSummary `protobuf:"bytes,1,rep,name=created_jobs,json=createdJobs,proto3" json:"created_jobs,omitempty"`
+	SkippedSlugs  []string               `protobuf:"bytes,2,rep,name=skipped_slugs,json=skippedSlugs,proto3" json:"skipped_slugs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateAuthoringPresetBatchResponse) Reset() {
+	*x = CreateAuthoringPresetBatchResponse{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAuthoringPresetBatchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAuthoringPresetBatchResponse) ProtoMessage() {}
+
+func (x *CreateAuthoringPresetBatchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAuthoringPresetBatchResponse.ProtoReflect.Descriptor instead.
+func (*CreateAuthoringPresetBatchResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *CreateAuthoringPresetBatchResponse) GetCreatedJobs() []*AuthoringJobSummary {
+	if x != nil {
+		return x.CreatedJobs
+	}
+	return nil
+}
+
+func (x *CreateAuthoringPresetBatchResponse) GetSkippedSlugs() []string {
+	if x != nil {
+		return x.SkippedSlugs
+	}
+	return nil
+}
+
+type CreateAdminAuthoringPresetBatchRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CreatedBy       string                 `protobuf:"bytes,1,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	Slugs           []string               `protobuf:"bytes,2,rep,name=slugs,proto3" json:"slugs,omitempty"`
+	Category        string                 `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
+	All             bool                   `protobuf:"varint,4,opt,name=all,proto3" json:"all,omitempty"`
+	IncludeExisting bool                   `protobuf:"varint,5,opt,name=include_existing,json=includeExisting,proto3" json:"include_existing,omitempty"`
+	RetryFailedOnly bool                   `protobuf:"varint,6,opt,name=retry_failed_only,json=retryFailedOnly,proto3" json:"retry_failed_only,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) Reset() {
+	*x = CreateAdminAuthoringPresetBatchRequest{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAdminAuthoringPresetBatchRequest) ProtoMessage() {}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAdminAuthoringPresetBatchRequest.ProtoReflect.Descriptor instead.
+func (*CreateAdminAuthoringPresetBatchRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetSlugs() []string {
+	if x != nil {
+		return x.Slugs
+	}
+	return nil
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetAll() bool {
+	if x != nil {
+		return x.All
+	}
+	return false
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetIncludeExisting() bool {
+	if x != nil {
+		return x.IncludeExisting
+	}
+	return false
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetRetryFailedOnly() bool {
+	if x != nil {
+		return x.RetryFailedOnly
+	}
+	return false
+}
+
+type CreateAdminAuthoringPresetBatchResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CreatedJobs   []*AuthoringJobSummary `protobuf:"bytes,1,rep,name=created_jobs,json=createdJobs,proto3" json:"created_jobs,omitempty"`
+	SkippedSlugs  []string               `protobuf:"bytes,2,rep,name=skipped_slugs,json=skippedSlugs,proto3" json:"skipped_slugs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateAdminAuthoringPresetBatchResponse) Reset() {
+	*x = CreateAdminAuthoringPresetBatchResponse{}
+	mi := &file_agent_v1_authoring_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAdminAuthoringPresetBatchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAdminAuthoringPresetBatchResponse) ProtoMessage() {}
+
+func (x *CreateAdminAuthoringPresetBatchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_authoring_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAdminAuthoringPresetBatchResponse.ProtoReflect.Descriptor instead.
+func (*CreateAdminAuthoringPresetBatchResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_authoring_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *CreateAdminAuthoringPresetBatchResponse) GetCreatedJobs() []*AuthoringJobSummary {
+	if x != nil {
+		return x.CreatedJobs
+	}
+	return nil
+}
+
+func (x *CreateAdminAuthoringPresetBatchResponse) GetSkippedSlugs() []string {
+	if x != nil {
+		return x.SkippedSlugs
+	}
+	return nil
+}
+
 var File_agent_v1_authoring_proto protoreflect.FileDescriptor
 
 const file_agent_v1_authoring_proto_rawDesc = "" +
@@ -2253,19 +2830,68 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"\ftotal_tokens\x18\n" +
 	" \x01(\x05R\vtotalTokens\x12*\n" +
 	"\x11total_duration_ms\x18\v \x01(\x05R\x0ftotalDurationMs\x123\n" +
-	"\x06stages\x18\f \x03(\v2\x1b.agent.v1.AuthoringStageLogR\x06stages2\xc6\x05\n" +
+	"\x06stages\x18\f \x03(\v2\x1b.agent.v1.AuthoringStageLogR\x06stages\"\x92\x03\n" +
+	"\x0fAuthoringPreset\x12\x12\n" +
+	"\x04rank\x18\x01 \x01(\x05R\x04rank\x12\x12\n" +
+	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x1a\n" +
+	"\bcategory\x18\x04 \x01(\tR\bcategory\x126\n" +
+	"\n" +
+	"difficulty\x18\x05 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
+	"difficulty\x12\x12\n" +
+	"\x04tags\x18\x06 \x03(\tR\x04tags\x12\x1c\n" +
+	"\tarchetype\x18\a \x01(\tR\tarchetype\x12\x16\n" +
+	"\x06prompt\x18\b \x01(\tR\x06prompt\x12\x1f\n" +
+	"\vextra_notes\x18\t \x01(\tR\n" +
+	"extraNotes\x122\n" +
+	"\x15existing_problem_slug\x18\n" +
+	" \x01(\tR\x13existingProblemSlug\x12\"\n" +
+	"\rlatest_job_id\x18\v \x01(\tR\vlatestJobId\x12*\n" +
+	"\x11latest_job_status\x18\f \x01(\tR\x0flatestJobStatus\"9\n" +
+	"\x1bListAuthoringPresetsRequest\x12\x1a\n" +
+	"\bcategory\x18\x01 \x01(\tR\bcategory\"S\n" +
+	"\x1cListAuthoringPresetsResponse\x123\n" +
+	"\apresets\x18\x01 \x03(\v2\x19.agent.v1.AuthoringPresetR\apresets\">\n" +
+	" ListAdminAuthoringPresetsRequest\x12\x1a\n" +
+	"\bcategory\x18\x01 \x01(\tR\bcategory\"X\n" +
+	"!ListAdminAuthoringPresetsResponse\x123\n" +
+	"\apresets\x18\x01 \x03(\v2\x19.agent.v1.AuthoringPresetR\apresets\"\xbe\x01\n" +
+	"!CreateAuthoringPresetBatchRequest\x12\x14\n" +
+	"\x05slugs\x18\x01 \x03(\tR\x05slugs\x12\x1a\n" +
+	"\bcategory\x18\x02 \x01(\tR\bcategory\x12\x10\n" +
+	"\x03all\x18\x03 \x01(\bR\x03all\x12)\n" +
+	"\x10include_existing\x18\x04 \x01(\bR\x0fincludeExisting\x12*\n" +
+	"\x11retry_failed_only\x18\x05 \x01(\bR\x0fretryFailedOnly\"\x8b\x01\n" +
+	"\"CreateAuthoringPresetBatchResponse\x12@\n" +
+	"\fcreated_jobs\x18\x01 \x03(\v2\x1d.agent.v1.AuthoringJobSummaryR\vcreatedJobs\x12#\n" +
+	"\rskipped_slugs\x18\x02 \x03(\tR\fskippedSlugs\"\xe2\x01\n" +
+	"&CreateAdminAuthoringPresetBatchRequest\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\x01 \x01(\tR\tcreatedBy\x12\x14\n" +
+	"\x05slugs\x18\x02 \x03(\tR\x05slugs\x12\x1a\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\x12\x10\n" +
+	"\x03all\x18\x04 \x01(\bR\x03all\x12)\n" +
+	"\x10include_existing\x18\x05 \x01(\bR\x0fincludeExisting\x12*\n" +
+	"\x11retry_failed_only\x18\x06 \x01(\bR\x0fretryFailedOnly\"\x90\x01\n" +
+	"'CreateAdminAuthoringPresetBatchResponse\x12@\n" +
+	"\fcreated_jobs\x18\x01 \x03(\v2\x1d.agent.v1.AuthoringJobSummaryR\vcreatedJobs\x12#\n" +
+	"\rskipped_slugs\x18\x02 \x03(\tR\fskippedSlugs2\xfb\a\n" +
 	"\x10AuthoringService\x12\x84\x01\n" +
 	"\x12CreateAuthoringJob\x12#.agent.v1.CreateAuthoringJobRequest\x1a$.agent.v1.CreateAuthoringJobResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/admin/authoring/jobs\x12~\n" +
 	"\x11ListAuthoringJobs\x12\".agent.v1.ListAuthoringJobsRequest\x1a#.agent.v1.ListAuthoringJobsResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/admin/authoring/jobs\x12}\n" +
 	"\x0fGetAuthoringJob\x12 .agent.v1.GetAuthoringJobRequest\x1a!.agent.v1.GetAuthoringJobResponse\"%\x82\xd3\xe4\x93\x02\x1f\x12\x1d/v1/admin/authoring/jobs/{id}\x12\x94\x01\n" +
 	"\x13PublishAuthoringJob\x12$.agent.v1.PublishAuthoringJobRequest\x1a%.agent.v1.PublishAuthoringJobResponse\"0\x82\xd3\xe4\x93\x02*:\x01*\"%/v1/admin/authoring/jobs/{id}/publish\x12\x94\x01\n" +
-	"\x13DiscardAuthoringJob\x12$.agent.v1.DiscardAuthoringJobRequest\x1a%.agent.v1.DiscardAuthoringJobResponse\"0\x82\xd3\xe4\x93\x02*:\x01*\"%/v1/admin/authoring/jobs/{id}/discard2\xf9\x06\n" +
+	"\x13DiscardAuthoringJob\x12$.agent.v1.DiscardAuthoringJobRequest\x1a%.agent.v1.DiscardAuthoringJobResponse\"0\x82\xd3\xe4\x93\x02*:\x01*\"%/v1/admin/authoring/jobs/{id}/discard\x12\x8a\x01\n" +
+	"\x14ListAuthoringPresets\x12%.agent.v1.ListAuthoringPresetsRequest\x1a&.agent.v1.ListAuthoringPresetsResponse\"#\x82\xd3\xe4\x93\x02\x1d\x12\x1b/v1/admin/authoring/presets\x12\xa5\x01\n" +
+	"\x1aCreateAuthoringPresetBatch\x12+.agent.v1.CreateAuthoringPresetBatchRequest\x1a,.agent.v1.CreateAuthoringPresetBatchResponse\",\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/admin/authoring/presets/batch2\xf8\b\n" +
 	"\x18InternalAuthoringService\x12n\n" +
 	"\x17CreateAdminAuthoringJob\x12(.agent.v1.CreateAdminAuthoringJobRequest\x1a).agent.v1.CreateAdminAuthoringJobResponse\x12k\n" +
 	"\x16ListAdminAuthoringJobs\x12'.agent.v1.ListAdminAuthoringJobsRequest\x1a(.agent.v1.ListAdminAuthoringJobsResponse\x12e\n" +
 	"\x14GetAdminAuthoringJob\x12%.agent.v1.GetAdminAuthoringJobRequest\x1a&.agent.v1.GetAdminAuthoringJobResponse\x12q\n" +
 	"\x18PublishAdminAuthoringJob\x12).agent.v1.PublishAdminAuthoringJobRequest\x1a*.agent.v1.PublishAdminAuthoringJobResponse\x12q\n" +
-	"\x18DiscardAdminAuthoringJob\x12).agent.v1.DiscardAdminAuthoringJobRequest\x1a*.agent.v1.DiscardAdminAuthoringJobResponse\x12\\\n" +
+	"\x18DiscardAdminAuthoringJob\x12).agent.v1.DiscardAdminAuthoringJobRequest\x1a*.agent.v1.DiscardAdminAuthoringJobResponse\x12t\n" +
+	"\x19ListAdminAuthoringPresets\x12*.agent.v1.ListAdminAuthoringPresetsRequest\x1a+.agent.v1.ListAdminAuthoringPresetsResponse\x12\x86\x01\n" +
+	"\x1fCreateAdminAuthoringPresetBatch\x120.agent.v1.CreateAdminAuthoringPresetBatchRequest\x1a1.agent.v1.CreateAdminAuthoringPresetBatchResponse\x12\\\n" +
 	"\x11ClaimAuthoringJob\x12\".agent.v1.ClaimAuthoringJobRequest\x1a#.agent.v1.ClaimAuthoringJobResponse\x12n\n" +
 	"\x17UpdateAuthoringProgress\x12(.agent.v1.UpdateAuthoringProgressRequest\x1a).agent.v1.UpdateAuthoringProgressResponse\x12e\n" +
 	"\x14CompleteAuthoringJob\x12%.agent.v1.CompleteAuthoringJobRequest\x1a&.agent.v1.CompleteAuthoringJobResponseB,Z*github.com/hualinli/leetgo/api/agent/v1;v1b\x06proto3"
@@ -2282,110 +2908,132 @@ func file_agent_v1_authoring_proto_rawDescGZIP() []byte {
 	return file_agent_v1_authoring_proto_rawDescData
 }
 
-var file_agent_v1_authoring_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_agent_v1_authoring_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_agent_v1_authoring_proto_goTypes = []any{
-	(*CreateAuthoringJobRequest)(nil),        // 0: agent.v1.CreateAuthoringJobRequest
-	(*CreateAuthoringJobResponse)(nil),       // 1: agent.v1.CreateAuthoringJobResponse
-	(*ListAuthoringJobsRequest)(nil),         // 2: agent.v1.ListAuthoringJobsRequest
-	(*ListAuthoringJobsResponse)(nil),        // 3: agent.v1.ListAuthoringJobsResponse
-	(*GetAuthoringJobRequest)(nil),           // 4: agent.v1.GetAuthoringJobRequest
-	(*GetAuthoringJobResponse)(nil),          // 5: agent.v1.GetAuthoringJobResponse
-	(*PublishAuthoringJobRequest)(nil),       // 6: agent.v1.PublishAuthoringJobRequest
-	(*PublishAuthoringJobResponse)(nil),      // 7: agent.v1.PublishAuthoringJobResponse
-	(*DiscardAuthoringJobRequest)(nil),       // 8: agent.v1.DiscardAuthoringJobRequest
-	(*DiscardAuthoringJobResponse)(nil),      // 9: agent.v1.DiscardAuthoringJobResponse
-	(*CreateAdminAuthoringJobRequest)(nil),   // 10: agent.v1.CreateAdminAuthoringJobRequest
-	(*CreateAdminAuthoringJobResponse)(nil),  // 11: agent.v1.CreateAdminAuthoringJobResponse
-	(*ListAdminAuthoringJobsRequest)(nil),    // 12: agent.v1.ListAdminAuthoringJobsRequest
-	(*ListAdminAuthoringJobsResponse)(nil),   // 13: agent.v1.ListAdminAuthoringJobsResponse
-	(*GetAdminAuthoringJobRequest)(nil),      // 14: agent.v1.GetAdminAuthoringJobRequest
-	(*GetAdminAuthoringJobResponse)(nil),     // 15: agent.v1.GetAdminAuthoringJobResponse
-	(*PublishAdminAuthoringJobRequest)(nil),  // 16: agent.v1.PublishAdminAuthoringJobRequest
-	(*PublishAdminAuthoringJobResponse)(nil), // 17: agent.v1.PublishAdminAuthoringJobResponse
-	(*DiscardAdminAuthoringJobRequest)(nil),  // 18: agent.v1.DiscardAdminAuthoringJobRequest
-	(*DiscardAdminAuthoringJobResponse)(nil), // 19: agent.v1.DiscardAdminAuthoringJobResponse
-	(*ClaimAuthoringJobRequest)(nil),         // 20: agent.v1.ClaimAuthoringJobRequest
-	(*ClaimAuthoringJobResponse)(nil),        // 21: agent.v1.ClaimAuthoringJobResponse
-	(*UpdateAuthoringProgressRequest)(nil),   // 22: agent.v1.UpdateAuthoringProgressRequest
-	(*UpdateAuthoringProgressResponse)(nil),  // 23: agent.v1.UpdateAuthoringProgressResponse
-	(*CompleteAuthoringJobRequest)(nil),      // 24: agent.v1.CompleteAuthoringJobRequest
-	(*CompleteAuthoringJobResponse)(nil),     // 25: agent.v1.CompleteAuthoringJobResponse
-	(*AuthoringJobSummary)(nil),              // 26: agent.v1.AuthoringJobSummary
-	(*AuthoringJob)(nil),                     // 27: agent.v1.AuthoringJob
-	(*AuthoringDraft)(nil),                   // 28: agent.v1.AuthoringDraft
-	(*AuthoringStageLog)(nil),                // 29: agent.v1.AuthoringStageLog
-	(*AuthoringReport)(nil),                  // 30: agent.v1.AuthoringReport
-	(v1.Difficulty)(0),                       // 31: problem.v1.Difficulty
-	(*v1.Problem)(nil),                       // 32: problem.v1.Problem
-	(*timestamppb.Timestamp)(nil),            // 33: google.protobuf.Timestamp
-	(*v1.Sample)(nil),                        // 34: problem.v1.Sample
+	(*CreateAuthoringJobRequest)(nil),               // 0: agent.v1.CreateAuthoringJobRequest
+	(*CreateAuthoringJobResponse)(nil),              // 1: agent.v1.CreateAuthoringJobResponse
+	(*ListAuthoringJobsRequest)(nil),                // 2: agent.v1.ListAuthoringJobsRequest
+	(*ListAuthoringJobsResponse)(nil),               // 3: agent.v1.ListAuthoringJobsResponse
+	(*GetAuthoringJobRequest)(nil),                  // 4: agent.v1.GetAuthoringJobRequest
+	(*GetAuthoringJobResponse)(nil),                 // 5: agent.v1.GetAuthoringJobResponse
+	(*PublishAuthoringJobRequest)(nil),              // 6: agent.v1.PublishAuthoringJobRequest
+	(*PublishAuthoringJobResponse)(nil),             // 7: agent.v1.PublishAuthoringJobResponse
+	(*DiscardAuthoringJobRequest)(nil),              // 8: agent.v1.DiscardAuthoringJobRequest
+	(*DiscardAuthoringJobResponse)(nil),             // 9: agent.v1.DiscardAuthoringJobResponse
+	(*CreateAdminAuthoringJobRequest)(nil),          // 10: agent.v1.CreateAdminAuthoringJobRequest
+	(*CreateAdminAuthoringJobResponse)(nil),         // 11: agent.v1.CreateAdminAuthoringJobResponse
+	(*ListAdminAuthoringJobsRequest)(nil),           // 12: agent.v1.ListAdminAuthoringJobsRequest
+	(*ListAdminAuthoringJobsResponse)(nil),          // 13: agent.v1.ListAdminAuthoringJobsResponse
+	(*GetAdminAuthoringJobRequest)(nil),             // 14: agent.v1.GetAdminAuthoringJobRequest
+	(*GetAdminAuthoringJobResponse)(nil),            // 15: agent.v1.GetAdminAuthoringJobResponse
+	(*PublishAdminAuthoringJobRequest)(nil),         // 16: agent.v1.PublishAdminAuthoringJobRequest
+	(*PublishAdminAuthoringJobResponse)(nil),        // 17: agent.v1.PublishAdminAuthoringJobResponse
+	(*DiscardAdminAuthoringJobRequest)(nil),         // 18: agent.v1.DiscardAdminAuthoringJobRequest
+	(*DiscardAdminAuthoringJobResponse)(nil),        // 19: agent.v1.DiscardAdminAuthoringJobResponse
+	(*ClaimAuthoringJobRequest)(nil),                // 20: agent.v1.ClaimAuthoringJobRequest
+	(*ClaimAuthoringJobResponse)(nil),               // 21: agent.v1.ClaimAuthoringJobResponse
+	(*UpdateAuthoringProgressRequest)(nil),          // 22: agent.v1.UpdateAuthoringProgressRequest
+	(*UpdateAuthoringProgressResponse)(nil),         // 23: agent.v1.UpdateAuthoringProgressResponse
+	(*CompleteAuthoringJobRequest)(nil),             // 24: agent.v1.CompleteAuthoringJobRequest
+	(*CompleteAuthoringJobResponse)(nil),            // 25: agent.v1.CompleteAuthoringJobResponse
+	(*AuthoringJobSummary)(nil),                     // 26: agent.v1.AuthoringJobSummary
+	(*AuthoringJob)(nil),                            // 27: agent.v1.AuthoringJob
+	(*AuthoringDraft)(nil),                          // 28: agent.v1.AuthoringDraft
+	(*AuthoringStageLog)(nil),                       // 29: agent.v1.AuthoringStageLog
+	(*AuthoringReport)(nil),                         // 30: agent.v1.AuthoringReport
+	(*AuthoringPreset)(nil),                         // 31: agent.v1.AuthoringPreset
+	(*ListAuthoringPresetsRequest)(nil),             // 32: agent.v1.ListAuthoringPresetsRequest
+	(*ListAuthoringPresetsResponse)(nil),            // 33: agent.v1.ListAuthoringPresetsResponse
+	(*ListAdminAuthoringPresetsRequest)(nil),        // 34: agent.v1.ListAdminAuthoringPresetsRequest
+	(*ListAdminAuthoringPresetsResponse)(nil),       // 35: agent.v1.ListAdminAuthoringPresetsResponse
+	(*CreateAuthoringPresetBatchRequest)(nil),       // 36: agent.v1.CreateAuthoringPresetBatchRequest
+	(*CreateAuthoringPresetBatchResponse)(nil),      // 37: agent.v1.CreateAuthoringPresetBatchResponse
+	(*CreateAdminAuthoringPresetBatchRequest)(nil),  // 38: agent.v1.CreateAdminAuthoringPresetBatchRequest
+	(*CreateAdminAuthoringPresetBatchResponse)(nil), // 39: agent.v1.CreateAdminAuthoringPresetBatchResponse
+	(v1.Difficulty)(0),                              // 40: problem.v1.Difficulty
+	(*v1.Problem)(nil),                              // 41: problem.v1.Problem
+	(*timestamppb.Timestamp)(nil),                   // 42: google.protobuf.Timestamp
+	(*v1.Sample)(nil),                               // 43: problem.v1.Sample
 }
 var file_agent_v1_authoring_proto_depIdxs = []int32{
-	31, // 0: agent.v1.CreateAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
+	40, // 0: agent.v1.CreateAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
 	27, // 1: agent.v1.CreateAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	26, // 2: agent.v1.ListAuthoringJobsResponse.jobs:type_name -> agent.v1.AuthoringJobSummary
 	27, // 3: agent.v1.GetAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	27, // 4: agent.v1.PublishAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	32, // 5: agent.v1.PublishAuthoringJobResponse.problem:type_name -> problem.v1.Problem
+	41, // 5: agent.v1.PublishAuthoringJobResponse.problem:type_name -> problem.v1.Problem
 	27, // 6: agent.v1.DiscardAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	31, // 7: agent.v1.CreateAdminAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
+	40, // 7: agent.v1.CreateAdminAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
 	27, // 8: agent.v1.CreateAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	26, // 9: agent.v1.ListAdminAuthoringJobsResponse.jobs:type_name -> agent.v1.AuthoringJobSummary
 	27, // 10: agent.v1.GetAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	27, // 11: agent.v1.PublishAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	32, // 12: agent.v1.PublishAdminAuthoringJobResponse.problem:type_name -> problem.v1.Problem
+	41, // 12: agent.v1.PublishAdminAuthoringJobResponse.problem:type_name -> problem.v1.Problem
 	27, // 13: agent.v1.DiscardAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	27, // 14: agent.v1.ClaimAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	30, // 15: agent.v1.UpdateAuthoringProgressRequest.report:type_name -> agent.v1.AuthoringReport
 	28, // 16: agent.v1.CompleteAuthoringJobRequest.draft:type_name -> agent.v1.AuthoringDraft
 	30, // 17: agent.v1.CompleteAuthoringJobRequest.report:type_name -> agent.v1.AuthoringReport
 	27, // 18: agent.v1.CompleteAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	31, // 19: agent.v1.AuthoringJobSummary.difficulty:type_name -> problem.v1.Difficulty
-	33, // 20: agent.v1.AuthoringJobSummary.created_at:type_name -> google.protobuf.Timestamp
-	33, // 21: agent.v1.AuthoringJobSummary.updated_at:type_name -> google.protobuf.Timestamp
-	33, // 22: agent.v1.AuthoringJobSummary.finished_at:type_name -> google.protobuf.Timestamp
-	31, // 23: agent.v1.AuthoringJob.difficulty:type_name -> problem.v1.Difficulty
+	40, // 19: agent.v1.AuthoringJobSummary.difficulty:type_name -> problem.v1.Difficulty
+	42, // 20: agent.v1.AuthoringJobSummary.created_at:type_name -> google.protobuf.Timestamp
+	42, // 21: agent.v1.AuthoringJobSummary.updated_at:type_name -> google.protobuf.Timestamp
+	42, // 22: agent.v1.AuthoringJobSummary.finished_at:type_name -> google.protobuf.Timestamp
+	40, // 23: agent.v1.AuthoringJob.difficulty:type_name -> problem.v1.Difficulty
 	28, // 24: agent.v1.AuthoringJob.draft:type_name -> agent.v1.AuthoringDraft
 	30, // 25: agent.v1.AuthoringJob.report:type_name -> agent.v1.AuthoringReport
-	33, // 26: agent.v1.AuthoringJob.created_at:type_name -> google.protobuf.Timestamp
-	33, // 27: agent.v1.AuthoringJob.updated_at:type_name -> google.protobuf.Timestamp
-	33, // 28: agent.v1.AuthoringJob.finished_at:type_name -> google.protobuf.Timestamp
-	31, // 29: agent.v1.AuthoringDraft.difficulty:type_name -> problem.v1.Difficulty
-	34, // 30: agent.v1.AuthoringDraft.samples:type_name -> problem.v1.Sample
-	34, // 31: agent.v1.AuthoringDraft.hidden_cases:type_name -> problem.v1.Sample
-	34, // 32: agent.v1.AuthoringDraft.edge_cases:type_name -> problem.v1.Sample
+	42, // 26: agent.v1.AuthoringJob.created_at:type_name -> google.protobuf.Timestamp
+	42, // 27: agent.v1.AuthoringJob.updated_at:type_name -> google.protobuf.Timestamp
+	42, // 28: agent.v1.AuthoringJob.finished_at:type_name -> google.protobuf.Timestamp
+	40, // 29: agent.v1.AuthoringDraft.difficulty:type_name -> problem.v1.Difficulty
+	43, // 30: agent.v1.AuthoringDraft.samples:type_name -> problem.v1.Sample
+	43, // 31: agent.v1.AuthoringDraft.hidden_cases:type_name -> problem.v1.Sample
+	43, // 32: agent.v1.AuthoringDraft.edge_cases:type_name -> problem.v1.Sample
 	29, // 33: agent.v1.AuthoringReport.stages:type_name -> agent.v1.AuthoringStageLog
-	0,  // 34: agent.v1.AuthoringService.CreateAuthoringJob:input_type -> agent.v1.CreateAuthoringJobRequest
-	2,  // 35: agent.v1.AuthoringService.ListAuthoringJobs:input_type -> agent.v1.ListAuthoringJobsRequest
-	4,  // 36: agent.v1.AuthoringService.GetAuthoringJob:input_type -> agent.v1.GetAuthoringJobRequest
-	6,  // 37: agent.v1.AuthoringService.PublishAuthoringJob:input_type -> agent.v1.PublishAuthoringJobRequest
-	8,  // 38: agent.v1.AuthoringService.DiscardAuthoringJob:input_type -> agent.v1.DiscardAuthoringJobRequest
-	10, // 39: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:input_type -> agent.v1.CreateAdminAuthoringJobRequest
-	12, // 40: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:input_type -> agent.v1.ListAdminAuthoringJobsRequest
-	14, // 41: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:input_type -> agent.v1.GetAdminAuthoringJobRequest
-	16, // 42: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:input_type -> agent.v1.PublishAdminAuthoringJobRequest
-	18, // 43: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:input_type -> agent.v1.DiscardAdminAuthoringJobRequest
-	20, // 44: agent.v1.InternalAuthoringService.ClaimAuthoringJob:input_type -> agent.v1.ClaimAuthoringJobRequest
-	22, // 45: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:input_type -> agent.v1.UpdateAuthoringProgressRequest
-	24, // 46: agent.v1.InternalAuthoringService.CompleteAuthoringJob:input_type -> agent.v1.CompleteAuthoringJobRequest
-	1,  // 47: agent.v1.AuthoringService.CreateAuthoringJob:output_type -> agent.v1.CreateAuthoringJobResponse
-	3,  // 48: agent.v1.AuthoringService.ListAuthoringJobs:output_type -> agent.v1.ListAuthoringJobsResponse
-	5,  // 49: agent.v1.AuthoringService.GetAuthoringJob:output_type -> agent.v1.GetAuthoringJobResponse
-	7,  // 50: agent.v1.AuthoringService.PublishAuthoringJob:output_type -> agent.v1.PublishAuthoringJobResponse
-	9,  // 51: agent.v1.AuthoringService.DiscardAuthoringJob:output_type -> agent.v1.DiscardAuthoringJobResponse
-	11, // 52: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:output_type -> agent.v1.CreateAdminAuthoringJobResponse
-	13, // 53: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:output_type -> agent.v1.ListAdminAuthoringJobsResponse
-	15, // 54: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:output_type -> agent.v1.GetAdminAuthoringJobResponse
-	17, // 55: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:output_type -> agent.v1.PublishAdminAuthoringJobResponse
-	19, // 56: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:output_type -> agent.v1.DiscardAdminAuthoringJobResponse
-	21, // 57: agent.v1.InternalAuthoringService.ClaimAuthoringJob:output_type -> agent.v1.ClaimAuthoringJobResponse
-	23, // 58: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:output_type -> agent.v1.UpdateAuthoringProgressResponse
-	25, // 59: agent.v1.InternalAuthoringService.CompleteAuthoringJob:output_type -> agent.v1.CompleteAuthoringJobResponse
-	47, // [47:60] is the sub-list for method output_type
-	34, // [34:47] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	40, // 34: agent.v1.AuthoringPreset.difficulty:type_name -> problem.v1.Difficulty
+	31, // 35: agent.v1.ListAuthoringPresetsResponse.presets:type_name -> agent.v1.AuthoringPreset
+	31, // 36: agent.v1.ListAdminAuthoringPresetsResponse.presets:type_name -> agent.v1.AuthoringPreset
+	26, // 37: agent.v1.CreateAuthoringPresetBatchResponse.created_jobs:type_name -> agent.v1.AuthoringJobSummary
+	26, // 38: agent.v1.CreateAdminAuthoringPresetBatchResponse.created_jobs:type_name -> agent.v1.AuthoringJobSummary
+	0,  // 39: agent.v1.AuthoringService.CreateAuthoringJob:input_type -> agent.v1.CreateAuthoringJobRequest
+	2,  // 40: agent.v1.AuthoringService.ListAuthoringJobs:input_type -> agent.v1.ListAuthoringJobsRequest
+	4,  // 41: agent.v1.AuthoringService.GetAuthoringJob:input_type -> agent.v1.GetAuthoringJobRequest
+	6,  // 42: agent.v1.AuthoringService.PublishAuthoringJob:input_type -> agent.v1.PublishAuthoringJobRequest
+	8,  // 43: agent.v1.AuthoringService.DiscardAuthoringJob:input_type -> agent.v1.DiscardAuthoringJobRequest
+	32, // 44: agent.v1.AuthoringService.ListAuthoringPresets:input_type -> agent.v1.ListAuthoringPresetsRequest
+	36, // 45: agent.v1.AuthoringService.CreateAuthoringPresetBatch:input_type -> agent.v1.CreateAuthoringPresetBatchRequest
+	10, // 46: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:input_type -> agent.v1.CreateAdminAuthoringJobRequest
+	12, // 47: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:input_type -> agent.v1.ListAdminAuthoringJobsRequest
+	14, // 48: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:input_type -> agent.v1.GetAdminAuthoringJobRequest
+	16, // 49: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:input_type -> agent.v1.PublishAdminAuthoringJobRequest
+	18, // 50: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:input_type -> agent.v1.DiscardAdminAuthoringJobRequest
+	34, // 51: agent.v1.InternalAuthoringService.ListAdminAuthoringPresets:input_type -> agent.v1.ListAdminAuthoringPresetsRequest
+	38, // 52: agent.v1.InternalAuthoringService.CreateAdminAuthoringPresetBatch:input_type -> agent.v1.CreateAdminAuthoringPresetBatchRequest
+	20, // 53: agent.v1.InternalAuthoringService.ClaimAuthoringJob:input_type -> agent.v1.ClaimAuthoringJobRequest
+	22, // 54: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:input_type -> agent.v1.UpdateAuthoringProgressRequest
+	24, // 55: agent.v1.InternalAuthoringService.CompleteAuthoringJob:input_type -> agent.v1.CompleteAuthoringJobRequest
+	1,  // 56: agent.v1.AuthoringService.CreateAuthoringJob:output_type -> agent.v1.CreateAuthoringJobResponse
+	3,  // 57: agent.v1.AuthoringService.ListAuthoringJobs:output_type -> agent.v1.ListAuthoringJobsResponse
+	5,  // 58: agent.v1.AuthoringService.GetAuthoringJob:output_type -> agent.v1.GetAuthoringJobResponse
+	7,  // 59: agent.v1.AuthoringService.PublishAuthoringJob:output_type -> agent.v1.PublishAuthoringJobResponse
+	9,  // 60: agent.v1.AuthoringService.DiscardAuthoringJob:output_type -> agent.v1.DiscardAuthoringJobResponse
+	33, // 61: agent.v1.AuthoringService.ListAuthoringPresets:output_type -> agent.v1.ListAuthoringPresetsResponse
+	37, // 62: agent.v1.AuthoringService.CreateAuthoringPresetBatch:output_type -> agent.v1.CreateAuthoringPresetBatchResponse
+	11, // 63: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:output_type -> agent.v1.CreateAdminAuthoringJobResponse
+	13, // 64: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:output_type -> agent.v1.ListAdminAuthoringJobsResponse
+	15, // 65: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:output_type -> agent.v1.GetAdminAuthoringJobResponse
+	17, // 66: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:output_type -> agent.v1.PublishAdminAuthoringJobResponse
+	19, // 67: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:output_type -> agent.v1.DiscardAdminAuthoringJobResponse
+	35, // 68: agent.v1.InternalAuthoringService.ListAdminAuthoringPresets:output_type -> agent.v1.ListAdminAuthoringPresetsResponse
+	39, // 69: agent.v1.InternalAuthoringService.CreateAdminAuthoringPresetBatch:output_type -> agent.v1.CreateAdminAuthoringPresetBatchResponse
+	21, // 70: agent.v1.InternalAuthoringService.ClaimAuthoringJob:output_type -> agent.v1.ClaimAuthoringJobResponse
+	23, // 71: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:output_type -> agent.v1.UpdateAuthoringProgressResponse
+	25, // 72: agent.v1.InternalAuthoringService.CompleteAuthoringJob:output_type -> agent.v1.CompleteAuthoringJobResponse
+	56, // [56:73] is the sub-list for method output_type
+	39, // [39:56] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_authoring_proto_init() }
@@ -2399,7 +3047,7 @@ func file_agent_v1_authoring_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_authoring_proto_rawDesc), len(file_agent_v1_authoring_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

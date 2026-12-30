@@ -96,10 +96,26 @@ type CompleteAuthoringJobInput struct {
 	ErrorMessage string
 }
 
+type CreatePresetBatchInput struct {
+	CreatedBy       uuid.UUID
+	Slugs           []string
+	Category        string
+	All             bool
+	IncludeExisting bool
+	RetryFailedOnly bool
+}
+
+type CreatePresetBatchResult struct {
+	CreatedJobs  []AuthoringJob
+	SkippedSlugs []string
+}
+
 type AuthoringRepo interface {
 	CreateAuthoringJob(ctx context.Context, input CreateAuthoringJobInput) (*AuthoringJob, error)
 	GetAuthoringJob(ctx context.Context, id string) (*AuthoringJob, error)
 	ListAuthoringJobs(ctx context.Context, status string, limit int32) ([]AuthoringJob, error)
+	ListExistingProblemSlugs(ctx context.Context, slugs []string) (map[string]struct{}, error)
+	ListLatestPresetJobs(ctx context.Context) (map[string]AuthoringPresetJobRef, error)
 	ClaimAuthoringJob(ctx context.Context, id string) (*AuthoringJob, bool, error)
 	UpdateAuthoringJobProgress(ctx context.Context, id, stage string, repairRounds int32, report *AuthoringReport) (bool, error)
 	CompleteAuthoringJob(ctx context.Context, input CompleteAuthoringJobInput) (*AuthoringJob, bool, error)
@@ -213,4 +229,102 @@ func (uc *AuthoringUsecase) PublishJob(ctx context.Context, id, slugOverride str
 
 func (uc *AuthoringUsecase) DiscardJob(ctx context.Context, id string) (*AuthoringJob, error) {
 	return uc.repo.DiscardAuthoringJob(ctx, id)
+}
+
+func (uc *AuthoringUsecase) ListPresets(ctx context.Context, category string) ([]AuthoringPresetItem, error) {
+	category = strings.TrimSpace(category)
+	all := Hot100Presets()
+	filtered := make([]AuthoringPreset, 0, len(all))
+	slugs := make([]string, 0, len(all))
+	for _, p := range all {
+		if category != "" && p.Category != category {
+			continue
+		}
+		filtered = append(filtered, p)
+		slugs = append(slugs, p.Slug)
+	}
+	existing, err := uc.repo.ListExistingProblemSlugs(ctx, slugs)
+	if err != nil {
+		return nil, err
+	}
+	latestJobs, err := uc.repo.ListLatestPresetJobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]AuthoringPresetItem, 0, len(filtered))
+	for _, p := range filtered {
+		item := AuthoringPresetItem{Preset: p}
+		if _, ok := existing[p.Slug]; ok {
+			item.ExistingProblemSlug = p.Slug
+		}
+		if ref, ok := latestJobs[p.Slug]; ok {
+			item.LatestJobID = ref.JobID
+			item.LatestJobStatus = ref.Status
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (uc *AuthoringUsecase) CreatePresetBatch(ctx context.Context, input CreatePresetBatchInput) (*CreatePresetBatchResult, error) {
+	category := strings.TrimSpace(input.Category)
+	if len(input.Slugs) == 0 && category == "" && !input.All && !input.RetryFailedOnly {
+		return nil, ErrAuthoringInvalidInput
+	}
+
+	items, err := uc.ListPresets(ctx, category)
+	if err != nil {
+		return nil, err
+	}
+
+	var wanted map[string]struct{}
+	if len(input.Slugs) > 0 {
+		wanted = make(map[string]struct{}, len(input.Slugs))
+		for _, s := range input.Slugs {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				wanted[trimmed] = struct{}{}
+			}
+		}
+		if len(wanted) == 0 {
+			return nil, ErrAuthoringInvalidInput
+		}
+	}
+
+	res := &CreatePresetBatchResult{}
+	for _, item := range items {
+		p := item.Preset
+		if wanted != nil {
+			if _, ok := wanted[p.Slug]; !ok {
+				continue
+			}
+		}
+		if input.RetryFailedOnly {
+			if item.LatestJobStatus != "failed" && item.LatestJobStatus != "discarded" {
+				continue
+			}
+		} else if !input.IncludeExisting {
+			if item.ExistingProblemSlug != "" {
+				res.SkippedSlugs = append(res.SkippedSlugs, p.Slug)
+				continue
+			}
+			switch item.LatestJobStatus {
+			case "queued", "running", "ready_for_review", "needs_review", "published":
+				res.SkippedSlugs = append(res.SkippedSlugs, p.Slug)
+				continue
+			}
+		}
+
+		created, createErr := uc.CreateJob(ctx, CreateAuthoringJobInput{
+			CreatedBy:  input.CreatedBy,
+			Prompt:     p.Prompt,
+			Difficulty: p.Difficulty,
+			Tags:       p.Tags,
+			ExtraNotes: p.ExtraNotes,
+		})
+		if createErr != nil {
+			return nil, createErr
+		}
+		res.CreatedJobs = append(res.CreatedJobs, *created)
+	}
+	return res, nil
 }

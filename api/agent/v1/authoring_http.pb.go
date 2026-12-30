@@ -18,20 +18,26 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationAuthoringServiceCreateAuthoringJob = "/agent.v1.AuthoringService/CreateAuthoringJob"
+const OperationAuthoringServiceCreateAuthoringPresetBatch = "/agent.v1.AuthoringService/CreateAuthoringPresetBatch"
 const OperationAuthoringServiceDiscardAuthoringJob = "/agent.v1.AuthoringService/DiscardAuthoringJob"
 const OperationAuthoringServiceGetAuthoringJob = "/agent.v1.AuthoringService/GetAuthoringJob"
 const OperationAuthoringServiceListAuthoringJobs = "/agent.v1.AuthoringService/ListAuthoringJobs"
+const OperationAuthoringServiceListAuthoringPresets = "/agent.v1.AuthoringService/ListAuthoringPresets"
 const OperationAuthoringServicePublishAuthoringJob = "/agent.v1.AuthoringService/PublishAuthoringJob"
 
 type AuthoringServiceHTTPServer interface {
 	// CreateAuthoringJob 创建一条 AI 自动出题异步任务并投递至 RabbitMQ。
 	CreateAuthoringJob(context.Context, *CreateAuthoringJobRequest) (*CreateAuthoringJobResponse, error)
+	// CreateAuthoringPresetBatch 从内置题单批量创建异步出题任务（支持按专题/勾选/全量投递，默认跳过已入库或进行中的题目）。
+	CreateAuthoringPresetBatch(context.Context, *CreateAuthoringPresetBatchRequest) (*CreateAuthoringPresetBatchResponse, error)
 	// DiscardAuthoringJob 废弃草稿或失败的出题任务。
 	DiscardAuthoringJob(context.Context, *DiscardAuthoringJobRequest) (*DiscardAuthoringJobResponse, error)
 	// GetAuthoringJob 查看单条出题任务的阶段进度、草稿预览与验证报告。
 	GetAuthoringJob(context.Context, *GetAuthoringJobRequest) (*GetAuthoringJobResponse, error)
 	// ListAuthoringJobs 分页列出最近的 AI 出题任务。
 	ListAuthoringJobs(context.Context, *ListAuthoringJobsRequest) (*ListAuthoringJobsResponse, error)
+	// ListAuthoringPresets 获取内置题单模板（Hot 100）及每道题在当前题库与任务中的实时状态。
+	ListAuthoringPresets(context.Context, *ListAuthoringPresetsRequest) (*ListAuthoringPresetsResponse, error)
 	// PublishAuthoringJob 将审核通过的草稿一键发布为公开题目并同步写入已审核参考标程。
 	PublishAuthoringJob(context.Context, *PublishAuthoringJobRequest) (*PublishAuthoringJobResponse, error)
 }
@@ -43,6 +49,8 @@ func RegisterAuthoringServiceHTTPServer(s *http.Server, srv AuthoringServiceHTTP
 	r.Handle("GET", "/v1/admin/authoring/jobs/{id}", _AuthoringService_GetAuthoringJob0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/admin/authoring/jobs/{id}/publish", _AuthoringService_PublishAuthoringJob0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/admin/authoring/jobs/{id}/discard", _AuthoringService_DiscardAuthoringJob0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/admin/authoring/presets", _AuthoringService_ListAuthoringPresets0_HTTP_Handler(srv))
+	r.Handle("POST", "/v1/admin/authoring/presets/batch", _AuthoringService_CreateAuthoringPresetBatch0_HTTP_Handler(srv))
 }
 
 func _AuthoringService_CreateAuthoringJob0_HTTP_Handler(srv AuthoringServiceHTTPServer) func(ctx http.Context) error {
@@ -149,15 +157,57 @@ func _AuthoringService_DiscardAuthoringJob0_HTTP_Handler(srv AuthoringServiceHTT
 	}
 }
 
+func _AuthoringService_ListAuthoringPresets0_HTTP_Handler(srv AuthoringServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListAuthoringPresetsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAuthoringServiceListAuthoringPresets)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListAuthoringPresets(ctx, req.(*ListAuthoringPresetsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListAuthoringPresetsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AuthoringService_CreateAuthoringPresetBatch0_HTTP_Handler(srv AuthoringServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CreateAuthoringPresetBatchRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAuthoringServiceCreateAuthoringPresetBatch)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CreateAuthoringPresetBatch(ctx, req.(*CreateAuthoringPresetBatchRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CreateAuthoringPresetBatchResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AuthoringServiceHTTPClient interface {
 	// CreateAuthoringJob 创建一条 AI 自动出题异步任务并投递至 RabbitMQ。
 	CreateAuthoringJob(ctx context.Context, req *CreateAuthoringJobRequest, opts ...http.CallOption) (rsp *CreateAuthoringJobResponse, err error)
+	// CreateAuthoringPresetBatch 从内置题单批量创建异步出题任务（支持按专题/勾选/全量投递，默认跳过已入库或进行中的题目）。
+	CreateAuthoringPresetBatch(ctx context.Context, req *CreateAuthoringPresetBatchRequest, opts ...http.CallOption) (rsp *CreateAuthoringPresetBatchResponse, err error)
 	// DiscardAuthoringJob 废弃草稿或失败的出题任务。
 	DiscardAuthoringJob(ctx context.Context, req *DiscardAuthoringJobRequest, opts ...http.CallOption) (rsp *DiscardAuthoringJobResponse, err error)
 	// GetAuthoringJob 查看单条出题任务的阶段进度、草稿预览与验证报告。
 	GetAuthoringJob(ctx context.Context, req *GetAuthoringJobRequest, opts ...http.CallOption) (rsp *GetAuthoringJobResponse, err error)
 	// ListAuthoringJobs 分页列出最近的 AI 出题任务。
 	ListAuthoringJobs(ctx context.Context, req *ListAuthoringJobsRequest, opts ...http.CallOption) (rsp *ListAuthoringJobsResponse, err error)
+	// ListAuthoringPresets 获取内置题单模板（Hot 100）及每道题在当前题库与任务中的实时状态。
+	ListAuthoringPresets(ctx context.Context, req *ListAuthoringPresetsRequest, opts ...http.CallOption) (rsp *ListAuthoringPresetsResponse, err error)
 	// PublishAuthoringJob 将审核通过的草稿一键发布为公开题目并同步写入已审核参考标程。
 	PublishAuthoringJob(ctx context.Context, req *PublishAuthoringJobRequest, opts ...http.CallOption) (rsp *PublishAuthoringJobResponse, err error)
 }
@@ -179,6 +229,24 @@ func (c *AuthoringServiceHTTPClientImpl) CreateAuthoringJob(ctx context.Context,
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationAuthoringServiceCreateAuthoringJob),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateAuthoringPresetBatch 从内置题单批量创建异步出题任务（支持按专题/勾选/全量投递，默认跳过已入库或进行中的题目）。
+func (c *AuthoringServiceHTTPClientImpl) CreateAuthoringPresetBatch(ctx context.Context, in *CreateAuthoringPresetBatchRequest, opts ...http.CallOption) (*CreateAuthoringPresetBatchResponse, error) {
+	var out CreateAuthoringPresetBatchResponse
+	pattern := "/v1/admin/authoring/presets/batch"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationAuthoringServiceCreateAuthoringPresetBatch),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
@@ -231,6 +299,23 @@ func (c *AuthoringServiceHTTPClientImpl) ListAuthoringJobs(ctx context.Context, 
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationAuthoringServiceListAuthoringJobs),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAuthoringPresets 获取内置题单模板（Hot 100）及每道题在当前题库与任务中的实时状态。
+func (c *AuthoringServiceHTTPClientImpl) ListAuthoringPresets(ctx context.Context, in *ListAuthoringPresetsRequest, opts ...http.CallOption) (*ListAuthoringPresetsResponse, error) {
+	var out ListAuthoringPresetsResponse
+	pattern := "/v1/admin/authoring/presets"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationAuthoringServiceListAuthoringPresets),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

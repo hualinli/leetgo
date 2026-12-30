@@ -43,6 +43,19 @@ service AuthoringService {
       body: "*"
     };
   }
+
+  // 获取内置题单模板（Hot 100）及每道题在当前题库与任务中的实时状态。
+  rpc ListAuthoringPresets(ListAuthoringPresetsRequest) returns (ListAuthoringPresetsResponse) {
+    option (google.api.http) = {get: "/v1/admin/authoring/presets"};
+  }
+
+  // 从内置题单批量创建异步出题任务（支持按专题/勾选/全量投递，默认跳过已入库或进行中的题目）。
+  rpc CreateAuthoringPresetBatch(CreateAuthoringPresetBatchRequest) returns (CreateAuthoringPresetBatchResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/authoring/presets/batch"
+      body: "*"
+    };
+  }
 }
 
 // 仅注册于 core 内部 gRPC 端口，供 api 管理员网关与 agent 消费者调用，永不出网。
@@ -52,6 +65,8 @@ service InternalAuthoringService {
   rpc GetAdminAuthoringJob(GetAdminAuthoringJobRequest) returns (GetAdminAuthoringJobResponse);
   rpc PublishAdminAuthoringJob(PublishAdminAuthoringJobRequest) returns (PublishAdminAuthoringJobResponse);
   rpc DiscardAdminAuthoringJob(DiscardAdminAuthoringJobRequest) returns (DiscardAdminAuthoringJobResponse);
+  rpc ListAdminAuthoringPresets(ListAdminAuthoringPresetsRequest) returns (ListAdminAuthoringPresetsResponse);
+  rpc CreateAdminAuthoringPresetBatch(CreateAdminAuthoringPresetBatchRequest) returns (CreateAdminAuthoringPresetBatchResponse);
   rpc ClaimAuthoringJob(ClaimAuthoringJobRequest) returns (ClaimAuthoringJobResponse);
   rpc UpdateAuthoringProgress(UpdateAuthoringProgressRequest) returns (UpdateAuthoringProgressResponse);
   rpc CompleteAuthoringJob(CompleteAuthoringJobRequest) returns (CompleteAuthoringJobResponse);
@@ -269,4 +284,67 @@ message AuthoringReport {
   int32 total_tokens = 10;
   int32 total_duration_ms = 11;
   repeated AuthoringStageLog stages = 12;
+}
+
+message AuthoringPreset {
+  int32 rank = 1;
+  string slug = 2;
+  string title = 3;
+  string category = 4;
+  problem.v1.Difficulty difficulty = 5;
+  repeated string tags = 6;
+  string archetype = 7;
+  string prompt = 8;
+  string extra_notes = 9;
+  string existing_problem_slug = 10;
+  string latest_job_id = 11;
+  string latest_job_status = 12;
+}
+
+message ListAuthoringPresetsRequest {
+  string category = 1;
+}
+
+message ListAuthoringPresetsResponse {
+  repeated AuthoringPreset presets = 1;
+}
+
+message ListAdminAuthoringPresetsRequest {
+  string category = 1;
+}
+
+message ListAdminAuthoringPresetsResponse {
+  repeated AuthoringPreset presets = 1;
+}
+
+message CreateAuthoringPresetBatchRequest {
+  // 指定要投递的题单 slug 列表；为空时可配合 category 或 all=true 选择。
+  repeated string slugs = 1;
+  // 按专题批量投递（如「链表」「二叉树」）。
+  string category = 2;
+  // 为 true 且 slugs/category 均为空时，投递全部 Hot 100。
+  bool all = 3;
+  // 默认跳过已入库或已处于 queued/running/ready_for_review/needs_review/published 的题。
+  bool include_existing = 4;
+  // 仅重试当前最新任务为 failed/discarded 的预设题。
+  bool retry_failed_only = 5;
+}
+
+message CreateAuthoringPresetBatchResponse {
+  repeated AuthoringJobSummary created_jobs = 1;
+  repeated string skipped_slugs = 2;
+}
+
+message CreateAdminAuthoringPresetBatchRequest {
+  string created_by = 1;
+  repeated string slugs = 2;
+  string category = 3;
+  bool all = 4;
+  bool include_existing = 5;
+  bool retry_failed_only = 6;
+}
+
+message CreateAdminAuthoringPresetBatchResponse {
+  repeated AuthoringJobSummary created_jobs = 1;
+  repeated string skipped_slugs = 2;
 }

@@ -87,6 +87,62 @@ func (r *authoringRepo) ListAuthoringJobs(ctx context.Context, status string, li
 	return items, nil
 }
 
+func (r *authoringRepo) ListExistingProblemSlugs(ctx context.Context, slugs []string) (map[string]struct{}, error) {
+	out := make(map[string]struct{}, len(slugs))
+	if len(slugs) == 0 {
+		return out, nil
+	}
+	found, err := r.data.queries.ListExistingProblemSlugs(ctx, slugs)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range found {
+		out[s] = struct{}{}
+	}
+	return out, nil
+}
+
+func (r *authoringRepo) ListLatestPresetJobs(ctx context.Context) (map[string]biz.AuthoringPresetJobRef, error) {
+	rows, err := r.data.queries.ListRecentAuthoringJobPresetRefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]biz.AuthoringPresetJobRef, len(rows))
+	for _, row := range rows {
+		slug := extractPresetSlugFromNotes(row.ExtraNotes)
+		if slug == "" {
+			slug = strings.TrimSpace(row.PublishedSlug)
+		}
+		if slug == "" {
+			slug = strings.TrimSpace(row.DraftSlug)
+		}
+		if slug == "" {
+			continue
+		}
+		// 查询已按 created_at DESC 排序，首次命中即最新任务。
+		if _, exists := out[slug]; exists {
+			continue
+		}
+		out[slug] = biz.AuthoringPresetJobRef{
+			JobID:  row.ID,
+			Status: row.Status,
+		}
+	}
+	return out, nil
+}
+
+func extractPresetSlugFromNotes(notes string) string {
+	for _, line := range strings.Split(notes, "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(strings.ToLower(line), "preset_slug:"); ok {
+			if slug := strings.TrimSpace(rest); slug != "" {
+				return slug
+			}
+		}
+	}
+	return ""
+}
+
 func (r *authoringRepo) ClaimAuthoringJob(ctx context.Context, id string) (*biz.AuthoringJob, bool, error) {
 	row, err := r.data.queries.ClaimAuthoringJob(ctx, id)
 	if err == nil {

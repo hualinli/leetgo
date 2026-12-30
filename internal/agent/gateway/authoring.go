@@ -100,6 +100,44 @@ func (g *Authoring) DiscardAuthoringJob(ctx context.Context, req *agentv1.Discar
 	return &agentv1.DiscardAuthoringJobResponse{Job: resp.GetJob()}, nil
 }
 
+func (g *Authoring) ListAuthoringPresets(ctx context.Context, req *agentv1.ListAuthoringPresetsRequest) (*agentv1.ListAuthoringPresetsResponse, error) {
+	if err := g.requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	resp, err := g.client.ListAdminAuthoringPresets(ctx, &agentv1.ListAdminAuthoringPresetsRequest{
+		Category: req.GetCategory(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.ListAuthoringPresetsResponse{Presets: resp.GetPresets()}, nil
+}
+
+func (g *Authoring) CreateAuthoringPresetBatch(ctx context.Context, req *agentv1.CreateAuthoringPresetBatchRequest) (*agentv1.CreateAuthoringPresetBatchResponse, error) {
+	if err := g.requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	subject, err := g.auth.Subject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := g.client.CreateAdminAuthoringPresetBatch(ctx, &agentv1.CreateAdminAuthoringPresetBatchRequest{
+		CreatedBy:       subject,
+		Slugs:           req.GetSlugs(),
+		Category:        req.GetCategory(),
+		All:             req.GetAll(),
+		IncludeExisting: req.GetIncludeExisting(),
+		RetryFailedOnly: req.GetRetryFailedOnly(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.CreateAuthoringPresetBatchResponse{
+		CreatedJobs:  resp.GetCreatedJobs(),
+		SkippedSlugs: resp.GetSkippedSlugs(),
+	}, nil
+}
+
 func (g *Authoring) requireAdmin(ctx context.Context) error {
 	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {
 		tr.ReplyHeader().Set("Cache-Control", "no-store")

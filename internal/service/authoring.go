@@ -88,6 +88,57 @@ func (s *AuthoringCoreService) DiscardAdminAuthoringJob(ctx context.Context, req
 	return &agentv1.DiscardAdminAuthoringJobResponse{Job: authoringJobProto(job)}, nil
 }
 
+func (s *AuthoringCoreService) ListAdminAuthoringPresets(ctx context.Context, req *agentv1.ListAdminAuthoringPresetsRequest) (*agentv1.ListAdminAuthoringPresetsResponse, error) {
+	items, err := s.usecase.ListPresets(ctx, req.GetCategory())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*agentv1.AuthoringPreset, 0, len(items))
+	for _, it := range items {
+		out = append(out, &agentv1.AuthoringPreset{
+			Rank:                it.Preset.Rank,
+			Slug:                it.Preset.Slug,
+			Title:               it.Preset.Title,
+			Category:            it.Preset.Category,
+			Difficulty:          problemv1.Difficulty(it.Preset.Difficulty),
+			Tags:                it.Preset.Tags,
+			Archetype:           it.Preset.Archetype,
+			Prompt:              it.Preset.Prompt,
+			ExtraNotes:          it.Preset.ExtraNotes,
+			ExistingProblemSlug: it.ExistingProblemSlug,
+			LatestJobId:         it.LatestJobID,
+			LatestJobStatus:     it.LatestJobStatus,
+		})
+	}
+	return &agentv1.ListAdminAuthoringPresetsResponse{Presets: out}, nil
+}
+
+func (s *AuthoringCoreService) CreateAdminAuthoringPresetBatch(ctx context.Context, req *agentv1.CreateAdminAuthoringPresetBatchRequest) (*agentv1.CreateAdminAuthoringPresetBatchResponse, error) {
+	createdBy, err := uuid.Parse(req.GetCreatedBy())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	res, err := s.usecase.CreatePresetBatch(ctx, biz.CreatePresetBatchInput{
+		CreatedBy:       createdBy,
+		Slugs:           req.GetSlugs(),
+		Category:        req.GetCategory(),
+		All:             req.GetAll(),
+		IncludeExisting: req.GetIncludeExisting(),
+		RetryFailedOnly: req.GetRetryFailedOnly(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]*agentv1.AuthoringJobSummary, 0, len(res.CreatedJobs))
+	for i := range res.CreatedJobs {
+		summaries = append(summaries, authoringJobSummaryProto(&res.CreatedJobs[i]))
+	}
+	return &agentv1.CreateAdminAuthoringPresetBatchResponse{
+		CreatedJobs:  summaries,
+		SkippedSlugs: res.SkippedSlugs,
+	}, nil
+}
+
 func (s *AuthoringCoreService) ClaimAuthoringJob(ctx context.Context, req *agentv1.ClaimAuthoringJobRequest) (*agentv1.ClaimAuthoringJobResponse, error) {
 	if !submissionIDPattern.MatchString(req.GetId()) {
 		return nil, biz.ErrAuthoringInvalidInput

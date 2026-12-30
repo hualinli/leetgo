@@ -89,6 +89,22 @@ SET status = 'published',
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
+-- name: ListRecentAuthoringJobPresetRefs :many
+SELECT
+  id,
+  status,
+  extra_notes,
+  COALESCE(published_slug, '')::text AS published_slug,
+  COALESCE(draft_json->>'slug', '')::text AS draft_slug
+FROM authoring_job
+ORDER BY created_at DESC, id DESC
+LIMIT 500;
+
+-- name: ListExistingProblemSlugs :many
+SELECT slug
+FROM problem
+WHERE slug = ANY(sqlc.arg(slugs)::text[]);
+
 -- name: DiscardAuthoringJob :one
 UPDATE authoring_job
 SET status = 'discarded',
