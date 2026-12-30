@@ -85,10 +85,11 @@ const adminRoute = createRoute({
 })
 
 // TanStack 默认用 JSON 序列化 search，纯数字会还原为 number。
-function validateProblemListSearch(search: Record<string, unknown>): { afterNo?: string | number; tag?: string } {
+function validateProblemListSearch(search: Record<string, unknown>): { afterNo?: string | number; tag?: string; q?: string } {
   return {
     afterNo: typeof search.afterNo === 'string' || typeof search.afterNo === 'number' ? search.afterNo : undefined,
     tag: typeof search.tag === 'string' ? search.tag.trim() || undefined : undefined,
+    q: typeof search.q === 'string' ? search.q.trim() || undefined : undefined,
   }
 }
 
@@ -96,9 +97,9 @@ const problemListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: validateProblemListSearch,
-  loaderDeps: ({ search: { afterNo, tag } }) => ({ afterNo, tag }),
-  loader: ({ deps: { afterNo, tag }, abortController }) =>
-    fetchProblemList({ afterNo, tag }, abortController.signal),
+  loaderDeps: ({ search: { afterNo, tag, q } }) => ({ afterNo, tag, q }),
+  loader: ({ deps: { afterNo, tag, q }, abortController }) =>
+    fetchProblemList({ afterNo, tag, query: q }, abortController.signal),
   pendingComponent: ProblemListSkeleton,
   component: lazyRouteComponent(
     () => import('./features/problem/pages/problem-list-page'),

@@ -55,6 +55,19 @@ export function clearCodeDraft(
   }
 }
 
+export function hasAnyCodeDraft(accountId: string | undefined, slug: string): boolean {
+  const modes: readonly ProblemMode[] = ['stdin_stdout', 'function']
+  const langs: readonly Language[] = ['python', 'go']
+  for (const mode of modes) {
+    for (const lang of langs) {
+      if (loadCodeDraft(accountId, slug, mode, lang) !== undefined) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 export function loadPreferredMode(): ProblemMode {
   try {
     const raw = window.localStorage.getItem(PREFERRED_MODE_KEY)

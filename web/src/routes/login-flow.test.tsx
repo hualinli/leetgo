@@ -113,6 +113,7 @@ describe('login flow', () => {
         }
         if (url === '/v1/problems') return json({ problems: [] })
         if (url === '/v1/users/me/problem-statuses') return json({ statuses: [] })
+        if (url === '/v1/users/me/favorites') return json({ problems: [] })
         throw new Error(`unexpected request: ${url}`)
       },
     )
@@ -141,7 +142,7 @@ describe('login flow', () => {
     expect(await screen.findByText('已登录')).toBeInTheDocument()
     expect(window.localStorage.length).toBe(1)
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/v1/problems', '/v1/auth/login', '/v1/users/me', '/v1/users/me/problem-statuses',
+      '/v1/problems', '/v1/auth/login', '/v1/users/me', '/v1/users/me/problem-statuses', '/v1/users/me/favorites',
     ])
   })
 
@@ -157,6 +158,7 @@ describe('login flow', () => {
       if (path === '/v1/admin/problems') return json({ problems: [] })
       if (path === '/v1/problems') return json({ problems: [] })
       if (path === '/v1/users/me/problem-statuses') return json({ statuses: [] })
+      if (path === '/v1/users/me/favorites') return json({ problems: [] })
       throw new Error(`unexpected request: ${path}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -171,7 +173,7 @@ describe('login flow', () => {
     expect(await screen.findByRole('heading', { name: '管理后台' })).toBeInTheDocument()
     expect(await screen.findByText('暂无题目。')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/admin')
-    expect(fetchMock.mock.calls.map(([path]) => path).filter((path) => path !== '/v1/users/me/problem-statuses')).toEqual([
+    expect(fetchMock.mock.calls.map(([path]) => path).filter((path) => path !== '/v1/users/me/problem-statuses' && path !== '/v1/users/me/favorites')).toEqual([
       '/v1/problems', '/v1/auth/login', '/v1/users/me', '/v1/admin/access', '/v1/admin/problems',
     ])
     expect(JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')).toEqual(tokens)
@@ -365,6 +367,8 @@ describe('login flow', () => {
           return json(profile)
         case '/v1/users/me/problem-statuses?slugs=first-occurrence':
           return json({ statuses: [] })
+        case '/v1/users/me/favorites':
+          return json({ problems: [] })
         case '/v1/runs':
           expect(JSON.parse(String(init?.body))).toEqual({ source: 'print(42)', slug: 'first-occurrence', mode: 'stdin_stdout', sampleNumber: 1 })
           expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token')
@@ -407,7 +411,7 @@ describe('login flow', () => {
     expect(editor.state.doc.toString()).toBe('print(42)')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/v1/users/me/problem-statuses?slugs=first-occurrence', expect.anything()))
     expect(fetchMock.mock.calls.map(([requestPath]) => requestPath)).toEqual([
-      '/v1' + path, '/v1/auth/login', '/v1/users/me', '/v1/users/me/problem-statuses?slugs=first-occurrence',
+      '/v1' + path, '/v1/auth/login', '/v1/users/me', '/v1/users/me/problem-statuses?slugs=first-occurrence', '/v1/users/me/favorites',
     ])
     await user.click(screen.getByRole('button', { name: '试跑样例' }))
     expect(await screen.findByRole('status', { name: '试跑结果' })).toHaveTextContent('42')
@@ -503,6 +507,7 @@ describe('login flow', () => {
         if (url === '/v1/users/me') return json(profile)
         if (url === '/v1/problems') return json({ problems: [] })
         if (url === '/v1/users/me/problem-statuses') return json({ statuses: [] })
+        if (url === '/v1/users/me/favorites') return json({ problems: [] })
         throw new Error(`unexpected request: ${url}`)
       },
     )

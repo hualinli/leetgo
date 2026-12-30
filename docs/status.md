@@ -45,9 +45,9 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 * [x] （高优）SE 后允许原样重新提交（防重窗口 `Retry-After` 倒计时，排队中阻止重复点击）
 * [x] （高优）历史代码一键恢复到编辑器（未保存修改覆盖前确认）
 * [ ] （可选・延后）题目版本变更提示与草稿保护（需扩展公开提交契约）
-* [ ] （可选・延后）题目模糊搜索
-* [ ] （可选・延后）收藏题目
-* [ ] （可选・延后）最近练习与继续做题
+* [x] （可选・已完成）题目模糊搜索（按标题片段大小写不敏感匹配，与标签筛选、游标分页组合，排除草稿和下架题）
+* [x] （可选・已完成）收藏题目（`000021_user_problem_favorites` 幂等收藏/取消、不绕过可见性限制，首页「收藏」Tab 与题面星标同步）
+* [x] （可选・已完成）最近练习与继续做题（按最近提交倒序同题去重、跳过下架题，重新进入优先恢复本机草稿，无草稿时一键载入最近提交或跳转历史提交）
 
 ### M2.6.2 业务可靠性
 
@@ -118,7 +118,7 @@ M1 正式判题最小闭环及 M2 队列死信兜底、做题状态与提交历�
 
 ### 4. AI 特色能力（M3，WA 诊断与自动化出题已落地）
 
-* [x] **WA 诊断主链路**：迁移 `000019_agent_wa_diagnosis` 新增 `reference_solution` 与 `llm_call` 并预置 `range-sum-queries` 标程；新增 `api/agent/v1` 内部契约与独立进程 `cmd/agent`（Eino ADK + OpenAI 兼容接口 + 后台全量 `verify_fix` 自证 AC + `compare_case` 极简教学用例对拍与编译产物复用 + Redis 每日配额与 `k=1` 递进记忆 + `<user_code>`/`<previous_diff>` 注入防护）；`api` 暴露 `POST /v1/submissions/{id}/diagnose` SSE 流（保留原始连接上下文防短超时截断、心跳保活与故障隔离）；前端落地三层防剧透教学卡片（默认引导 + 极简用例重跑 + 默认折叠行号定位与修改思路）；已提供 `scripts/eval`（`//go:build eval`）对照评测脚本。
+* [x] **WA 诊断主链路**：迁移 `000019_agent_wa_diagnosis` 新增 `reference_solution` 与 `llm_call` 并预置 `range-sum-queries` 标程；新增 `api/agent/v1` 内部契约与独立进程 `cmd/agent`（Eino ADK + OpenAI 兼容接口 + 后台全量 `verify_fix` 自证 AC + `compare_case` 极简教学用例对拍与编译产物复用 + Redis 每日配额与 `k=1` 递进记忆 + `<user_code>`/`<previous_diff>` 注入防护）；**已打通 AI 自动出题闭环**：任意带已审核 `reference_solution` 的题目均可直接开启 WA 诊断（专用校验器优先，未注册题型走基础安全校验 + 标程沙箱二次拦截）；`api` 暴露 `POST /v1/submissions/{id}/diagnose` SSE 流；前端落地三层防剧透教学卡片；已提供 `scripts/eval`（`//go:build eval`）对照评测脚本。
 * [x] **LLM 自动化出题闭环**：迁移 `000020_authoring_jobs` 新增 `authoring_job` 表（含 Outbox 投递与 `draft_json` / `report_json` 草稿快照）；新增 `api/agent/v1/authoring.proto` 公开管理员契约与内部 `core` 契约；`core` 内嵌完整 100 题 Hot 100 题单模板（17 专题 + 5 类特殊题型 ACM 契约提示）并提供批量投递/去重/失败重试接口，经 RabbitMQ Outbox 投递至 `agent.authoring`（quorum 队列 + `agent.authoring.dead` 死信）；`agent` 使用 Eino `compose.Graph` 执行 `S1 契约 → S2 暴力/最优双解 → S3 混合测试数据（含沙箱固定种子 Python 生成器与 brute_max_n 约束）→ S4 go-judge 双解对拍与真值生成 → S6 脱敏独立盲解验证`，支持定向回环修复（最多 2 轮）与分级终态（`ready_for_review` / `needs_review` / `failed`）；`/admin` 新增「AI 自动出题」审核台与「Hot 100 榜单模板」批量生成面板；已完成 10 题黄金子集实机沙箱对照评测（见 [Hot 100 出题评测报告](benchmark/2026-12-30-hot100-authoring-eval.md)）。
 * [ ] **真实模型评测报告**：接入真实 OpenAI 兼容 API Key 后跑出 `scripts/eval` 对比数据并归档报告。
 * [ ] **可选 / 远期**：渐进式提示与 LLM Hack 复核，详见 [AI 设计](design/ai.md)。

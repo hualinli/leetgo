@@ -1,12 +1,16 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
+import { History, Star } from 'lucide-react'
 import { lazy, Suspense, useCallback, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { AppHeader } from '../../../components/app-header'
+import { Button } from '../../../components/ui/button'
 import { buttonVariants } from '../../../components/ui/button-variants'
 import { TabButton } from '../../../components/ui/tabs'
 import { cn } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
+import { authorizedRequest } from '../../auth/session'
 import type { Problem } from '../api'
+import { hasAnyCodeDraft } from '../code-draft'
 import type { CodeRerunRequest, CodeRestoreRequest, EditorSlot } from '../components/code-editor'
 import { ProblemMarkdown } from '../components/markdown'
 import { ProblemStatusBadge } from '../components/problem-status-badge'
@@ -14,8 +18,9 @@ import type { Language } from '../components/source-editor'
 import { SubmissionHistoryPanel } from '../components/submission-history'
 import { difficultyLabels } from '../difficulty'
 import { invalidateProblemStatuses, useProblemStatus } from '../problem-status'
-import type { ProblemMode, SubmissionFailedCase } from '../submission'
+import type { ListSubmissionsResponse, ProblemMode, SubmissionDetail, SubmissionFailedCase } from '../submission'
 import { invalidateProblemSubmissions } from '../submission-queries'
+import { invalidateRecentProblems, useFavoriteProblems, useToggleFavoriteProblem } from '../user-practice'
 
 const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
@@ -109,6 +114,32 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const activeTab: ProblemTab = selectedTabState.key === tabKey ? selectedTabState.tab : 'statement'
   const statusQuery = useProblemStatus(problem.slug, accountId)
   const problemStatus = accountId ? statusQuery.data : undefined
+  const favoritesQuery = useFavoriteProblems(accountId)
+  const toggleFavorite = useToggleFavoriteProblem(accountId)
+  const isFavorited = Boolean(accountId && favoritesQuery.data?.problems?.some((p) => p.slug === problem.slug))
+  const [resumeDismissedKey, setResumeDismissedKey] = useState<string>('')
+  const hasLocalDraft = Boolean(accountId && hasAnyCodeDraft(accountId, problem.slug))
+  const showResumeFromHistory = Boolean(
+    accountId && problemStatus && !hasLocalDraft && resumeDismissedKey !== tabKey,
+  )
+  const loadLatestSubmission = useMutation({
+    mutationFn: async () => {
+      const list = await authorizedRequest<ListSubmissionsResponse>(
+        `/v1/submissions?slug=${encodeURIComponent(problem.slug)}`,
+      )
+      const latest = list.submissions?.[0]
+      if (!latest) throw new Error('暂无历史提交可载入。')
+      return authorizedRequest<SubmissionDetail>(`/v1/submissions/${encodeURIComponent(latest.id)}`)
+    },
+    onSuccess: (detail) => {
+      const mode: ProblemMode = detail.mode === 'function' ? 'function' : 'stdin_stdout'
+      const lang: Language = detail.language === 'go' ? 'go' : 'python'
+      if (detail.source !== undefined) {
+        handleRestoreSubmission(mode, lang, detail.source)
+        setResumeDismissedKey(tabKey)
+      }
+    },
+  })
   const supportedModes: ProblemMode[] = problem.modes?.length ? problem.modes : ['stdin_stdout']
   const sampleCount = problem.samples?.length ?? 0
   const modeLabel = supportedModes.includes('function') ? '核心代码 / ACM' : '标准输入输出'
@@ -196,11 +227,26 @@ export function ProblemPage({ problem }: { problem: Problem }) {
           className="min-h-0 min-w-0 rounded-2xl border border-line bg-panel lg:overflow-y-auto"
         >
           <header className="border-b border-line px-5 py-6 sm:px-7">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 id="problem-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-                {problem.title}
-              </h1>
-              {problemStatus && <ProblemStatusBadge item={problemStatus} />}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 id="problem-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+                  {problem.title}
+                </h1>
+                {problemStatus && <ProblemStatusBadge item={problemStatus} />}
+              </div>
+              {accountId && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  aria-pressed={isFavorited}
+                  disabled={toggleFavorite.isPending}
+                  onClick={() => toggleFavorite.mutate({ slug: problem.slug, favorited: isFavorited })}
+                >
+                  <Star className={cn('size-4', isFavorited && 'fill-warning text-warning')} aria-hidden="true" />
+                  {isFavorited ? '已收藏' : '收藏'}
+                </Button>
+              )}
             </div>
             <dl className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
               <div className="flex gap-2"><dt>题号</dt><dd>{problem.no}</dd></div>
@@ -209,6 +255,33 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               <div className="flex gap-2"><dt>时间限制</dt><dd>{problem.timeLimitMs} ms</dd></div>
               <div className="flex gap-2"><dt>内存限制</dt><dd>{problem.memoryLimitKb} KB</dd></div>
             </dl>
+            {showResumeFromHistory && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3.5 py-2.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-muted">
+                  <History className="size-3.5 text-accent" aria-hidden="true" />
+                  本机暂无草稿，可从历史提交继续做题
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={loadLatestSubmission.isPending}
+                    onClick={() => loadLatestSubmission.mutate()}
+                  >
+                    {loadLatestSubmission.isPending ? '正在载入…' : '载入最近提交'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => selectTab('submissions')}
+                  >
+                    选择历史提交
+                  </Button>
+                </div>
+              </div>
+            )}
           </header>
 
           <div role="tablist" aria-label="题目面板" className="flex items-center gap-1 border-b border-line bg-panel px-5 py-2.5 sm:px-7">
@@ -303,10 +376,12 @@ export function ProblemPage({ problem }: { problem: Problem }) {
               onLoginRequired={openLogin}
               onSubmissionCreated={() => {
                 void invalidateProblemSubmissions(queryClient)
+                void invalidateRecentProblems(queryClient)
               }}
               onSubmissionJudged={() => {
                 void invalidateProblemStatuses(queryClient)
                 void invalidateProblemSubmissions(queryClient)
+                void invalidateRecentProblems(queryClient)
               }}
             />
           </Suspense>
