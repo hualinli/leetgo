@@ -60,6 +60,9 @@ func (p *hackProgramStub) Run(_ context.Context, input string, _ time.Duration, 
 	if strings.Contains(input, "INVALID_REF") {
 		return judge.Result{Verdict: "RE", Stderr: "bad input"}, nil
 	}
+	if !p.isRef && input == "RUN_ERROR" {
+		return judge.Result{}, context.DeadlineExceeded
+	}
 	if p.isRef {
 		return judge.Result{Verdict: "OK", Stdout: "REF:" + strings.TrimSpace(input)}, nil
 	}
@@ -178,5 +181,33 @@ func TestHackerSurvivedCodeReturnsVerified(t *testing.T) {
 	}
 	if res.GetHacked() || res.GetVerdict() != "VERIFIED" || res.GetTrialsRun() != 2 || len(core.createdCands) != 0 {
 		t.Fatalf("expected VERIFIED with 2 trials and 0 candidates, got %+v", res)
+	}
+}
+
+func TestHackerRequiresCompletedTrials(t *testing.T) {
+	for _, tt := range []struct {
+		name, content string
+		trials        int32
+	}{
+		{"malformed", "invalid JSON", 0},
+		{"invalid reference", `{"hack_inputs":["INVALID_REF"]}`, 0},
+		{"sandbox error", `{"hack_inputs":["RUN_ERROR"]}`, 0},
+		{"partial", `{"hack_inputs":["RUN_ERROR","valid"]}`, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			core := &hackCoreStub{ctxResp: &agentv1.GetDiagnosisContextResponse{
+				Slug: "two-sum", Source: "user", ReferenceSolution: &agentv1.ReferenceSolution{Source: "REF_SOL"},
+			}}
+			cache := &memHackCache{}
+			hacker := NewHacker(core, &hackSandboxStub{}, cache, nil, &hackModelStub{content: tt.content}, HackConfig{})
+			res, err := hacker.ReviewAcceptedSubmission(t.Context(), "user", "submission")
+			if tt.trials == 0 {
+				if err == nil || res != nil || len(cache.data) != 0 {
+					t.Fatalf("incomplete review: result=%v err=%v cache entries=%d", res, err, len(cache.data))
+				}
+			} else if err != nil || res.GetTrialsRun() != tt.trials || res.GetVerdict() != "VERIFIED" {
+				t.Fatalf("expected %d completed trials, got %v err=%v", tt.trials, res, err)
+			}
+		})
 	}
 }
