@@ -23,12 +23,16 @@ const OperationProblemServiceDeleteProblem = "/problem.v1.ProblemService/DeleteP
 const OperationProblemServiceFavoriteProblem = "/problem.v1.ProblemService/FavoriteProblem"
 const OperationProblemServiceGetAdminProblem = "/problem.v1.ProblemService/GetAdminProblem"
 const OperationProblemServiceGetProblem = "/problem.v1.ProblemService/GetProblem"
+const OperationProblemServiceGetProblemNote = "/problem.v1.ProblemService/GetProblemNote"
 const OperationProblemServiceListAdminProblems = "/problem.v1.ProblemService/ListAdminProblems"
 const OperationProblemServiceListFavoriteProblems = "/problem.v1.ProblemService/ListFavoriteProblems"
+const OperationProblemServiceListHot100Problems = "/problem.v1.ProblemService/ListHot100Problems"
 const OperationProblemServiceListProblems = "/problem.v1.ProblemService/ListProblems"
+const OperationProblemServicePickRandomProblem = "/problem.v1.ProblemService/PickRandomProblem"
 const OperationProblemServiceRestoreProblem = "/problem.v1.ProblemService/RestoreProblem"
 const OperationProblemServiceUnfavoriteProblem = "/problem.v1.ProblemService/UnfavoriteProblem"
 const OperationProblemServiceUpdateProblem = "/problem.v1.ProblemService/UpdateProblem"
+const OperationProblemServiceUpsertProblemNote = "/problem.v1.ProblemService/UpsertProblemNote"
 
 type ProblemServiceHTTPServer interface {
 	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
@@ -50,11 +54,17 @@ type ProblemServiceHTTPServer interface {
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(context.Context, *GetProblemRequest) (*Problem, error)
+	// GetProblemNote 读取当前登录用户在指定已发布题目下的个人笔记。
+	GetProblemNote(context.Context, *GetProblemNoteRequest) (*GetProblemNoteResponse, error)
 	// ListAdminProblems 管理员分页列出已发布与已下架题目。
 	ListAdminProblems(context.Context, *ListAdminProblemsRequest) (*ListAdminProblemsResponse, error)
 	// ListFavoriteProblems 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
 	ListFavoriteProblems(context.Context, *ListFavoriteProblemsRequest) (*ListFavoriteProblemsResponse, error)
+	// ListHot100Problems 查询完整 Hot 100 专题题单（按专题顺序并关联当前已发布题库状态）。
+	ListHot100Problems(context.Context, *ListHot100ProblemsRequest) (*ListHot100ProblemsResponse, error)
 	ListProblems(context.Context, *ListProblemsRequest) (*ListProblemsResponse, error)
+	// PickRandomProblem 随机抽取一道已发布题目（登录后可优先排除已通过题目，支持按难度/标签筛选）。
+	PickRandomProblem(context.Context, *PickRandomProblemRequest) (*PickRandomProblemResponse, error)
 	// RestoreProblem 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -67,6 +77,8 @@ type ProblemServiceHTTPServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UpdateProblem(context.Context, *UpdateProblemRequest) (*Problem, error)
+	// UpsertProblemNote 保存或清空当前登录用户在指定已发布题目下的个人笔记（幂等）。
+	UpsertProblemNote(context.Context, *UpsertProblemNoteRequest) (*UpsertProblemNoteResponse, error)
 }
 
 func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServer) {
@@ -82,6 +94,10 @@ func RegisterProblemServiceHTTPServer(s *http.Server, srv ProblemServiceHTTPServ
 	r.Handle("GET", "/v1/users/me/favorites", _ProblemService_ListFavoriteProblems0_HTTP_Handler(srv))
 	r.Handle("PUT", "/v1/users/me/favorites/{slug}", _ProblemService_FavoriteProblem0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/v1/users/me/favorites/{slug}", _ProblemService_UnfavoriteProblem0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/problem-sets/hot100", _ProblemService_ListHot100Problems0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/problem-sets/random", _ProblemService_PickRandomProblem0_HTTP_Handler(srv))
+	r.Handle("GET", "/v1/users/me/notes/{slug}", _ProblemService_GetProblemNote0_HTTP_Handler(srv))
+	r.Handle("PUT", "/v1/users/me/notes/{slug}", _ProblemService_UpsertProblemNote0_HTTP_Handler(srv))
 }
 
 func _ProblemService_ListProblems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
@@ -314,6 +330,88 @@ func _ProblemService_UnfavoriteProblem0_HTTP_Handler(srv ProblemServiceHTTPServe
 	}
 }
 
+func _ProblemService_ListHot100Problems0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListHot100ProblemsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceListHot100Problems)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListHot100Problems(ctx, req.(*ListHot100ProblemsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListHot100ProblemsResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_PickRandomProblem0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in PickRandomProblemRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServicePickRandomProblem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.PickRandomProblem(ctx, req.(*PickRandomProblemRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*PickRandomProblemResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_GetProblemNote0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetProblemNoteRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceGetProblemNote)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetProblemNote(ctx, req.(*GetProblemNoteRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*GetProblemNoteResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _ProblemService_UpsertProblemNote0_HTTP_Handler(srv ProblemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in UpsertProblemNoteRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationProblemServiceUpsertProblemNote)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpsertProblemNote(ctx, req.(*UpsertProblemNoteRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*UpsertProblemNoteResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 type ProblemServiceHTTPClient interface {
 	// CreateProblem 管理员创建并立即发布一道标准输入输出题目。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -334,11 +432,17 @@ type ProblemServiceHTTPClient interface {
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	// 采用面向资源的命名，与本仓库 auth/user 领域保持一致。
 	GetProblem(ctx context.Context, req *GetProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
+	// GetProblemNote 读取当前登录用户在指定已发布题目下的个人笔记。
+	GetProblemNote(ctx context.Context, req *GetProblemNoteRequest, opts ...http.CallOption) (rsp *GetProblemNoteResponse, err error)
 	// ListAdminProblems 管理员分页列出已发布与已下架题目。
 	ListAdminProblems(ctx context.Context, req *ListAdminProblemsRequest, opts ...http.CallOption) (rsp *ListAdminProblemsResponse, err error)
 	// ListFavoriteProblems 查询当前登录用户收藏的已发布题目列表（按收藏时间倒序）。
 	ListFavoriteProblems(ctx context.Context, req *ListFavoriteProblemsRequest, opts ...http.CallOption) (rsp *ListFavoriteProblemsResponse, err error)
+	// ListHot100Problems 查询完整 Hot 100 专题题单（按专题顺序并关联当前已发布题库状态）。
+	ListHot100Problems(ctx context.Context, req *ListHot100ProblemsRequest, opts ...http.CallOption) (rsp *ListHot100ProblemsResponse, err error)
 	ListProblems(ctx context.Context, req *ListProblemsRequest, opts ...http.CallOption) (rsp *ListProblemsResponse, err error)
+	// PickRandomProblem 随机抽取一道已发布题目（登录后可优先排除已通过题目，支持按难度/标签筛选）。
+	PickRandomProblem(ctx context.Context, req *PickRandomProblemRequest, opts ...http.CallOption) (rsp *PickRandomProblemResponse, err error)
 	// RestoreProblem 管理员重新上架已下架题目，保留原题号与当前版本。已发布的题目可重复调用。
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -351,6 +455,8 @@ type ProblemServiceHTTPClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UpdateProblem(ctx context.Context, req *UpdateProblemRequest, opts ...http.CallOption) (rsp *Problem, err error)
+	// UpsertProblemNote 保存或清空当前登录用户在指定已发布题目下的个人笔记（幂等）。
+	UpsertProblemNote(ctx context.Context, req *UpsertProblemNoteRequest, opts ...http.CallOption) (rsp *UpsertProblemNoteResponse, err error)
 }
 
 type ProblemServiceHTTPClientImpl struct {
@@ -456,6 +562,23 @@ func (c *ProblemServiceHTTPClientImpl) GetProblem(ctx context.Context, in *GetPr
 	return &out, nil
 }
 
+// GetProblemNote 读取当前登录用户在指定已发布题目下的个人笔记。
+func (c *ProblemServiceHTTPClientImpl) GetProblemNote(ctx context.Context, in *GetProblemNoteRequest, opts ...http.CallOption) (*GetProblemNoteResponse, error) {
+	var out GetProblemNoteResponse
+	pattern := "/v1/users/me/notes/{slug}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceGetProblemNote),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAdminProblems 管理员分页列出已发布与已下架题目。
 func (c *ProblemServiceHTTPClientImpl) ListAdminProblems(ctx context.Context, in *ListAdminProblemsRequest, opts ...http.CallOption) (*ListAdminProblemsResponse, error) {
 	var out ListAdminProblemsResponse
@@ -490,6 +613,23 @@ func (c *ProblemServiceHTTPClientImpl) ListFavoriteProblems(ctx context.Context,
 	return &out, nil
 }
 
+// ListHot100Problems 查询完整 Hot 100 专题题单（按专题顺序并关联当前已发布题库状态）。
+func (c *ProblemServiceHTTPClientImpl) ListHot100Problems(ctx context.Context, in *ListHot100ProblemsRequest, opts ...http.CallOption) (*ListHot100ProblemsResponse, error) {
+	var out ListHot100ProblemsResponse
+	pattern := "/v1/problem-sets/hot100"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServiceListHot100Problems),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *ProblemServiceHTTPClientImpl) ListProblems(ctx context.Context, in *ListProblemsRequest, opts ...http.CallOption) (*ListProblemsResponse, error) {
 	var out ListProblemsResponse
 	pattern := "/v1/problems"
@@ -497,6 +637,23 @@ func (c *ProblemServiceHTTPClientImpl) ListProblems(ctx context.Context, in *Lis
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationProblemServiceListProblems),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PickRandomProblem 随机抽取一道已发布题目（登录后可优先排除已通过题目，支持按难度/标签筛选）。
+func (c *ProblemServiceHTTPClientImpl) PickRandomProblem(ctx context.Context, in *PickRandomProblemRequest, opts ...http.CallOption) (*PickRandomProblemResponse, error) {
+	var out PickRandomProblemResponse
+	pattern := "/v1/problem-sets/random"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationProblemServicePickRandomProblem),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
@@ -558,6 +715,24 @@ func (c *ProblemServiceHTTPClientImpl) UpdateProblem(ctx context.Context, in *Up
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PATCH", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpsertProblemNote 保存或清空当前登录用户在指定已发布题目下的个人笔记（幂等）。
+func (c *ProblemServiceHTTPClientImpl) UpsertProblemNote(ctx context.Context, in *UpsertProblemNoteRequest, opts ...http.CallOption) (*UpsertProblemNoteResponse, error) {
+	var out UpsertProblemNoteResponse
+	pattern := "/v1/users/me/notes/{slug}"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationProblemServiceUpsertProblemNote),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

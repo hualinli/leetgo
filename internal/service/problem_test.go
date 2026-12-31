@@ -4,8 +4,10 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/uuid"
 	v1 "github.com/hualinli/leetgo/api/problem/v1"
 	"github.com/hualinli/leetgo/internal/biz"
 	"google.golang.org/protobuf/proto"
@@ -261,5 +263,71 @@ func TestConvertProblemFunctionModeAndPublicIsolation(t *testing.T) {
 	got, _, err := convertProblem(fnValid)
 	if err != nil || len(got.Modes) != 2 || got.Modes[0] != "stdin_stdout" || got.Modes[1] != "function" || got.Drivers["python"] == "" || got.Drivers["go"] == "" {
 		t.Fatalf("convertProblem(fnValid) = %+v, %v", got, err)
+	}
+}
+
+type tier1ProblemRepo struct {
+	biz.ProblemRepo
+	lastDifficulty int16
+	lastFilter     biz.RandomProblemFilter
+	lastNoteBody   string
+}
+
+func (r *tier1ProblemRepo) ListPublished(_ context.Context, _ int32, _, _ string, difficulty int16, _ int32) ([]biz.ProblemSummary, error) {
+	r.lastDifficulty = difficulty
+	return nil, nil
+}
+
+func (r *tier1ProblemRepo) PickRandomPublished(_ context.Context, filter biz.RandomProblemFilter) (*biz.RandomProblemPick, error) {
+	r.lastFilter = filter
+	return &biz.RandomProblemPick{Slug: "two-sum", Title: "两数之和", Difficulty: 1, No: 1}, nil
+}
+
+func (r *tier1ProblemRepo) UpsertNote(_ context.Context, _ uuid.UUID, slug, content string) (*biz.ProblemNote, error) {
+	r.lastNoteBody = content
+	now := time.Now().UTC()
+	return &biz.ProblemNote{Slug: slug, Content: content, UpdatedAt: &now}, nil
+}
+
+func TestTier1ProblemServiceValidation(t *testing.T) {
+	repo := &tier1ProblemRepo{}
+	svc := NewProblemService(biz.NewProblemUsecase(repo))
+	uid := uuid.NewString()
+
+	if _, err := svc.ListProblems(t.Context(), &v1.ListProblemsRequest{Difficulty: v1.Difficulty(99)}); !errors.IsBadRequest(err) {
+		t.Fatalf("invalid difficulty = %v, want bad request", err)
+	}
+	if _, err := svc.ListProblems(t.Context(), &v1.ListProblemsRequest{Difficulty: v1.Difficulty_DIFFICULTY_MEDIUM}); err != nil || repo.lastDifficulty != 2 {
+		t.Fatalf("medium difficulty = %d, err = %v", repo.lastDifficulty, err)
+	}
+
+	if _, err := svc.PickOwnedRandomProblem(t.Context(), &v1.PickOwnedRandomProblemRequest{ExcludeSlug: "INVALID!"}); !errors.IsBadRequest(err) {
+		t.Fatalf("invalid exclude slug = %v, want bad request", err)
+	}
+	if _, err := svc.PickOwnedRandomProblem(t.Context(), &v1.PickOwnedRandomProblemRequest{UserId: "not-a-uuid"}); !errors.IsBadRequest(err) {
+		t.Fatalf("invalid user_id = %v, want bad request", err)
+	}
+	pick, err := svc.PickOwnedRandomProblem(t.Context(), &v1.PickOwnedRandomProblemRequest{
+		UserId: uid, Difficulty: v1.Difficulty_DIFFICULTY_HARD, Tag: " dp ", ExcludeSolved: true, ExcludeSlug: "two-sum",
+	})
+	if err != nil || pick.GetSlug() != "two-sum" || !repo.lastFilter.HasUser || repo.lastFilter.Tag != "dp" || repo.lastFilter.Difficulty != 3 {
+		t.Fatalf("pick = %+v, filter = %+v, err = %v", pick, repo.lastFilter, err)
+	}
+
+	if _, err := svc.UpsertOwnedProblemNote(t.Context(), &v1.UpsertOwnedProblemNoteRequest{
+		UserId: uid, Slug: "two-sum", Content: "abc\x00def",
+	}); !errors.IsBadRequest(err) {
+		t.Fatalf("nul note = %v, want bad request", err)
+	}
+	if _, err := svc.UpsertOwnedProblemNote(t.Context(), &v1.UpsertOwnedProblemNoteRequest{
+		UserId: uid, Slug: "two-sum", Content: strings.Repeat("a", biz.MaxProblemNoteBytes+1),
+	}); !errors.IsBadRequest(err) {
+		t.Fatalf("oversized note = %v, want bad request", err)
+	}
+	noteResp, err := svc.UpsertOwnedProblemNote(t.Context(), &v1.UpsertOwnedProblemNoteRequest{
+		UserId: uid, Slug: "two-sum", Content: "## 复盘\n哈希表一次遍历。",
+	})
+	if err != nil || noteResp.GetNote().GetContent() != "## 复盘\n哈希表一次遍历。" || repo.lastNoteBody != "## 复盘\n哈希表一次遍历。" {
+		t.Fatalf("upsert note = %+v, err = %v", noteResp, err)
 	}
 }

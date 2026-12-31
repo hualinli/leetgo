@@ -66,6 +66,22 @@ func (q *Queries) DeleteUserProblemFavoriteBySlug(ctx context.Context, arg Delet
 	return err
 }
 
+const deleteUserProblemNote = `-- name: DeleteUserProblemNote :exec
+DELETE FROM user_problem_note
+WHERE user_id = $1::uuid
+  AND problem_id = $2::char(26)
+`
+
+type DeleteUserProblemNoteParams struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProblemID string    `db:"problem_id" json:"problem_id"`
+}
+
+func (q *Queries) DeleteUserProblemNote(ctx context.Context, arg DeleteUserProblemNoteParams) error {
+	_, err := q.db.Exec(ctx, deleteUserProblemNote, arg.UserID, arg.ProblemID)
+	return err
+}
+
 const getAdminProblem = `-- name: GetAdminProblem :one
 SELECT p.slug, p.title, p.difficulty, p.no, p.status, v.ver, v.statement_md, v.time_limit_ms, v.memory_limit_kb, v.templates, v.drivers,
        COALESCE(v.contract_json->'modes', '["stdin_stdout"]'::jsonb)::jsonb AS modes,
@@ -209,7 +225,21 @@ SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.m
                             ORDER BY c.ordinal)
            FROM test_case c
            WHERE c.problem_version_id = v.id AND c.kind = 'sample'
-       ), '[]'::jsonb)::jsonb AS samples
+       ), '[]'::jsonb)::jsonb AS samples,
+       COALESCE((
+           SELECT p2.slug
+           FROM problem p2
+           WHERE p2.status = 'published' AND p2.no < p.no
+           ORDER BY p2.no DESC
+           LIMIT 1
+       ), '')::text AS prev_slug,
+       COALESCE((
+           SELECT p2.slug
+           FROM problem p2
+           WHERE p2.status = 'published' AND p2.no > p.no
+           ORDER BY p2.no ASC
+           LIMIT 1
+       ), '')::text AS next_slug
 FROM problem p
 JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
 WHERE p.slug = $1 AND p.status = 'published'
@@ -226,6 +256,8 @@ type GetPublishedProblemRow struct {
 	Templates     []byte      `db:"templates" json:"templates"`
 	Modes         []byte      `db:"modes" json:"modes"`
 	Samples       []byte      `db:"samples" json:"samples"`
+	PrevSlug      string      `db:"prev_slug" json:"prev_slug"`
+	NextSlug      string      `db:"next_slug" json:"next_slug"`
 }
 
 func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPublishedProblemRow, error) {
@@ -242,6 +274,8 @@ func (q *Queries) GetPublishedProblem(ctx context.Context, slug string) (GetPubl
 		&i.Templates,
 		&i.Modes,
 		&i.Samples,
+		&i.PrevSlug,
+		&i.NextSlug,
 	)
 	return i, err
 }
@@ -291,6 +325,36 @@ func (q *Queries) GetPublishedProblemRunConfig(ctx context.Context, slug string)
 		&i.Modes,
 		&i.Samples,
 	)
+	return i, err
+}
+
+const getUserProblemNote = `-- name: GetUserProblemNote :one
+SELECT p.slug,
+       COALESCE(n.content, '')::text AS content,
+       n.updated_at
+FROM problem p
+LEFT JOIN user_problem_note n
+  ON n.problem_id = p.id
+ AND n.user_id = $1::uuid
+WHERE p.slug = $2::text
+  AND p.status = 'published'
+`
+
+type GetUserProblemNoteParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Slug   string    `db:"slug" json:"slug"`
+}
+
+type GetUserProblemNoteRow struct {
+	Slug      string             `db:"slug" json:"slug"`
+	Content   string             `db:"content" json:"content"`
+	UpdatedAt pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) GetUserProblemNote(ctx context.Context, arg GetUserProblemNoteParams) (GetUserProblemNoteRow, error) {
+	row := q.db.QueryRow(ctx, getUserProblemNote, arg.UserID, arg.Slug)
+	var i GetUserProblemNoteRow
+	err := row.Scan(&i.Slug, &i.Content, &i.UpdatedAt)
 	return i, err
 }
 
@@ -530,15 +594,17 @@ FROM problem
 WHERE status = 'published' AND no > $1::integer
   AND ($2::text = '' OR tags ? $2::text)
   AND ($3::text = '' OR strpos(lower(title), lower($3::text)) > 0)
+  AND ($4::smallint = 0 OR difficulty = $4::smallint)
 ORDER BY no
-LIMIT $4::integer
+LIMIT $5::integer
 `
 
 type ListPublishedProblemsParams struct {
-	AfterNo   int32  `db:"after_no" json:"after_no"`
-	Tag       string `db:"tag" json:"tag"`
-	Query     string `db:"query" json:"query"`
-	PageLimit int32  `db:"page_limit" json:"page_limit"`
+	AfterNo    int32  `db:"after_no" json:"after_no"`
+	Tag        string `db:"tag" json:"tag"`
+	Query      string `db:"query" json:"query"`
+	Difficulty int16  `db:"difficulty" json:"difficulty"`
+	PageLimit  int32  `db:"page_limit" json:"page_limit"`
 }
 
 type ListPublishedProblemsRow struct {
@@ -554,6 +620,7 @@ func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedPr
 		arg.AfterNo,
 		arg.Tag,
 		arg.Query,
+		arg.Difficulty,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -563,6 +630,47 @@ func (q *Queries) ListPublishedProblems(ctx context.Context, arg ListPublishedPr
 	var items []ListPublishedProblemsRow
 	for rows.Next() {
 		var i ListPublishedProblemsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Title,
+			&i.Difficulty,
+			&i.Tags,
+			&i.No,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishedProblemsBySlugs = `-- name: ListPublishedProblemsBySlugs :many
+SELECT slug, title, difficulty, tags, no
+FROM problem
+WHERE status = 'published'
+  AND slug = ANY($1::text[])
+`
+
+type ListPublishedProblemsBySlugsRow struct {
+	Slug       string      `db:"slug" json:"slug"`
+	Title      string      `db:"title" json:"title"`
+	Difficulty int16       `db:"difficulty" json:"difficulty"`
+	Tags       []byte      `db:"tags" json:"tags"`
+	No         pgtype.Int4 `db:"no" json:"no"`
+}
+
+func (q *Queries) ListPublishedProblemsBySlugs(ctx context.Context, slugs []string) ([]ListPublishedProblemsBySlugsRow, error) {
+	rows, err := q.db.Query(ctx, listPublishedProblemsBySlugs, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPublishedProblemsBySlugsRow
+	for rows.Next() {
+		var i ListPublishedProblemsBySlugsRow
 		if err := rows.Scan(
 			&i.Slug,
 			&i.Title,
@@ -643,6 +751,60 @@ func (q *Queries) LockEditableProblem(ctx context.Context, slug string) (LockEdi
 	return i, err
 }
 
+const pickRandomPublishedProblem = `-- name: PickRandomPublishedProblem :one
+SELECT p.slug, p.title, p.difficulty, p.no
+FROM problem p
+WHERE p.status = 'published'
+  AND ($1::smallint = 0 OR p.difficulty = $1::smallint)
+  AND ($2::text = '' OR p.tags ? $2::text)
+  AND ($3::text = '' OR p.slug <> $3::text)
+  AND (
+      NOT $4::boolean
+      OR NOT EXISTS (
+          SELECT 1
+          FROM user_problem_status s
+          WHERE s.user_id = $5::uuid
+            AND s.problem_id = p.id
+            AND s.status = 'solved'
+      )
+  )
+ORDER BY random()
+LIMIT 1
+`
+
+type PickRandomPublishedProblemParams struct {
+	Difficulty    int16     `db:"difficulty" json:"difficulty"`
+	Tag           string    `db:"tag" json:"tag"`
+	ExcludeSlug   string    `db:"exclude_slug" json:"exclude_slug"`
+	ExcludeSolved bool      `db:"exclude_solved" json:"exclude_solved"`
+	UserID        uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+type PickRandomPublishedProblemRow struct {
+	Slug       string      `db:"slug" json:"slug"`
+	Title      string      `db:"title" json:"title"`
+	Difficulty int16       `db:"difficulty" json:"difficulty"`
+	No         pgtype.Int4 `db:"no" json:"no"`
+}
+
+func (q *Queries) PickRandomPublishedProblem(ctx context.Context, arg PickRandomPublishedProblemParams) (PickRandomPublishedProblemRow, error) {
+	row := q.db.QueryRow(ctx, pickRandomPublishedProblem,
+		arg.Difficulty,
+		arg.Tag,
+		arg.ExcludeSlug,
+		arg.ExcludeSolved,
+		arg.UserID,
+	)
+	var i PickRandomPublishedProblemRow
+	err := row.Scan(
+		&i.Slug,
+		&i.Title,
+		&i.Difficulty,
+		&i.No,
+	)
+	return i, err
+}
+
 const publishProblem = `-- name: PublishProblem :one
 UPDATE problem SET current_version_id = $2, status = 'published'
 WHERE id = $1
@@ -686,4 +848,26 @@ type SetCurrentProblemVersionParams struct {
 func (q *Queries) SetCurrentProblemVersion(ctx context.Context, arg SetCurrentProblemVersionParams) error {
 	_, err := q.db.Exec(ctx, setCurrentProblemVersion, arg.ID, arg.CurrentVersionID)
 	return err
+}
+
+const upsertUserProblemNote = `-- name: UpsertUserProblemNote :one
+INSERT INTO user_problem_note (user_id, problem_id, content, updated_at)
+VALUES ($1::uuid, $2::char(26), $3::text, now())
+ON CONFLICT (user_id, problem_id) DO UPDATE
+SET content = EXCLUDED.content,
+    updated_at = now()
+RETURNING updated_at
+`
+
+type UpsertUserProblemNoteParams struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProblemID string    `db:"problem_id" json:"problem_id"`
+	Content   string    `db:"content" json:"content"`
+}
+
+func (q *Queries) UpsertUserProblemNote(ctx context.Context, arg UpsertUserProblemNoteParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, upsertUserProblemNote, arg.UserID, arg.ProblemID, arg.Content)
+	var updated_at time.Time
+	err := row.Scan(&updated_at)
+	return updated_at, err
 }

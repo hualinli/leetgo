@@ -59,7 +59,7 @@ func TestCreatePublishedProblemPostgres(t *testing.T) {
 	if err != nil || len(adminList) != 1 || adminList[0].Slug != problem.Slug || adminList[0].Status != "published" {
 		t.Fatalf("admin list = %+v, %v", adminList, err)
 	}
-	list, err := repo.ListPublished(ctx, 0, tags[0], "", 30)
+	list, err := repo.ListPublished(ctx, 0, tags[0], "", 0, 30)
 	if err != nil || len(list) != 1 || list[0].Slug != problem.Slug || list[0].No != no || !reflect.DeepEqual(list[0].Tags, tags) {
 		t.Fatalf("published list = %+v, %v", list, err)
 	}
@@ -257,7 +257,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	if _, err := repo.GetPublished(ctx, original.Slug); !errors.Is(err, biz.ErrProblemNotFound) {
 		t.Fatalf("read archived problem = %v", err)
 	}
-	if list, err := repo.ListPublished(ctx, 0, "", "", 30); err != nil || len(list) != 0 {
+	if list, err := repo.ListPublished(ctx, 0, "", "", 0, 30); err != nil || len(list) != 0 {
 		t.Fatalf("list after archival = %+v, %v", list, err)
 	}
 
@@ -295,7 +295,7 @@ func TestUpdateAndArchivePublishedProblemPostgres(t *testing.T) {
 	if err != nil || got.No != original.No || got.StatementMD != want.StatementMD {
 		t.Fatalf("published after restore = %+v, %v", got, err)
 	}
-	if list, err := repo.ListPublished(ctx, 0, "", "", 30); err != nil || len(list) != 1 || list[0].No != original.No {
+	if list, err := repo.ListPublished(ctx, 0, "", "", 0, 30); err != nil || len(list) != 1 || list[0].No != original.No {
 		t.Fatalf("public list after restore = %+v, %v", list, err)
 	}
 
@@ -539,11 +539,11 @@ func TestProblemSearchFavoritesAndRecentPracticePostgres(t *testing.T) {
 	}
 
 	// 1. 模糊搜索：支持中英文大小写不敏感、组合标签与游标分页，自动排除下架题。
-	got, err := problemRepo.ListPublished(ctx, 0, "数组", "sum", 30)
+	got, err := problemRepo.ListPublished(ctx, 0, "数组", "sum", 0, 30)
 	if err != nil || len(got) != 2 || got[0].No != no1 || got[1].No != no2 {
 		t.Fatalf("search 'sum' + tag '数组' = %+v, %v", got, err)
 	}
-	gotPage2, err := problemRepo.ListPublished(ctx, no1, "数组", "之和", 30)
+	gotPage2, err := problemRepo.ListPublished(ctx, no1, "数组", "之和", 0, 30)
 	if err != nil || len(gotPage2) != 1 || gotPage2[0].Slug != "three-sum" {
 		t.Fatalf("search page2 = %+v, %v", gotPage2, err)
 	}
@@ -602,5 +602,147 @@ func TestProblemSearchFavoritesAndRecentPracticePostgres(t *testing.T) {
 	}
 	if recent[1].Slug != "three-sum" {
 		t.Fatalf("recent[1] = %+v, want three-sum", recent[1])
+	}
+}
+
+func TestProblemTier1FeaturesPostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	data, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn, AutoMigrate: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	ctx := t.Context()
+	userRepo := NewUserRepo(data)
+	problemRepo := NewProblemRepo(data)
+	subRepo := NewSubmissionRepo(data)
+
+	user1, err := userRepo.CreateUser(ctx, &biz.User{Email: "tier1-a@example.com", PasswordHash: "hash", Nickname: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user2, err := userRepo.CreateUser(ctx, &biz.User{Email: "tier1-b@example.com", PasswordHash: "hash", Nickname: "B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	makeProb := func(slug, title string, diff int16, tags []string) int32 {
+		no, err := problemRepo.CreatePublished(ctx, biz.Problem{
+			Slug: slug, Title: title, Difficulty: diff, StatementMD: "题面",
+			Modes: []string{"stdin_stdout"}, TimeLimitMS: 1000, MemoryLimitKB: 65536,
+			Samples: []biz.ProblemSample{{Input: "1\n", ExpectedOutput: "1\n"}},
+		}, tags)
+		if err != nil {
+			t.Fatalf("create %s: %v", slug, err)
+		}
+		return no
+	}
+	no1 := makeProb("two-sum", "两数之和", 1, []string{"哈希表", "数组"})
+	_ = makeProb("archived-mid", "下架题", 2, []string{"数组"})
+	no3 := makeProb("three-sum", "三数之和", 2, []string{"双指针", "数组"})
+	no4 := makeProb("trapping-rain-water", "接雨水", 3, []string{"双指针"})
+	if err := problemRepo.ArchiveProblem(ctx, "archived-mid"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 难度筛选：与标签、搜索组合生效。
+	easyList, err := problemRepo.ListPublished(ctx, 0, "", "", 1, 30)
+	if err != nil || len(easyList) != 1 || easyList[0].Slug != "two-sum" || easyList[0].No != no1 {
+		t.Fatalf("easy list = %+v, %v", easyList, err)
+	}
+	hardList, err := problemRepo.ListPublished(ctx, 0, "双指针", "", 3, 30)
+	if err != nil || len(hardList) != 1 || hardList[0].Slug != "trapping-rain-water" || hardList[0].No != no4 {
+		t.Fatalf("hard list = %+v, %v", hardList, err)
+	}
+
+	// 2. 上一题 / 下一题导航：按展示编号顺序自动跳过下架题。
+	p1, err := problemRepo.GetPublished(ctx, "two-sum")
+	if err != nil || p1.PrevSlug != "" || p1.NextSlug != "three-sum" {
+		t.Fatalf("p1 neighbors = prev=%q next=%q, err=%v", p1.PrevSlug, p1.NextSlug, err)
+	}
+	p3, err := problemRepo.GetPublished(ctx, "three-sum")
+	if err != nil || p3.PrevSlug != "two-sum" || p3.NextSlug != "trapping-rain-water" {
+		t.Fatalf("p3 neighbors = prev=%q next=%q, err=%v", p3.PrevSlug, p3.NextSlug, err)
+	}
+	p4, err := problemRepo.GetPublished(ctx, "trapping-rain-water")
+	if err != nil || p4.PrevSlug != "three-sum" || p4.NextSlug != "" {
+		t.Fatalf("p4 neighbors = prev=%q next=%q, err=%v", p4.PrevSlug, p4.NextSlug, err)
+	}
+
+	// 3. Hot 100 专题映射：返回全部 100 项，已发布题带真实编号且 available=true。
+	uc := biz.NewProblemUsecase(problemRepo)
+	hot100, err := uc.ListHot100(ctx)
+	if err != nil || len(hot100) != 100 {
+		t.Fatalf("hot100 len = %d, err = %v", len(hot100), err)
+	}
+	if !hot100[0].Available || hot100[0].Slug != "two-sum" || hot100[0].No != no1 {
+		t.Fatalf("hot100[0] = %+v", hot100[0])
+	}
+	if hot100[1].Available {
+		t.Fatalf("hot100[1] should be unavailable before seed: %+v", hot100[1])
+	}
+
+	// 4. 随机一题：支持按难度/标签、排除当前题、优先排除已通过并在全部通过时回退。
+	_, jobID, err := subRepo.CreateSubmission(ctx, user1.ID, biz.Submission{
+		Slug: "two-sum", Mode: "stdin_stdout", Language: "python", Source: "print(1)",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	passed, total := int32(1), int32(1)
+	if _, err := subRepo.ReportJudgeResult(ctx, biz.JudgeResult{
+		JobID: jobID, State: "judged", Verdict: "AC", PassedCases: &passed, TotalCases: &total,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pickUnsolved, err := problemRepo.PickRandomPublished(ctx, biz.RandomProblemFilter{
+		UserID: user1.ID, HasUser: true, Tag: "数组", ExcludeSolved: true,
+	})
+	if err != nil || pickUnsolved.Slug != "three-sum" || pickUnsolved.AllSolvedFallback || pickUnsolved.No != no3 {
+		t.Fatalf("pick unsolved = %+v, err = %v", pickUnsolved, err)
+	}
+	pickFallback, err := problemRepo.PickRandomPublished(ctx, biz.RandomProblemFilter{
+		UserID: user1.ID, HasUser: true, Difficulty: 1, ExcludeSolved: true,
+	})
+	if err != nil || pickFallback.Slug != "two-sum" || !pickFallback.AllSolvedFallback {
+		t.Fatalf("pick fallback = %+v, err = %v", pickFallback, err)
+	}
+	pickExcludeSelf, err := problemRepo.PickRandomPublished(ctx, biz.RandomProblemFilter{
+		Tag: "数组", ExcludeSlug: "two-sum",
+	})
+	if err != nil || pickExcludeSelf.Slug != "three-sum" {
+		t.Fatalf("pick exclude self = %+v, err = %v", pickExcludeSelf, err)
+	}
+
+	// 5. 个人笔记：未写返回空正文、保存更新与按用户隔离、下架题拒绝访问、空白清空删除记录。
+	emptyNote, err := problemRepo.GetNote(ctx, user1.ID, "two-sum")
+	if err != nil || emptyNote.Content != "" || emptyNote.UpdatedAt != nil {
+		t.Fatalf("empty note = %+v, %v", emptyNote, err)
+	}
+	if _, err := problemRepo.GetNote(ctx, user1.ID, "archived-mid"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("get archived note = %v, want ErrProblemNotFound", err)
+	}
+	if _, err := problemRepo.UpsertNote(ctx, user1.ID, "archived-mid", "secret"); !errors.Is(err, biz.ErrProblemNotFound) {
+		t.Fatalf("upsert archived note = %v, want ErrProblemNotFound", err)
+	}
+	saved, err := problemRepo.UpsertNote(ctx, user1.ID, "two-sum", "## 思路\n使用哈希表 $O(n)$。")
+	if err != nil || saved.Content != "## 思路\n使用哈希表 $O(n)$。" || saved.UpdatedAt == nil {
+		t.Fatalf("saved note = %+v, %v", saved, err)
+	}
+	otherNote, err := problemRepo.GetNote(ctx, user2.ID, "two-sum")
+	if err != nil || otherNote.Content != "" || otherNote.UpdatedAt != nil {
+		t.Fatalf("user2 note should be isolated: %+v, %v", otherNote, err)
+	}
+	updated, err := problemRepo.UpsertNote(ctx, user1.ID, "two-sum", "更新后的笔记")
+	if err != nil || updated.Content != "更新后的笔记" || updated.UpdatedAt == nil {
+		t.Fatalf("updated note = %+v, %v", updated, err)
+	}
+	cleared, err := problemRepo.UpsertNote(ctx, user1.ID, "two-sum", "   \n\t ")
+	if err != nil || cleared.Content != "" || cleared.UpdatedAt != nil {
+		t.Fatalf("cleared note = %+v, %v", cleared, err)
+	}
+	afterClear, err := problemRepo.GetNote(ctx, user1.ID, "two-sum")
+	if err != nil || afterClear.Content != "" || afterClear.UpdatedAt != nil {
+		t.Fatalf("after clear = %+v, %v", afterClear, err)
 	}
 }

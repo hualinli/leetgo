@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/hualinli/leetgo/internal/biz"
@@ -362,11 +363,17 @@ func getPublishedProblem(ctx context.Context, queries *sqlc.Queries, slug string
 	if err != nil {
 		return nil, err
 	}
-	return buildProblemSummaryVersion(
+	problem, err := buildProblemSummaryVersion(
 		row.Slug, row.Title, row.Difficulty, row.No,
 		row.StatementMd, row.Modes, row.TimeLimitMs, row.MemoryLimitKb,
 		row.Samples, row.Templates,
 	)
+	if err != nil {
+		return nil, err
+	}
+	problem.PrevSlug = row.PrevSlug
+	problem.NextSlug = row.NextSlug
+	return problem, nil
 }
 
 func getEditableProblem(ctx context.Context, queries *sqlc.Queries, slug string) (*biz.Problem, error) {
@@ -496,9 +503,9 @@ func hasBothLanguages(values map[string]string) bool {
 	return values["python"] != "" && values["go"] != ""
 }
 
-func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag, query string, limit int32) ([]biz.ProblemSummary, error) {
+func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag, query string, difficulty int16, limit int32) ([]biz.ProblemSummary, error) {
 	rows, err := r.data.queries.ListPublishedProblems(ctx, sqlc.ListPublishedProblemsParams{
-		AfterNo: afterNo, Tag: tag, Query: query, PageLimit: limit,
+		AfterNo: afterNo, Tag: tag, Query: query, Difficulty: difficulty, PageLimit: limit,
 	})
 	if err != nil {
 		return nil, err
@@ -512,6 +519,127 @@ func (r *problemRepo) ListPublished(ctx context.Context, afterNo int32, tag, que
 		problems = append(problems, summary)
 	}
 	return problems, nil
+}
+
+func (r *problemRepo) ListPublishedBySlugs(ctx context.Context, slugs []string) ([]biz.ProblemSummary, error) {
+	if len(slugs) == 0 {
+		return nil, nil
+	}
+	rows, err := r.data.queries.ListPublishedProblemsBySlugs(ctx, slugs)
+	if err != nil {
+		return nil, err
+	}
+	problems := make([]biz.ProblemSummary, 0, len(rows))
+	for _, row := range rows {
+		summary, err := buildProblemSummary(row.Slug, row.Title, row.Difficulty, row.Tags, row.No, "")
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, summary)
+	}
+	return problems, nil
+}
+
+func (r *problemRepo) PickRandomPublished(ctx context.Context, filter biz.RandomProblemFilter) (*biz.RandomProblemPick, error) {
+	excludeSolved := filter.ExcludeSolved && filter.HasUser
+	tryPick := func(exclSolved bool, exclSlug string) (sqlc.PickRandomPublishedProblemRow, error) {
+		return r.data.queries.PickRandomPublishedProblem(ctx, sqlc.PickRandomPublishedProblemParams{
+			Difficulty:    filter.Difficulty,
+			Tag:           filter.Tag,
+			ExcludeSlug:   exclSlug,
+			ExcludeSolved: exclSolved,
+			UserID:        filter.UserID,
+		})
+	}
+
+	row, err := tryPick(excludeSolved, filter.ExcludeSlug)
+	allSolvedFallback := false
+	if errors.Is(err, pgx.ErrNoRows) && excludeSolved {
+		allSolvedFallback = true
+		row, err = tryPick(false, filter.ExcludeSlug)
+	}
+	if errors.Is(err, pgx.ErrNoRows) && filter.ExcludeSlug != "" {
+		if excludeSolved {
+			row, err = tryPick(true, "")
+			if err == nil {
+				allSolvedFallback = false
+			}
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			row, err = tryPick(false, "")
+		}
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &biz.RandomProblemPick{
+		Slug:              row.Slug,
+		Title:             row.Title,
+		Difficulty:        row.Difficulty,
+		No:                row.No.Int32,
+		AllSolvedFallback: allSolvedFallback,
+	}, nil
+}
+
+func (r *problemRepo) GetNote(ctx context.Context, userID uuid.UUID, slug string) (*biz.ProblemNote, error) {
+	row, err := r.data.queries.GetUserProblemNote(ctx, sqlc.GetUserProblemNoteParams{
+		UserID: userID,
+		Slug:   slug,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	note := &biz.ProblemNote{
+		Slug:    row.Slug,
+		Content: row.Content,
+	}
+	if row.UpdatedAt.Valid {
+		t := row.UpdatedAt.Time
+		note.UpdatedAt = &t
+	}
+	return note, nil
+}
+
+func (r *problemRepo) UpsertNote(ctx context.Context, userID uuid.UUID, slug, content string) (*biz.ProblemNote, error) {
+	problemID, err := r.data.queries.GetPublishedProblemIDBySlug(ctx, slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrProblemNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(content) == "" {
+		if err := r.data.queries.DeleteUserProblemNote(ctx, sqlc.DeleteUserProblemNoteParams{
+			UserID:    userID,
+			ProblemID: problemID,
+		}); err != nil {
+			return nil, err
+		}
+		return &biz.ProblemNote{Slug: slug, Content: ""}, nil
+	}
+	updatedAt, err := r.data.queries.UpsertUserProblemNote(ctx, sqlc.UpsertUserProblemNoteParams{
+		UserID:    userID,
+		ProblemID: problemID,
+		Content:   content,
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return nil, biz.ErrUserNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &biz.ProblemNote{
+		Slug:      slug,
+		Content:   content,
+		UpdatedAt: &updatedAt,
+	}, nil
 }
 
 func (r *problemRepo) ListFavorites(ctx context.Context, userID uuid.UUID) ([]biz.FavoriteProblemSummary, error) {

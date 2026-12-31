@@ -492,6 +492,54 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/auth.v1.SendVerificationCodeResponse'
+    /v1/problem-sets/hot100:
+        get:
+            tags:
+                - ProblemService
+            description: 查询完整 Hot 100 专题题单（按专题顺序并关联当前已发布题库状态）。
+            operationId: ProblemService_ListHot100Problems
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.ListHot100ProblemsResponse'
+    /v1/problem-sets/random:
+        get:
+            tags:
+                - ProblemService
+            description: 随机抽取一道已发布题目（登录后可优先排除已通过题目，支持按难度/标签筛选）。
+            operationId: ProblemService_PickRandomProblem
+            parameters:
+                - name: difficulty
+                  in: query
+                  description: 可选按难度筛选。
+                  schema:
+                    type: integer
+                    format: enum
+                - name: tag
+                  in: query
+                  description: 可选按标签筛选。
+                  schema:
+                    type: string
+                - name: excludeSolved
+                  in: query
+                  description: 登录后为 true 时优先排除已通过题目；若全部已通过则自动回退到符合条件的任意题。
+                  schema:
+                    type: boolean
+                - name: excludeSlug
+                  in: query
+                  description: 可选排除当前所在题目 slug，避免连续抽到同一题。
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.PickRandomProblemResponse'
     /v1/problems:
         get:
             tags:
@@ -514,6 +562,12 @@ paths:
                   description: 可选按标题片段模糊搜索（不区分大小写，可与 tag 与 after_no 组合）。
                   schema:
                     type: string
+                - name: difficulty
+                  in: query
+                  description: 可选按难度筛选；不传（DIFFICULTY_UNSPECIFIED）时列出全部难度。
+                  schema:
+                    type: integer
+                    format: enum
             responses:
                 "200":
                     description: OK
@@ -779,6 +833,49 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /v1/users/me/notes/{slug}:
+        get:
+            tags:
+                - ProblemService
+            description: 读取当前登录用户在指定已发布题目下的个人笔记。
+            operationId: ProblemService_GetProblemNote
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.GetProblemNoteResponse'
+        put:
+            tags:
+                - ProblemService
+            description: 保存或清空当前登录用户在指定已发布题目下的个人笔记（幂等）。
+            operationId: ProblemService_UpsertProblemNote
+            parameters:
+                - name: slug
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/problem.v1.UpsertProblemNoteRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/problem.v1.UpsertProblemNoteResponse'
     /v1/users/me/practice-stats:
         get:
             tags:
@@ -1677,6 +1774,37 @@ components:
                 favoritedAt:
                     type: string
                     format: date-time
+        problem.v1.GetProblemNoteResponse:
+            type: object
+            properties:
+                note:
+                    $ref: '#/components/schemas/problem.v1.ProblemNote'
+        problem.v1.Hot100ProblemItem:
+            type: object
+            properties:
+                rank:
+                    type: integer
+                    format: int32
+                category:
+                    type: string
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                tags:
+                    type: array
+                    items:
+                        type: string
+                no:
+                    type: integer
+                    description: 已发布题库中的展示编号；若题库尚未导入该题则为 0。
+                    format: int32
+                available:
+                    type: boolean
+                    description: 该题是否已在当前题库中发布并可练习。
         problem.v1.ListAdminProblemsResponse:
             type: object
             properties:
@@ -1695,6 +1823,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/problem.v1.FavoriteProblemSummary'
+        problem.v1.ListHot100ProblemsResponse:
+            type: object
+            properties:
+                problems:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/problem.v1.Hot100ProblemItem'
         problem.v1.ListProblemsResponse:
             type: object
             properties:
@@ -1706,6 +1841,22 @@ components:
                     type: integer
                     description: 本页最后一题的展示编号。没有下一页时为 0。
                     format: int32
+        problem.v1.PickRandomProblemResponse:
+            type: object
+            properties:
+                slug:
+                    type: string
+                title:
+                    type: string
+                difficulty:
+                    type: integer
+                    format: enum
+                no:
+                    type: integer
+                    format: int32
+                allSolvedFallback:
+                    type: boolean
+                    description: 当 exclude_solved=true 但符合条件的题目已全部通过并触发回退时为 true。
         problem.v1.Problem:
             type: object
             properties:
@@ -1742,6 +1893,22 @@ components:
                     items:
                         type: string
                     description: 题目支持的判题模式列表（stdin_stdout，及可选的 function）。
+                prevSlug:
+                    type: string
+                    description: 按展示编号排序的前一道已发布题目 slug；若当前已是第一题则为空。
+                nextSlug:
+                    type: string
+                    description: 按展示编号排序的后一道已发布题目 slug；若当前已是最后一题则为空。
+        problem.v1.ProblemNote:
+            type: object
+            properties:
+                slug:
+                    type: string
+                content:
+                    type: string
+                updatedAt:
+                    type: string
+                    format: date-time
         problem.v1.ProblemSummary:
             type: object
             properties:
@@ -1865,6 +2032,19 @@ components:
                 enableFunctionMode:
                     type: boolean
                     description: 选中此字段时开关核心代码（LeetCode）模式。开启后须同时具备 python 和 go 的 templates 与 drivers。
+        problem.v1.UpsertProblemNoteRequest:
+            type: object
+            properties:
+                slug:
+                    type: string
+                content:
+                    type: string
+                    description: Markdown 笔记正文（上限 64 KiB）；留空或仅空白字符表示清空笔记。
+        problem.v1.UpsertProblemNoteResponse:
+            type: object
+            properties:
+                note:
+                    $ref: '#/components/schemas/problem.v1.ProblemNote'
         submission.v1.CreateSubmissionRequest:
             type: object
             properties:

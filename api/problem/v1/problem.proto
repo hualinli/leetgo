@@ -84,9 +84,32 @@ service ProblemService {
   rpc UnfavoriteProblem(UnfavoriteProblemRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/v1/users/me/favorites/{slug}"};
   }
+
+  // 查询完整 Hot 100 专题题单（按专题顺序并关联当前已发布题库状态）。
+  rpc ListHot100Problems(ListHot100ProblemsRequest) returns (ListHot100ProblemsResponse) {
+    option (google.api.http) = {get: "/v1/problem-sets/hot100"};
+  }
+
+  // 随机抽取一道已发布题目（登录后可优先排除已通过题目，支持按难度/标签筛选）。
+  rpc PickRandomProblem(PickRandomProblemRequest) returns (PickRandomProblemResponse) {
+    option (google.api.http) = {get: "/v1/problem-sets/random"};
+  }
+
+  // 读取当前登录用户在指定已发布题目下的个人笔记。
+  rpc GetProblemNote(GetProblemNoteRequest) returns (GetProblemNoteResponse) {
+    option (google.api.http) = {get: "/v1/users/me/notes/{slug}"};
+  }
+
+  // 保存或清空当前登录用户在指定已发布题目下的个人笔记（幂等）。
+  rpc UpsertProblemNote(UpsertProblemNoteRequest) returns (UpsertProblemNoteResponse) {
+    option (google.api.http) = {
+      put: "/v1/users/me/notes/{slug}"
+      body: "*"
+    };
+  }
 }
 
-// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏读写。
+// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏、随机抽题与笔记读写。
 service InternalProblemService {
   rpc GetProblemRunConfig(GetProblemRunConfigRequest) returns (GetProblemRunConfigResponse);
   rpc ListOwnedFavoriteProblems(ListOwnedFavoriteProblemsRequest) returns (ListOwnedFavoriteProblemsResponse);
@@ -96,6 +119,9 @@ service InternalProblemService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc RemoveOwnedFavoriteProblem(RemoveOwnedFavoriteProblemRequest) returns (google.protobuf.Empty);
+  rpc PickOwnedRandomProblem(PickOwnedRandomProblemRequest) returns (PickOwnedRandomProblemResponse);
+  rpc GetOwnedProblemNote(GetOwnedProblemNoteRequest) returns (GetOwnedProblemNoteResponse);
+  rpc UpsertOwnedProblemNote(UpsertOwnedProblemNoteRequest) returns (UpsertOwnedProblemNoteResponse);
 }
 
 message GetProblemRunConfigRequest {
@@ -168,6 +194,8 @@ message ListProblemsRequest {
   int32 after_no = 3;
   // 可选按标题片段模糊搜索（不区分大小写，可与 tag 与 after_no 组合）。
   string query = 4;
+  // 可选按难度筛选；不传（DIFFICULTY_UNSPECIFIED）时列出全部难度。
+  Difficulty difficulty = 5;
 }
 
 message ListProblemsResponse {
@@ -286,6 +314,10 @@ message Problem {
   int32 no = 10;
   // 题目支持的判题模式列表（stdin_stdout，及可选的 function）。
   repeated string modes = 11;
+  // 按展示编号排序的前一道已发布题目 slug；若当前已是第一题则为空。
+  string prev_slug = 12;
+  // 按展示编号排序的后一道已发布题目 slug；若当前已是最后一题则为空。
+  string next_slug = 13;
 }
 
 message AdminProblem {
@@ -371,4 +403,103 @@ message FavoriteProblemSummary {
   repeated string tags = 4;
   int32 no = 5;
   google.protobuf.Timestamp favorited_at = 6;
+}
+
+message ListHot100ProblemsRequest {}
+
+message ListHot100ProblemsResponse {
+  repeated Hot100ProblemItem problems = 1;
+}
+
+message Hot100ProblemItem {
+  int32 rank = 1;
+  string category = 2;
+  string slug = 3;
+  string title = 4;
+  Difficulty difficulty = 5;
+  repeated string tags = 6;
+  // 已发布题库中的展示编号；若题库尚未导入该题则为 0。
+  int32 no = 7;
+  // 该题是否已在当前题库中发布并可练习。
+  bool available = 8;
+}
+
+message PickRandomProblemRequest {
+  // 可选按难度筛选。
+  Difficulty difficulty = 1;
+  // 可选按标签筛选。
+  string tag = 2;
+  // 登录后为 true 时优先排除已通过题目；若全部已通过则自动回退到符合条件的任意题。
+  bool exclude_solved = 3;
+  // 可选排除当前所在题目 slug，避免连续抽到同一题。
+  string exclude_slug = 4;
+}
+
+message PickRandomProblemResponse {
+  string slug = 1;
+  string title = 2;
+  Difficulty difficulty = 3;
+  int32 no = 4;
+  // 当 exclude_solved=true 但符合条件的题目已全部通过并触发回退时为 true。
+  bool all_solved_fallback = 5;
+}
+
+message PickOwnedRandomProblemRequest {
+  // 可选用户 ID；访客传空字符串。
+  string user_id = 1;
+  Difficulty difficulty = 2;
+  string tag = 3;
+  bool exclude_solved = 4;
+  string exclude_slug = 5;
+}
+
+message PickOwnedRandomProblemResponse {
+  string slug = 1;
+  string title = 2;
+  Difficulty difficulty = 3;
+  int32 no = 4;
+  bool all_solved_fallback = 5;
+}
+
+message ProblemNote {
+  string slug = 1;
+  string content = 2;
+  google.protobuf.Timestamp updated_at = 3;
+}
+
+message GetProblemNoteRequest {
+  string slug = 1;
+}
+
+message GetProblemNoteResponse {
+  ProblemNote note = 1;
+}
+
+message UpsertProblemNoteRequest {
+  string slug = 1;
+  // Markdown 笔记正文（上限 64 KiB）；留空或仅空白字符表示清空笔记。
+  string content = 2;
+}
+
+message UpsertProblemNoteResponse {
+  ProblemNote note = 1;
+}
+
+message GetOwnedProblemNoteRequest {
+  string user_id = 1;
+  string slug = 2;
+}
+
+message GetOwnedProblemNoteResponse {
+  ProblemNote note = 1;
+}
+
+message UpsertOwnedProblemNoteRequest {
+  string user_id = 1;
+  string slug = 2;
+  string content = 3;
+}
+
+message UpsertOwnedProblemNoteResponse {
+  ProblemNote note = 1;
 }

@@ -44,6 +44,7 @@ func (s *ProblemService) GetProblem(ctx context.Context, req *v1.GetProblemReque
 		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
 		StatementMd: problem.StatementMD, Modes: problem.Modes, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 		Samples: problemSamplesToProto(problem.Samples), Templates: problem.Templates, No: problem.No,
+		PrevSlug: problem.PrevSlug, NextSlug: problem.NextSlug,
 	}, nil
 }
 
@@ -119,7 +120,11 @@ func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsR
 	if utf8.RuneCountInString(query) > 100 {
 		return nil, biz.ErrProblemInvalidContent("search query must be at most 100 characters")
 	}
-	problems, next, err := s.usecase.ListPublished(ctx, afterNo, strings.TrimSpace(req.GetTag()), query)
+	difficulty, err := difficultyFilterValue(req.GetDifficulty())
+	if err != nil {
+		return nil, err
+	}
+	problems, next, err := s.usecase.ListPublished(ctx, afterNo, strings.TrimSpace(req.GetTag()), query, difficulty)
 	if err != nil {
 		return nil, err
 	}
@@ -130,6 +135,124 @@ func (s *ProblemService) ListProblems(ctx context.Context, req *v1.ListProblemsR
 		})
 	}
 	return response, nil
+}
+
+func (s *ProblemService) ListHot100Problems(ctx context.Context, _ *v1.ListHot100ProblemsRequest) (*v1.ListHot100ProblemsResponse, error) {
+	items, err := s.usecase.ListHot100(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*v1.Hot100ProblemItem, 0, len(items))
+	for _, item := range items {
+		out = append(out, &v1.Hot100ProblemItem{
+			Rank:       item.Rank,
+			Category:   item.Category,
+			Slug:       item.Slug,
+			Title:      item.Title,
+			Difficulty: v1.Difficulty(item.Difficulty),
+			Tags:       item.Tags,
+			No:         item.No,
+			Available:  item.Available,
+		})
+	}
+	return &v1.ListHot100ProblemsResponse{Problems: out}, nil
+}
+
+func (s *ProblemService) PickOwnedRandomProblem(ctx context.Context, req *v1.PickOwnedRandomProblemRequest) (*v1.PickOwnedRandomProblemResponse, error) {
+	difficulty, err := difficultyFilterValue(req.GetDifficulty())
+	if err != nil {
+		return nil, err
+	}
+	excludeSlug := strings.TrimSpace(req.GetExcludeSlug())
+	if excludeSlug != "" && !validProblemSlug(excludeSlug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	filter := biz.RandomProblemFilter{
+		Difficulty:    difficulty,
+		Tag:           strings.TrimSpace(req.GetTag()),
+		ExcludeSolved: req.GetExcludeSolved(),
+		ExcludeSlug:   excludeSlug,
+	}
+	if rawUID := strings.TrimSpace(req.GetUserId()); rawUID != "" {
+		uid, err := uuid.Parse(rawUID)
+		if err != nil {
+			return nil, biz.ErrUserInvalidArgument
+		}
+		filter.UserID = uid
+		filter.HasUser = true
+	}
+	pick, err := s.usecase.PickRandom(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PickOwnedRandomProblemResponse{
+		Slug:              pick.Slug,
+		Title:             pick.Title,
+		Difficulty:        v1.Difficulty(pick.Difficulty),
+		No:                pick.No,
+		AllSolvedFallback: pick.AllSolvedFallback,
+	}, nil
+}
+
+func (s *ProblemService) GetOwnedProblemNote(ctx context.Context, req *v1.GetOwnedProblemNoteRequest) (*v1.GetOwnedProblemNoteResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	note, err := s.usecase.GetNote(ctx, userID, slug)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetOwnedProblemNoteResponse{Note: problemNoteToProto(note)}, nil
+}
+
+func (s *ProblemService) UpsertOwnedProblemNote(ctx context.Context, req *v1.UpsertOwnedProblemNoteRequest) (*v1.UpsertOwnedProblemNoteResponse, error) {
+	userID, err := uuid.Parse(req.GetUserId())
+	if err != nil {
+		return nil, biz.ErrUserInvalidArgument
+	}
+	slug := req.GetSlug()
+	if !validProblemSlug(slug) {
+		return nil, biz.ErrProblemInvalidSlug
+	}
+	content := req.GetContent()
+	if len(content) > biz.MaxProblemNoteBytes {
+		return nil, biz.ErrProblemInvalidContent(fmt.Sprintf("note content must be at most %d bytes", biz.MaxProblemNoteBytes))
+	}
+	if !utf8.ValidString(content) || strings.ContainsRune(content, 0) {
+		return nil, biz.ErrProblemInvalidContent("note content must be valid UTF-8 without NUL bytes")
+	}
+	note, err := s.usecase.UpsertNote(ctx, userID, slug, content)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UpsertOwnedProblemNoteResponse{Note: problemNoteToProto(note)}, nil
+}
+
+func difficultyFilterValue(d v1.Difficulty) (int16, error) {
+	switch d {
+	case v1.Difficulty_DIFFICULTY_UNSPECIFIED:
+		return 0, nil
+	case v1.Difficulty_DIFFICULTY_EASY, v1.Difficulty_DIFFICULTY_MEDIUM, v1.Difficulty_DIFFICULTY_HARD:
+		return int16(d), nil
+	default:
+		return 0, biz.ErrProblemInvalidContent("invalid difficulty filter")
+	}
+}
+
+func problemNoteToProto(note *biz.ProblemNote) *v1.ProblemNote {
+	out := &v1.ProblemNote{
+		Slug:    note.Slug,
+		Content: note.Content,
+	}
+	if note.UpdatedAt != nil {
+		out.UpdatedAt = timestamppb.New(*note.UpdatedAt)
+	}
+	return out
 }
 
 func (s *ProblemService) ListOwnedFavoriteProblems(ctx context.Context, req *v1.ListOwnedFavoriteProblemsRequest) (*v1.ListOwnedFavoriteProblemsResponse, error) {
@@ -218,6 +341,7 @@ func (s *ProblemService) UpdateProblem(ctx context.Context, req *v1.UpdateProble
 		Slug: problem.Slug, Title: problem.Title, Difficulty: v1.Difficulty(problem.Difficulty),
 		StatementMd: problem.StatementMD, Modes: problem.Modes, TimeLimitMs: problem.TimeLimitMS, MemoryLimitKb: problem.MemoryLimitKB,
 		Samples: problemSamplesToProto(problem.Samples), Templates: problem.Templates, No: problem.No,
+		PrevSlug: problem.PrevSlug, NextSlug: problem.NextSlug,
 	}, nil
 }
 

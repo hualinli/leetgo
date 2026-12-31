@@ -6,7 +6,21 @@ SELECT p.slug, p.title, p.difficulty, p.no, v.statement_md, v.time_limit_ms, v.m
                             ORDER BY c.ordinal)
            FROM test_case c
            WHERE c.problem_version_id = v.id AND c.kind = 'sample'
-       ), '[]'::jsonb)::jsonb AS samples
+       ), '[]'::jsonb)::jsonb AS samples,
+       COALESCE((
+           SELECT p2.slug
+           FROM problem p2
+           WHERE p2.status = 'published' AND p2.no < p.no
+           ORDER BY p2.no DESC
+           LIMIT 1
+       ), '')::text AS prev_slug,
+       COALESCE((
+           SELECT p2.slug
+           FROM problem p2
+           WHERE p2.status = 'published' AND p2.no > p.no
+           ORDER BY p2.no ASC
+           LIMIT 1
+       ), '')::text AS next_slug
 FROM problem p
 JOIN problem_version v ON v.problem_id = p.id AND v.id = p.current_version_id
 WHERE p.slug = $1 AND p.status = 'published';
@@ -70,6 +84,7 @@ FROM problem
 WHERE status = 'published' AND no > sqlc.arg(after_no)::integer
   AND (sqlc.arg(tag)::text = '' OR tags ? sqlc.arg(tag)::text)
   AND (sqlc.arg(query)::text = '' OR strpos(lower(title), lower(sqlc.arg(query)::text)) > 0)
+  AND (sqlc.arg(difficulty)::smallint = 0 OR difficulty = sqlc.arg(difficulty)::smallint)
 ORDER BY no
 LIMIT sqlc.arg(page_limit)::integer;
 
@@ -183,3 +198,53 @@ JOIN problem p ON p.id = f.problem_id
 WHERE f.user_id = $1
   AND p.status = 'published'
 ORDER BY f.created_at DESC, p.no ASC;
+
+-- name: ListPublishedProblemsBySlugs :many
+SELECT slug, title, difficulty, tags, no
+FROM problem
+WHERE status = 'published'
+  AND slug = ANY(sqlc.arg(slugs)::text[]);
+
+-- name: PickRandomPublishedProblem :one
+SELECT p.slug, p.title, p.difficulty, p.no
+FROM problem p
+WHERE p.status = 'published'
+  AND (sqlc.arg(difficulty)::smallint = 0 OR p.difficulty = sqlc.arg(difficulty)::smallint)
+  AND (sqlc.arg(tag)::text = '' OR p.tags ? sqlc.arg(tag)::text)
+  AND (sqlc.arg(exclude_slug)::text = '' OR p.slug <> sqlc.arg(exclude_slug)::text)
+  AND (
+      NOT sqlc.arg(exclude_solved)::boolean
+      OR NOT EXISTS (
+          SELECT 1
+          FROM user_problem_status s
+          WHERE s.user_id = sqlc.arg(user_id)::uuid
+            AND s.problem_id = p.id
+            AND s.status = 'solved'
+      )
+  )
+ORDER BY random()
+LIMIT 1;
+
+-- name: GetUserProblemNote :one
+SELECT p.slug,
+       COALESCE(n.content, '')::text AS content,
+       n.updated_at
+FROM problem p
+LEFT JOIN user_problem_note n
+  ON n.problem_id = p.id
+ AND n.user_id = sqlc.arg(user_id)::uuid
+WHERE p.slug = sqlc.arg(slug)::text
+  AND p.status = 'published';
+
+-- name: UpsertUserProblemNote :one
+INSERT INTO user_problem_note (user_id, problem_id, content, updated_at)
+VALUES (sqlc.arg(user_id)::uuid, sqlc.arg(problem_id)::char(26), sqlc.arg(content)::text, now())
+ON CONFLICT (user_id, problem_id) DO UPDATE
+SET content = EXCLUDED.content,
+    updated_at = now()
+RETURNING updated_at;
+
+-- name: DeleteUserProblemNote :exec
+DELETE FROM user_problem_note
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND problem_id = sqlc.arg(problem_id)::char(26);

@@ -31,6 +31,10 @@ const (
 	ProblemService_ListFavoriteProblems_FullMethodName = "/problem.v1.ProblemService/ListFavoriteProblems"
 	ProblemService_FavoriteProblem_FullMethodName      = "/problem.v1.ProblemService/FavoriteProblem"
 	ProblemService_UnfavoriteProblem_FullMethodName    = "/problem.v1.ProblemService/UnfavoriteProblem"
+	ProblemService_ListHot100Problems_FullMethodName   = "/problem.v1.ProblemService/ListHot100Problems"
+	ProblemService_PickRandomProblem_FullMethodName    = "/problem.v1.ProblemService/PickRandomProblem"
+	ProblemService_GetProblemNote_FullMethodName       = "/problem.v1.ProblemService/GetProblemNote"
+	ProblemService_UpsertProblemNote_FullMethodName    = "/problem.v1.ProblemService/UpsertProblemNote"
 )
 
 // ProblemServiceClient is the client API for ProblemService service.
@@ -73,6 +77,14 @@ type ProblemServiceClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UnfavoriteProblem(ctx context.Context, in *UnfavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 查询完整 Hot 100 专题题单（按专题顺序并关联当前已发布题库状态）。
+	ListHot100Problems(ctx context.Context, in *ListHot100ProblemsRequest, opts ...grpc.CallOption) (*ListHot100ProblemsResponse, error)
+	// 随机抽取一道已发布题目（登录后可优先排除已通过题目，支持按难度/标签筛选）。
+	PickRandomProblem(ctx context.Context, in *PickRandomProblemRequest, opts ...grpc.CallOption) (*PickRandomProblemResponse, error)
+	// 读取当前登录用户在指定已发布题目下的个人笔记。
+	GetProblemNote(ctx context.Context, in *GetProblemNoteRequest, opts ...grpc.CallOption) (*GetProblemNoteResponse, error)
+	// 保存或清空当前登录用户在指定已发布题目下的个人笔记（幂等）。
+	UpsertProblemNote(ctx context.Context, in *UpsertProblemNoteRequest, opts ...grpc.CallOption) (*UpsertProblemNoteResponse, error)
 }
 
 type problemServiceClient struct {
@@ -193,6 +205,46 @@ func (c *problemServiceClient) UnfavoriteProblem(ctx context.Context, in *Unfavo
 	return out, nil
 }
 
+func (c *problemServiceClient) ListHot100Problems(ctx context.Context, in *ListHot100ProblemsRequest, opts ...grpc.CallOption) (*ListHot100ProblemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListHot100ProblemsResponse)
+	err := c.cc.Invoke(ctx, ProblemService_ListHot100Problems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *problemServiceClient) PickRandomProblem(ctx context.Context, in *PickRandomProblemRequest, opts ...grpc.CallOption) (*PickRandomProblemResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PickRandomProblemResponse)
+	err := c.cc.Invoke(ctx, ProblemService_PickRandomProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *problemServiceClient) GetProblemNote(ctx context.Context, in *GetProblemNoteRequest, opts ...grpc.CallOption) (*GetProblemNoteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetProblemNoteResponse)
+	err := c.cc.Invoke(ctx, ProblemService_GetProblemNote_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *problemServiceClient) UpsertProblemNote(ctx context.Context, in *UpsertProblemNoteRequest, opts ...grpc.CallOption) (*UpsertProblemNoteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpsertProblemNoteResponse)
+	err := c.cc.Invoke(ctx, ProblemService_UpsertProblemNote_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ProblemServiceServer is the server API for ProblemService service.
 // All implementations must embed UnimplementedProblemServiceServer
 // for forward compatibility.
@@ -233,6 +285,14 @@ type ProblemServiceServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	UnfavoriteProblem(context.Context, *UnfavoriteProblemRequest) (*emptypb.Empty, error)
+	// 查询完整 Hot 100 专题题单（按专题顺序并关联当前已发布题库状态）。
+	ListHot100Problems(context.Context, *ListHot100ProblemsRequest) (*ListHot100ProblemsResponse, error)
+	// 随机抽取一道已发布题目（登录后可优先排除已通过题目，支持按难度/标签筛选）。
+	PickRandomProblem(context.Context, *PickRandomProblemRequest) (*PickRandomProblemResponse, error)
+	// 读取当前登录用户在指定已发布题目下的个人笔记。
+	GetProblemNote(context.Context, *GetProblemNoteRequest) (*GetProblemNoteResponse, error)
+	// 保存或清空当前登录用户在指定已发布题目下的个人笔记（幂等）。
+	UpsertProblemNote(context.Context, *UpsertProblemNoteRequest) (*UpsertProblemNoteResponse, error)
 	mustEmbedUnimplementedProblemServiceServer()
 }
 
@@ -275,6 +335,18 @@ func (UnimplementedProblemServiceServer) FavoriteProblem(context.Context, *Favor
 }
 func (UnimplementedProblemServiceServer) UnfavoriteProblem(context.Context, *UnfavoriteProblemRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method UnfavoriteProblem not implemented")
+}
+func (UnimplementedProblemServiceServer) ListHot100Problems(context.Context, *ListHot100ProblemsRequest) (*ListHot100ProblemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListHot100Problems not implemented")
+}
+func (UnimplementedProblemServiceServer) PickRandomProblem(context.Context, *PickRandomProblemRequest) (*PickRandomProblemResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PickRandomProblem not implemented")
+}
+func (UnimplementedProblemServiceServer) GetProblemNote(context.Context, *GetProblemNoteRequest) (*GetProblemNoteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetProblemNote not implemented")
+}
+func (UnimplementedProblemServiceServer) UpsertProblemNote(context.Context, *UpsertProblemNoteRequest) (*UpsertProblemNoteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertProblemNote not implemented")
 }
 func (UnimplementedProblemServiceServer) mustEmbedUnimplementedProblemServiceServer() {}
 func (UnimplementedProblemServiceServer) testEmbeddedByValue()                        {}
@@ -495,6 +567,78 @@ func _ProblemService_UnfavoriteProblem_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ProblemService_ListHot100Problems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListHot100ProblemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).ListHot100Problems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_ListHot100Problems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).ListHot100Problems(ctx, req.(*ListHot100ProblemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ProblemService_PickRandomProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PickRandomProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).PickRandomProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_PickRandomProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).PickRandomProblem(ctx, req.(*PickRandomProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ProblemService_GetProblemNote_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetProblemNoteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).GetProblemNote(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_GetProblemNote_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).GetProblemNote(ctx, req.(*GetProblemNoteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ProblemService_UpsertProblemNote_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertProblemNoteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProblemServiceServer).UpsertProblemNote(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ProblemService_UpsertProblemNote_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProblemServiceServer).UpsertProblemNote(ctx, req.(*UpsertProblemNoteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ProblemService_ServiceDesc is the grpc.ServiceDesc for ProblemService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -546,6 +690,22 @@ var ProblemService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "UnfavoriteProblem",
 			Handler:    _ProblemService_UnfavoriteProblem_Handler,
 		},
+		{
+			MethodName: "ListHot100Problems",
+			Handler:    _ProblemService_ListHot100Problems_Handler,
+		},
+		{
+			MethodName: "PickRandomProblem",
+			Handler:    _ProblemService_PickRandomProblem_Handler,
+		},
+		{
+			MethodName: "GetProblemNote",
+			Handler:    _ProblemService_GetProblemNote_Handler,
+		},
+		{
+			MethodName: "UpsertProblemNote",
+			Handler:    _ProblemService_UpsertProblemNote_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "problem/v1/problem.proto",
@@ -556,13 +716,16 @@ const (
 	InternalProblemService_ListOwnedFavoriteProblems_FullMethodName  = "/problem.v1.InternalProblemService/ListOwnedFavoriteProblems"
 	InternalProblemService_AddOwnedFavoriteProblem_FullMethodName    = "/problem.v1.InternalProblemService/AddOwnedFavoriteProblem"
 	InternalProblemService_RemoveOwnedFavoriteProblem_FullMethodName = "/problem.v1.InternalProblemService/RemoveOwnedFavoriteProblem"
+	InternalProblemService_PickOwnedRandomProblem_FullMethodName     = "/problem.v1.InternalProblemService/PickOwnedRandomProblem"
+	InternalProblemService_GetOwnedProblemNote_FullMethodName        = "/problem.v1.InternalProblemService/GetOwnedProblemNote"
+	InternalProblemService_UpsertOwnedProblemNote_FullMethodName     = "/problem.v1.InternalProblemService/UpsertOwnedProblemNote"
 )
 
 // InternalProblemServiceClient is the client API for InternalProblemService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏读写。
+// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏、随机抽题与笔记读写。
 type InternalProblemServiceClient interface {
 	GetProblemRunConfig(ctx context.Context, in *GetProblemRunConfigRequest, opts ...grpc.CallOption) (*GetProblemRunConfigResponse, error)
 	ListOwnedFavoriteProblems(ctx context.Context, in *ListOwnedFavoriteProblemsRequest, opts ...grpc.CallOption) (*ListOwnedFavoriteProblemsResponse, error)
@@ -572,6 +735,9 @@ type InternalProblemServiceClient interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	RemoveOwnedFavoriteProblem(ctx context.Context, in *RemoveOwnedFavoriteProblemRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	PickOwnedRandomProblem(ctx context.Context, in *PickOwnedRandomProblemRequest, opts ...grpc.CallOption) (*PickOwnedRandomProblemResponse, error)
+	GetOwnedProblemNote(ctx context.Context, in *GetOwnedProblemNoteRequest, opts ...grpc.CallOption) (*GetOwnedProblemNoteResponse, error)
+	UpsertOwnedProblemNote(ctx context.Context, in *UpsertOwnedProblemNoteRequest, opts ...grpc.CallOption) (*UpsertOwnedProblemNoteResponse, error)
 }
 
 type internalProblemServiceClient struct {
@@ -622,11 +788,41 @@ func (c *internalProblemServiceClient) RemoveOwnedFavoriteProblem(ctx context.Co
 	return out, nil
 }
 
+func (c *internalProblemServiceClient) PickOwnedRandomProblem(ctx context.Context, in *PickOwnedRandomProblemRequest, opts ...grpc.CallOption) (*PickOwnedRandomProblemResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PickOwnedRandomProblemResponse)
+	err := c.cc.Invoke(ctx, InternalProblemService_PickOwnedRandomProblem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalProblemServiceClient) GetOwnedProblemNote(ctx context.Context, in *GetOwnedProblemNoteRequest, opts ...grpc.CallOption) (*GetOwnedProblemNoteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetOwnedProblemNoteResponse)
+	err := c.cc.Invoke(ctx, InternalProblemService_GetOwnedProblemNote_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalProblemServiceClient) UpsertOwnedProblemNote(ctx context.Context, in *UpsertOwnedProblemNoteRequest, opts ...grpc.CallOption) (*UpsertOwnedProblemNoteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpsertOwnedProblemNoteResponse)
+	err := c.cc.Invoke(ctx, InternalProblemService_UpsertOwnedProblemNote_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalProblemServiceServer is the server API for InternalProblemService service.
 // All implementations must embed UnimplementedInternalProblemServiceServer
 // for forward compatibility.
 //
-// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏读写。
+// 只在 core 的内部 gRPC 端口注册，向 api 网关提供含服务端 driver 的运行配置及按用户隔离的收藏、随机抽题与笔记读写。
 type InternalProblemServiceServer interface {
 	GetProblemRunConfig(context.Context, *GetProblemRunConfigRequest) (*GetProblemRunConfigResponse, error)
 	ListOwnedFavoriteProblems(context.Context, *ListOwnedFavoriteProblemsRequest) (*ListOwnedFavoriteProblemsResponse, error)
@@ -636,6 +832,9 @@ type InternalProblemServiceServer interface {
 	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	RemoveOwnedFavoriteProblem(context.Context, *RemoveOwnedFavoriteProblemRequest) (*emptypb.Empty, error)
+	PickOwnedRandomProblem(context.Context, *PickOwnedRandomProblemRequest) (*PickOwnedRandomProblemResponse, error)
+	GetOwnedProblemNote(context.Context, *GetOwnedProblemNoteRequest) (*GetOwnedProblemNoteResponse, error)
+	UpsertOwnedProblemNote(context.Context, *UpsertOwnedProblemNoteRequest) (*UpsertOwnedProblemNoteResponse, error)
 	mustEmbedUnimplementedInternalProblemServiceServer()
 }
 
@@ -657,6 +856,15 @@ func (UnimplementedInternalProblemServiceServer) AddOwnedFavoriteProblem(context
 }
 func (UnimplementedInternalProblemServiceServer) RemoveOwnedFavoriteProblem(context.Context, *RemoveOwnedFavoriteProblemRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveOwnedFavoriteProblem not implemented")
+}
+func (UnimplementedInternalProblemServiceServer) PickOwnedRandomProblem(context.Context, *PickOwnedRandomProblemRequest) (*PickOwnedRandomProblemResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PickOwnedRandomProblem not implemented")
+}
+func (UnimplementedInternalProblemServiceServer) GetOwnedProblemNote(context.Context, *GetOwnedProblemNoteRequest) (*GetOwnedProblemNoteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetOwnedProblemNote not implemented")
+}
+func (UnimplementedInternalProblemServiceServer) UpsertOwnedProblemNote(context.Context, *UpsertOwnedProblemNoteRequest) (*UpsertOwnedProblemNoteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertOwnedProblemNote not implemented")
 }
 func (UnimplementedInternalProblemServiceServer) mustEmbedUnimplementedInternalProblemServiceServer() {
 }
@@ -752,6 +960,60 @@ func _InternalProblemService_RemoveOwnedFavoriteProblem_Handler(srv interface{},
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalProblemService_PickOwnedRandomProblem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PickOwnedRandomProblemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProblemServiceServer).PickOwnedRandomProblem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProblemService_PickOwnedRandomProblem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProblemServiceServer).PickOwnedRandomProblem(ctx, req.(*PickOwnedRandomProblemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalProblemService_GetOwnedProblemNote_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetOwnedProblemNoteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProblemServiceServer).GetOwnedProblemNote(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProblemService_GetOwnedProblemNote_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProblemServiceServer).GetOwnedProblemNote(ctx, req.(*GetOwnedProblemNoteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalProblemService_UpsertOwnedProblemNote_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertOwnedProblemNoteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProblemServiceServer).UpsertOwnedProblemNote(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProblemService_UpsertOwnedProblemNote_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProblemServiceServer).UpsertOwnedProblemNote(ctx, req.(*UpsertOwnedProblemNoteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalProblemService_ServiceDesc is the grpc.ServiceDesc for InternalProblemService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -774,6 +1036,18 @@ var InternalProblemService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveOwnedFavoriteProblem",
 			Handler:    _InternalProblemService_RemoveOwnedFavoriteProblem_Handler,
+		},
+		{
+			MethodName: "PickOwnedRandomProblem",
+			Handler:    _InternalProblemService_PickOwnedRandomProblem_Handler,
+		},
+		{
+			MethodName: "GetOwnedProblemNote",
+			Handler:    _InternalProblemService_GetOwnedProblemNote_Handler,
+		},
+		{
+			MethodName: "UpsertOwnedProblemNote",
+			Handler:    _InternalProblemService_UpsertOwnedProblemNote_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

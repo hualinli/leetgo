@@ -164,6 +164,13 @@ type UserProblemFavorite struct {
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
+type UserProblemNote struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	ProblemID string    `db:"problem_id" json:"problem_id"`
+	Content   string    `db:"content" json:"content"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
 type UserProblemStatus struct {
 	UserID    uuid.UUID          `db:"user_id" json:"user_id"`
 	ProblemID string             `db:"problem_id" json:"problem_id"`

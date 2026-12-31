@@ -512,7 +512,9 @@ type ListProblemsRequest struct {
 	// 上一页最后一题的展示编号。请求第一页时不传。
 	AfterNo int32 `protobuf:"varint,3,opt,name=after_no,json=afterNo,proto3" json:"after_no,omitempty"`
 	// 可选按标题片段模糊搜索（不区分大小写，可与 tag 与 after_no 组合）。
-	Query         string `protobuf:"bytes,4,opt,name=query,proto3" json:"query,omitempty"`
+	Query string `protobuf:"bytes,4,opt,name=query,proto3" json:"query,omitempty"`
+	// 可选按难度筛选；不传（DIFFICULTY_UNSPECIFIED）时列出全部难度。
+	Difficulty    Difficulty `protobuf:"varint,5,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -566,6 +568,13 @@ func (x *ListProblemsRequest) GetQuery() string {
 		return x.Query
 	}
 	return ""
+}
+
+func (x *ListProblemsRequest) GetDifficulty() Difficulty {
+	if x != nil {
+		return x.Difficulty
+	}
+	return Difficulty_DIFFICULTY_UNSPECIFIED
 }
 
 type ListProblemsResponse struct {
@@ -1341,7 +1350,11 @@ type Problem struct {
 	// 展示编号，在首次发布时分配。
 	No int32 `protobuf:"varint,10,opt,name=no,proto3" json:"no,omitempty"`
 	// 题目支持的判题模式列表（stdin_stdout，及可选的 function）。
-	Modes         []string `protobuf:"bytes,11,rep,name=modes,proto3" json:"modes,omitempty"`
+	Modes []string `protobuf:"bytes,11,rep,name=modes,proto3" json:"modes,omitempty"`
+	// 按展示编号排序的前一道已发布题目 slug；若当前已是第一题则为空。
+	PrevSlug string `protobuf:"bytes,12,opt,name=prev_slug,json=prevSlug,proto3" json:"prev_slug,omitempty"`
+	// 按展示编号排序的后一道已发布题目 slug；若当前已是最后一题则为空。
+	NextSlug      string `protobuf:"bytes,13,opt,name=next_slug,json=nextSlug,proto3" json:"next_slug,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1444,6 +1457,20 @@ func (x *Problem) GetModes() []string {
 		return x.Modes
 	}
 	return nil
+}
+
+func (x *Problem) GetPrevSlug() string {
+	if x != nil {
+		return x.PrevSlug
+	}
+	return ""
+}
+
+func (x *Problem) GetNextSlug() string {
+	if x != nil {
+		return x.NextSlug
+	}
+	return ""
 }
 
 type AdminProblem struct {
@@ -2104,6 +2131,935 @@ func (x *FavoriteProblemSummary) GetFavoritedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type ListHot100ProblemsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListHot100ProblemsRequest) Reset() {
+	*x = ListHot100ProblemsRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListHot100ProblemsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListHot100ProblemsRequest) ProtoMessage() {}
+
+func (x *ListHot100ProblemsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListHot100ProblemsRequest.ProtoReflect.Descriptor instead.
+func (*ListHot100ProblemsRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{29}
+}
+
+type ListHot100ProblemsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Problems      []*Hot100ProblemItem   `protobuf:"bytes,1,rep,name=problems,proto3" json:"problems,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListHot100ProblemsResponse) Reset() {
+	*x = ListHot100ProblemsResponse{}
+	mi := &file_problem_v1_problem_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListHot100ProblemsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListHot100ProblemsResponse) ProtoMessage() {}
+
+func (x *ListHot100ProblemsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListHot100ProblemsResponse.ProtoReflect.Descriptor instead.
+func (*ListHot100ProblemsResponse) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ListHot100ProblemsResponse) GetProblems() []*Hot100ProblemItem {
+	if x != nil {
+		return x.Problems
+	}
+	return nil
+}
+
+type Hot100ProblemItem struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Rank       int32                  `protobuf:"varint,1,opt,name=rank,proto3" json:"rank,omitempty"`
+	Category   string                 `protobuf:"bytes,2,opt,name=category,proto3" json:"category,omitempty"`
+	Slug       string                 `protobuf:"bytes,3,opt,name=slug,proto3" json:"slug,omitempty"`
+	Title      string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	Difficulty Difficulty             `protobuf:"varint,5,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	Tags       []string               `protobuf:"bytes,6,rep,name=tags,proto3" json:"tags,omitempty"`
+	// 已发布题库中的展示编号；若题库尚未导入该题则为 0。
+	No int32 `protobuf:"varint,7,opt,name=no,proto3" json:"no,omitempty"`
+	// 该题是否已在当前题库中发布并可练习。
+	Available     bool `protobuf:"varint,8,opt,name=available,proto3" json:"available,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Hot100ProblemItem) Reset() {
+	*x = Hot100ProblemItem{}
+	mi := &file_problem_v1_problem_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Hot100ProblemItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Hot100ProblemItem) ProtoMessage() {}
+
+func (x *Hot100ProblemItem) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Hot100ProblemItem.ProtoReflect.Descriptor instead.
+func (*Hot100ProblemItem) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *Hot100ProblemItem) GetRank() int32 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *Hot100ProblemItem) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *Hot100ProblemItem) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *Hot100ProblemItem) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Hot100ProblemItem) GetDifficulty() Difficulty {
+	if x != nil {
+		return x.Difficulty
+	}
+	return Difficulty_DIFFICULTY_UNSPECIFIED
+}
+
+func (x *Hot100ProblemItem) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+func (x *Hot100ProblemItem) GetNo() int32 {
+	if x != nil {
+		return x.No
+	}
+	return 0
+}
+
+func (x *Hot100ProblemItem) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+type PickRandomProblemRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 可选按难度筛选。
+	Difficulty Difficulty `protobuf:"varint,1,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	// 可选按标签筛选。
+	Tag string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
+	// 登录后为 true 时优先排除已通过题目；若全部已通过则自动回退到符合条件的任意题。
+	ExcludeSolved bool `protobuf:"varint,3,opt,name=exclude_solved,json=excludeSolved,proto3" json:"exclude_solved,omitempty"`
+	// 可选排除当前所在题目 slug，避免连续抽到同一题。
+	ExcludeSlug   string `protobuf:"bytes,4,opt,name=exclude_slug,json=excludeSlug,proto3" json:"exclude_slug,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PickRandomProblemRequest) Reset() {
+	*x = PickRandomProblemRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PickRandomProblemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PickRandomProblemRequest) ProtoMessage() {}
+
+func (x *PickRandomProblemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PickRandomProblemRequest.ProtoReflect.Descriptor instead.
+func (*PickRandomProblemRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *PickRandomProblemRequest) GetDifficulty() Difficulty {
+	if x != nil {
+		return x.Difficulty
+	}
+	return Difficulty_DIFFICULTY_UNSPECIFIED
+}
+
+func (x *PickRandomProblemRequest) GetTag() string {
+	if x != nil {
+		return x.Tag
+	}
+	return ""
+}
+
+func (x *PickRandomProblemRequest) GetExcludeSolved() bool {
+	if x != nil {
+		return x.ExcludeSolved
+	}
+	return false
+}
+
+func (x *PickRandomProblemRequest) GetExcludeSlug() string {
+	if x != nil {
+		return x.ExcludeSlug
+	}
+	return ""
+}
+
+type PickRandomProblemResponse struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Slug       string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	Title      string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Difficulty Difficulty             `protobuf:"varint,3,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	No         int32                  `protobuf:"varint,4,opt,name=no,proto3" json:"no,omitempty"`
+	// 当 exclude_solved=true 但符合条件的题目已全部通过并触发回退时为 true。
+	AllSolvedFallback bool `protobuf:"varint,5,opt,name=all_solved_fallback,json=allSolvedFallback,proto3" json:"all_solved_fallback,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *PickRandomProblemResponse) Reset() {
+	*x = PickRandomProblemResponse{}
+	mi := &file_problem_v1_problem_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PickRandomProblemResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PickRandomProblemResponse) ProtoMessage() {}
+
+func (x *PickRandomProblemResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PickRandomProblemResponse.ProtoReflect.Descriptor instead.
+func (*PickRandomProblemResponse) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *PickRandomProblemResponse) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *PickRandomProblemResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PickRandomProblemResponse) GetDifficulty() Difficulty {
+	if x != nil {
+		return x.Difficulty
+	}
+	return Difficulty_DIFFICULTY_UNSPECIFIED
+}
+
+func (x *PickRandomProblemResponse) GetNo() int32 {
+	if x != nil {
+		return x.No
+	}
+	return 0
+}
+
+func (x *PickRandomProblemResponse) GetAllSolvedFallback() bool {
+	if x != nil {
+		return x.AllSolvedFallback
+	}
+	return false
+}
+
+type PickOwnedRandomProblemRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 可选用户 ID；访客传空字符串。
+	UserId        string     `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Difficulty    Difficulty `protobuf:"varint,2,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	Tag           string     `protobuf:"bytes,3,opt,name=tag,proto3" json:"tag,omitempty"`
+	ExcludeSolved bool       `protobuf:"varint,4,opt,name=exclude_solved,json=excludeSolved,proto3" json:"exclude_solved,omitempty"`
+	ExcludeSlug   string     `protobuf:"bytes,5,opt,name=exclude_slug,json=excludeSlug,proto3" json:"exclude_slug,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PickOwnedRandomProblemRequest) Reset() {
+	*x = PickOwnedRandomProblemRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PickOwnedRandomProblemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PickOwnedRandomProblemRequest) ProtoMessage() {}
+
+func (x *PickOwnedRandomProblemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PickOwnedRandomProblemRequest.ProtoReflect.Descriptor instead.
+func (*PickOwnedRandomProblemRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *PickOwnedRandomProblemRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *PickOwnedRandomProblemRequest) GetDifficulty() Difficulty {
+	if x != nil {
+		return x.Difficulty
+	}
+	return Difficulty_DIFFICULTY_UNSPECIFIED
+}
+
+func (x *PickOwnedRandomProblemRequest) GetTag() string {
+	if x != nil {
+		return x.Tag
+	}
+	return ""
+}
+
+func (x *PickOwnedRandomProblemRequest) GetExcludeSolved() bool {
+	if x != nil {
+		return x.ExcludeSolved
+	}
+	return false
+}
+
+func (x *PickOwnedRandomProblemRequest) GetExcludeSlug() string {
+	if x != nil {
+		return x.ExcludeSlug
+	}
+	return ""
+}
+
+type PickOwnedRandomProblemResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Slug              string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	Title             string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Difficulty        Difficulty             `protobuf:"varint,3,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	No                int32                  `protobuf:"varint,4,opt,name=no,proto3" json:"no,omitempty"`
+	AllSolvedFallback bool                   `protobuf:"varint,5,opt,name=all_solved_fallback,json=allSolvedFallback,proto3" json:"all_solved_fallback,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *PickOwnedRandomProblemResponse) Reset() {
+	*x = PickOwnedRandomProblemResponse{}
+	mi := &file_problem_v1_problem_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PickOwnedRandomProblemResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PickOwnedRandomProblemResponse) ProtoMessage() {}
+
+func (x *PickOwnedRandomProblemResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PickOwnedRandomProblemResponse.ProtoReflect.Descriptor instead.
+func (*PickOwnedRandomProblemResponse) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *PickOwnedRandomProblemResponse) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *PickOwnedRandomProblemResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PickOwnedRandomProblemResponse) GetDifficulty() Difficulty {
+	if x != nil {
+		return x.Difficulty
+	}
+	return Difficulty_DIFFICULTY_UNSPECIFIED
+}
+
+func (x *PickOwnedRandomProblemResponse) GetNo() int32 {
+	if x != nil {
+		return x.No
+	}
+	return 0
+}
+
+func (x *PickOwnedRandomProblemResponse) GetAllSolvedFallback() bool {
+	if x != nil {
+		return x.AllSolvedFallback
+	}
+	return false
+}
+
+type ProblemNote struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProblemNote) Reset() {
+	*x = ProblemNote{}
+	mi := &file_problem_v1_problem_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProblemNote) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProblemNote) ProtoMessage() {}
+
+func (x *ProblemNote) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProblemNote.ProtoReflect.Descriptor instead.
+func (*ProblemNote) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ProblemNote) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *ProblemNote) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *ProblemNote) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type GetProblemNoteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Slug          string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetProblemNoteRequest) Reset() {
+	*x = GetProblemNoteRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProblemNoteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProblemNoteRequest) ProtoMessage() {}
+
+func (x *GetProblemNoteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProblemNoteRequest.ProtoReflect.Descriptor instead.
+func (*GetProblemNoteRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *GetProblemNoteRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+type GetProblemNoteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          *ProblemNote           `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetProblemNoteResponse) Reset() {
+	*x = GetProblemNoteResponse{}
+	mi := &file_problem_v1_problem_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProblemNoteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProblemNoteResponse) ProtoMessage() {}
+
+func (x *GetProblemNoteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProblemNoteResponse.ProtoReflect.Descriptor instead.
+func (*GetProblemNoteResponse) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *GetProblemNoteResponse) GetNote() *ProblemNote {
+	if x != nil {
+		return x.Note
+	}
+	return nil
+}
+
+type UpsertProblemNoteRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Slug  string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	// Markdown 笔记正文（上限 64 KiB）；留空或仅空白字符表示清空笔记。
+	Content       string `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpsertProblemNoteRequest) Reset() {
+	*x = UpsertProblemNoteRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertProblemNoteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertProblemNoteRequest) ProtoMessage() {}
+
+func (x *UpsertProblemNoteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertProblemNoteRequest.ProtoReflect.Descriptor instead.
+func (*UpsertProblemNoteRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *UpsertProblemNoteRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *UpsertProblemNoteRequest) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+type UpsertProblemNoteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          *ProblemNote           `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpsertProblemNoteResponse) Reset() {
+	*x = UpsertProblemNoteResponse{}
+	mi := &file_problem_v1_problem_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertProblemNoteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertProblemNoteResponse) ProtoMessage() {}
+
+func (x *UpsertProblemNoteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertProblemNoteResponse.ProtoReflect.Descriptor instead.
+func (*UpsertProblemNoteResponse) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *UpsertProblemNoteResponse) GetNote() *ProblemNote {
+	if x != nil {
+		return x.Note
+	}
+	return nil
+}
+
+type GetOwnedProblemNoteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Slug          string                 `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetOwnedProblemNoteRequest) Reset() {
+	*x = GetOwnedProblemNoteRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetOwnedProblemNoteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetOwnedProblemNoteRequest) ProtoMessage() {}
+
+func (x *GetOwnedProblemNoteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetOwnedProblemNoteRequest.ProtoReflect.Descriptor instead.
+func (*GetOwnedProblemNoteRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *GetOwnedProblemNoteRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *GetOwnedProblemNoteRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+type GetOwnedProblemNoteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          *ProblemNote           `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetOwnedProblemNoteResponse) Reset() {
+	*x = GetOwnedProblemNoteResponse{}
+	mi := &file_problem_v1_problem_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetOwnedProblemNoteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetOwnedProblemNoteResponse) ProtoMessage() {}
+
+func (x *GetOwnedProblemNoteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetOwnedProblemNoteResponse.ProtoReflect.Descriptor instead.
+func (*GetOwnedProblemNoteResponse) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *GetOwnedProblemNoteResponse) GetNote() *ProblemNote {
+	if x != nil {
+		return x.Note
+	}
+	return nil
+}
+
+type UpsertOwnedProblemNoteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Slug          string                 `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
+	Content       string                 `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpsertOwnedProblemNoteRequest) Reset() {
+	*x = UpsertOwnedProblemNoteRequest{}
+	mi := &file_problem_v1_problem_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertOwnedProblemNoteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertOwnedProblemNoteRequest) ProtoMessage() {}
+
+func (x *UpsertOwnedProblemNoteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertOwnedProblemNoteRequest.ProtoReflect.Descriptor instead.
+func (*UpsertOwnedProblemNoteRequest) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *UpsertOwnedProblemNoteRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *UpsertOwnedProblemNoteRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *UpsertOwnedProblemNoteRequest) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+type UpsertOwnedProblemNoteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          *ProblemNote           `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpsertOwnedProblemNoteResponse) Reset() {
+	*x = UpsertOwnedProblemNoteResponse{}
+	mi := &file_problem_v1_problem_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertOwnedProblemNoteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertOwnedProblemNoteResponse) ProtoMessage() {}
+
+func (x *UpsertOwnedProblemNoteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_problem_v1_problem_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertOwnedProblemNoteResponse.ProtoReflect.Descriptor instead.
+func (*UpsertOwnedProblemNoteResponse) Descriptor() ([]byte, []int) {
+	return file_problem_v1_problem_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *UpsertOwnedProblemNoteResponse) GetNote() *ProblemNote {
+	if x != nil {
+		return x.Note
+	}
+	return nil
+}
+
 var File_problem_v1_problem_proto protoreflect.FileDescriptor
 
 const file_problem_v1_problem_proto_rawDesc = "" +
@@ -2142,11 +3098,14 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\averdict\x18\x02 \x01(\tR\averdict\x12\x16\n" +
 	"\x06stdout\x18\x03 \x01(\tR\x06stdout\x12\x16\n" +
 	"\x06stderr\x18\x04 \x01(\tR\x06stderr\x12'\n" +
-	"\x0fexpected_output\x18\x05 \x01(\tR\x0eexpectedOutput\"e\n" +
+	"\x0fexpected_output\x18\x05 \x01(\tR\x0eexpectedOutput\"\x9d\x01\n" +
 	"\x13ListProblemsRequest\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x19\n" +
 	"\bafter_no\x18\x03 \x01(\x05R\aafterNo\x12\x14\n" +
-	"\x05query\x18\x04 \x01(\tR\x05queryJ\x04\b\x01\x10\x02R\x05after\"\x84\x01\n" +
+	"\x05query\x18\x04 \x01(\tR\x05query\x126\n" +
+	"\n" +
+	"difficulty\x18\x05 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
+	"difficultyJ\x04\b\x01\x10\x02R\x05after\"\x84\x01\n" +
 	"\x14ListProblemsResponse\x126\n" +
 	"\bproblems\x18\x01 \x03(\v2\x1a.problem.v1.ProblemSummaryR\bproblems\x12\"\n" +
 	"\rnext_after_no\x18\x03 \x01(\x05R\vnextAfterNoJ\x04\b\x02\x10\x03R\n" +
@@ -2224,7 +3183,7 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\x14DeleteProblemRequest\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\"+\n" +
 	"\x15RestoreProblemRequest\x12\x12\n" +
-	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xba\x03\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\"\xf4\x03\n" +
 	"\aProblem\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
@@ -2238,7 +3197,9 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\ttemplates\x18\t \x03(\v2\".problem.v1.Problem.TemplatesEntryR\ttemplates\x12\x0e\n" +
 	"\x02no\x18\n" +
 	" \x01(\x05R\x02no\x12\x14\n" +
-	"\x05modes\x18\v \x03(\tR\x05modes\x1a<\n" +
+	"\x05modes\x18\v \x03(\tR\x05modes\x12\x1b\n" +
+	"\tprev_slug\x18\f \x01(\tR\bprevSlug\x12\x1b\n" +
+	"\tnext_slug\x18\r \x01(\tR\bnextSlug\x1a<\n" +
 	"\x0eTemplatesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\b\x10\tR\x04mode\"\xf8\x05\n" +
@@ -2296,7 +3257,77 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"difficulty\x12\x12\n" +
 	"\x04tags\x18\x04 \x03(\tR\x04tags\x12\x0e\n" +
 	"\x02no\x18\x05 \x01(\x05R\x02no\x12=\n" +
-	"\ffavorited_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vfavoritedAt*j\n" +
+	"\ffavorited_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vfavoritedAt\"\x1b\n" +
+	"\x19ListHot100ProblemsRequest\"W\n" +
+	"\x1aListHot100ProblemsResponse\x129\n" +
+	"\bproblems\x18\x01 \x03(\v2\x1d.problem.v1.Hot100ProblemItemR\bproblems\"\xe7\x01\n" +
+	"\x11Hot100ProblemItem\x12\x12\n" +
+	"\x04rank\x18\x01 \x01(\x05R\x04rank\x12\x1a\n" +
+	"\bcategory\x18\x02 \x01(\tR\bcategory\x12\x12\n" +
+	"\x04slug\x18\x03 \x01(\tR\x04slug\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x126\n" +
+	"\n" +
+	"difficulty\x18\x05 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
+	"difficulty\x12\x12\n" +
+	"\x04tags\x18\x06 \x03(\tR\x04tags\x12\x0e\n" +
+	"\x02no\x18\a \x01(\x05R\x02no\x12\x1c\n" +
+	"\tavailable\x18\b \x01(\bR\tavailable\"\xae\x01\n" +
+	"\x18PickRandomProblemRequest\x126\n" +
+	"\n" +
+	"difficulty\x18\x01 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
+	"difficulty\x12\x10\n" +
+	"\x03tag\x18\x02 \x01(\tR\x03tag\x12%\n" +
+	"\x0eexclude_solved\x18\x03 \x01(\bR\rexcludeSolved\x12!\n" +
+	"\fexclude_slug\x18\x04 \x01(\tR\vexcludeSlug\"\xbd\x01\n" +
+	"\x19PickRandomProblemResponse\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
+	"\n" +
+	"difficulty\x18\x03 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
+	"difficulty\x12\x0e\n" +
+	"\x02no\x18\x04 \x01(\x05R\x02no\x12.\n" +
+	"\x13all_solved_fallback\x18\x05 \x01(\bR\x11allSolvedFallback\"\xcc\x01\n" +
+	"\x1dPickOwnedRandomProblemRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x126\n" +
+	"\n" +
+	"difficulty\x18\x02 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
+	"difficulty\x12\x10\n" +
+	"\x03tag\x18\x03 \x01(\tR\x03tag\x12%\n" +
+	"\x0eexclude_solved\x18\x04 \x01(\bR\rexcludeSolved\x12!\n" +
+	"\fexclude_slug\x18\x05 \x01(\tR\vexcludeSlug\"\xc2\x01\n" +
+	"\x1ePickOwnedRandomProblemResponse\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
+	"\n" +
+	"difficulty\x18\x03 \x01(\x0e2\x16.problem.v1.DifficultyR\n" +
+	"difficulty\x12\x0e\n" +
+	"\x02no\x18\x04 \x01(\x05R\x02no\x12.\n" +
+	"\x13all_solved_fallback\x18\x05 \x01(\bR\x11allSolvedFallback\"v\n" +
+	"\vProblemNote\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\x129\n" +
+	"\n" +
+	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"+\n" +
+	"\x15GetProblemNoteRequest\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\"E\n" +
+	"\x16GetProblemNoteResponse\x12+\n" +
+	"\x04note\x18\x01 \x01(\v2\x17.problem.v1.ProblemNoteR\x04note\"H\n" +
+	"\x18UpsertProblemNoteRequest\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\"H\n" +
+	"\x19UpsertProblemNoteResponse\x12+\n" +
+	"\x04note\x18\x01 \x01(\v2\x17.problem.v1.ProblemNoteR\x04note\"I\n" +
+	"\x1aGetOwnedProblemNoteRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
+	"\x04slug\x18\x02 \x01(\tR\x04slug\"J\n" +
+	"\x1bGetOwnedProblemNoteResponse\x12+\n" +
+	"\x04note\x18\x01 \x01(\v2\x17.problem.v1.ProblemNoteR\x04note\"f\n" +
+	"\x1dUpsertOwnedProblemNoteRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
+	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x18\n" +
+	"\acontent\x18\x03 \x01(\tR\acontent\"M\n" +
+	"\x1eUpsertOwnedProblemNoteResponse\x12+\n" +
+	"\x04note\x18\x01 \x01(\v2\x17.problem.v1.ProblemNoteR\x04note*j\n" +
 	"\rProblemStatus\x12\x1e\n" +
 	"\x1aPROBLEM_STATUS_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18PROBLEM_STATUS_PUBLISHED\x10\x01\x12\x1b\n" +
@@ -2306,8 +3337,7 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\x16DIFFICULTY_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fDIFFICULTY_EASY\x10\x01\x12\x15\n" +
 	"\x11DIFFICULTY_MEDIUM\x10\x02\x12\x13\n" +
-	"\x0fDIFFICULTY_HARD\x10\x032\x81\n" +
-	"\n" +
+	"\x0fDIFFICULTY_HARD\x10\x032\x91\x0e\n" +
 	"\x0eProblemService\x12g\n" +
 	"\fListProblems\x12\x1f.problem.v1.ListProblemsRequest\x1a .problem.v1.ListProblemsResponse\"\x14\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/problems\x12]\n" +
 	"\n" +
@@ -2320,12 +3350,19 @@ const file_problem_v1_problem_proto_rawDesc = "" +
 	"\x0eRestoreProblem\x12!.problem.v1.RestoreProblemRequest\x1a\x16.google.protobuf.Empty\")\x82\xd3\xe4\x93\x02#\"!/v1/admin/problems/{slug}/restore\x12\x89\x01\n" +
 	"\x14ListFavoriteProblems\x12'.problem.v1.ListFavoriteProblemsRequest\x1a(.problem.v1.ListFavoriteProblemsResponse\"\x1e\x82\xd3\xe4\x93\x02\x18\x12\x16/v1/users/me/favorites\x12t\n" +
 	"\x0fFavoriteProblem\x12\".problem.v1.FavoriteProblemRequest\x1a\x16.google.protobuf.Empty\"%\x82\xd3\xe4\x93\x02\x1f\x1a\x1d/v1/users/me/favorites/{slug}\x12x\n" +
-	"\x11UnfavoriteProblem\x12$.problem.v1.UnfavoriteProblemRequest\x1a\x16.google.protobuf.Empty\"%\x82\xd3\xe4\x93\x02\x1f*\x1d/v1/users/me/favorites/{slug}2\xbe\x03\n" +
+	"\x11UnfavoriteProblem\x12$.problem.v1.UnfavoriteProblemRequest\x1a\x16.google.protobuf.Empty\"%\x82\xd3\xe4\x93\x02\x1f*\x1d/v1/users/me/favorites/{slug}\x12\x84\x01\n" +
+	"\x12ListHot100Problems\x12%.problem.v1.ListHot100ProblemsRequest\x1a&.problem.v1.ListHot100ProblemsResponse\"\x1f\x82\xd3\xe4\x93\x02\x19\x12\x17/v1/problem-sets/hot100\x12\x81\x01\n" +
+	"\x11PickRandomProblem\x12$.problem.v1.PickRandomProblemRequest\x1a%.problem.v1.PickRandomProblemResponse\"\x1f\x82\xd3\xe4\x93\x02\x19\x12\x17/v1/problem-sets/random\x12z\n" +
+	"\x0eGetProblemNote\x12!.problem.v1.GetProblemNoteRequest\x1a\".problem.v1.GetProblemNoteResponse\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/users/me/notes/{slug}\x12\x86\x01\n" +
+	"\x11UpsertProblemNote\x12$.problem.v1.UpsertProblemNoteRequest\x1a%.problem.v1.UpsertProblemNoteResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/v1/users/me/notes/{slug}2\x88\x06\n" +
 	"\x16InternalProblemService\x12f\n" +
 	"\x13GetProblemRunConfig\x12&.problem.v1.GetProblemRunConfigRequest\x1a'.problem.v1.GetProblemRunConfigResponse\x12x\n" +
 	"\x19ListOwnedFavoriteProblems\x12,.problem.v1.ListOwnedFavoriteProblemsRequest\x1a-.problem.v1.ListOwnedFavoriteProblemsResponse\x12]\n" +
 	"\x17AddOwnedFavoriteProblem\x12*.problem.v1.AddOwnedFavoriteProblemRequest\x1a\x16.google.protobuf.Empty\x12c\n" +
-	"\x1aRemoveOwnedFavoriteProblem\x12-.problem.v1.RemoveOwnedFavoriteProblemRequest\x1a\x16.google.protobuf.Empty2i\n" +
+	"\x1aRemoveOwnedFavoriteProblem\x12-.problem.v1.RemoveOwnedFavoriteProblemRequest\x1a\x16.google.protobuf.Empty\x12o\n" +
+	"\x16PickOwnedRandomProblem\x12).problem.v1.PickOwnedRandomProblemRequest\x1a*.problem.v1.PickOwnedRandomProblemResponse\x12f\n" +
+	"\x13GetOwnedProblemNote\x12&.problem.v1.GetOwnedProblemNoteRequest\x1a'.problem.v1.GetOwnedProblemNoteResponse\x12o\n" +
+	"\x16UpsertOwnedProblemNote\x12).problem.v1.UpsertOwnedProblemNoteRequest\x1a*.problem.v1.UpsertOwnedProblemNoteResponse2i\n" +
 	"\n" +
 	"RunService\x12[\n" +
 	"\tRunSample\x12\x1c.problem.v1.RunSampleRequest\x1a\x1b.problem.v1.RunSampleResult\"\x13\x82\xd3\xe4\x93\x02\r:\x01*\"\b/v1/runsB.Z,github.com/hualinli/leetgo/api/problem/v1;v1b\x06proto3"
@@ -2343,7 +3380,7 @@ func file_problem_v1_problem_proto_rawDescGZIP() []byte {
 }
 
 var file_problem_v1_problem_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_problem_v1_problem_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_problem_v1_problem_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
 var file_problem_v1_problem_proto_goTypes = []any{
 	(ProblemStatus)(0),                        // 0: problem.v1.ProblemStatus
 	(Difficulty)(0),                           // 1: problem.v1.Difficulty
@@ -2376,91 +3413,133 @@ var file_problem_v1_problem_proto_goTypes = []any{
 	(*AddOwnedFavoriteProblemRequest)(nil),    // 28: problem.v1.AddOwnedFavoriteProblemRequest
 	(*RemoveOwnedFavoriteProblemRequest)(nil), // 29: problem.v1.RemoveOwnedFavoriteProblemRequest
 	(*FavoriteProblemSummary)(nil),            // 30: problem.v1.FavoriteProblemSummary
-	nil,                                       // 31: problem.v1.GetProblemRunConfigResponse.DriversEntry
-	nil,                                       // 32: problem.v1.CreateProblemRequest.TemplatesEntry
-	nil,                                       // 33: problem.v1.CreateProblemRequest.DriversEntry
-	nil,                                       // 34: problem.v1.UpdateProblemRequest.TemplatesEntry
-	nil,                                       // 35: problem.v1.UpdateProblemRequest.DriversEntry
-	nil,                                       // 36: problem.v1.Problem.TemplatesEntry
-	nil,                                       // 37: problem.v1.AdminProblem.TemplatesEntry
-	nil,                                       // 38: problem.v1.AdminProblem.DriversEntry
-	(*fieldmaskpb.FieldMask)(nil),             // 39: google.protobuf.FieldMask
-	(*timestamppb.Timestamp)(nil),             // 40: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                     // 41: google.protobuf.Empty
+	(*ListHot100ProblemsRequest)(nil),         // 31: problem.v1.ListHot100ProblemsRequest
+	(*ListHot100ProblemsResponse)(nil),        // 32: problem.v1.ListHot100ProblemsResponse
+	(*Hot100ProblemItem)(nil),                 // 33: problem.v1.Hot100ProblemItem
+	(*PickRandomProblemRequest)(nil),          // 34: problem.v1.PickRandomProblemRequest
+	(*PickRandomProblemResponse)(nil),         // 35: problem.v1.PickRandomProblemResponse
+	(*PickOwnedRandomProblemRequest)(nil),     // 36: problem.v1.PickOwnedRandomProblemRequest
+	(*PickOwnedRandomProblemResponse)(nil),    // 37: problem.v1.PickOwnedRandomProblemResponse
+	(*ProblemNote)(nil),                       // 38: problem.v1.ProblemNote
+	(*GetProblemNoteRequest)(nil),             // 39: problem.v1.GetProblemNoteRequest
+	(*GetProblemNoteResponse)(nil),            // 40: problem.v1.GetProblemNoteResponse
+	(*UpsertProblemNoteRequest)(nil),          // 41: problem.v1.UpsertProblemNoteRequest
+	(*UpsertProblemNoteResponse)(nil),         // 42: problem.v1.UpsertProblemNoteResponse
+	(*GetOwnedProblemNoteRequest)(nil),        // 43: problem.v1.GetOwnedProblemNoteRequest
+	(*GetOwnedProblemNoteResponse)(nil),       // 44: problem.v1.GetOwnedProblemNoteResponse
+	(*UpsertOwnedProblemNoteRequest)(nil),     // 45: problem.v1.UpsertOwnedProblemNoteRequest
+	(*UpsertOwnedProblemNoteResponse)(nil),    // 46: problem.v1.UpsertOwnedProblemNoteResponse
+	nil,                                       // 47: problem.v1.GetProblemRunConfigResponse.DriversEntry
+	nil,                                       // 48: problem.v1.CreateProblemRequest.TemplatesEntry
+	nil,                                       // 49: problem.v1.CreateProblemRequest.DriversEntry
+	nil,                                       // 50: problem.v1.UpdateProblemRequest.TemplatesEntry
+	nil,                                       // 51: problem.v1.UpdateProblemRequest.DriversEntry
+	nil,                                       // 52: problem.v1.Problem.TemplatesEntry
+	nil,                                       // 53: problem.v1.AdminProblem.TemplatesEntry
+	nil,                                       // 54: problem.v1.AdminProblem.DriversEntry
+	(*fieldmaskpb.FieldMask)(nil),             // 55: google.protobuf.FieldMask
+	(*timestamppb.Timestamp)(nil),             // 56: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                     // 57: google.protobuf.Empty
 }
 var file_problem_v1_problem_proto_depIdxs = []int32{
 	21, // 0: problem.v1.GetProblemRunConfigResponse.samples:type_name -> problem.v1.Sample
-	31, // 1: problem.v1.GetProblemRunConfigResponse.drivers:type_name -> problem.v1.GetProblemRunConfigResponse.DriversEntry
+	47, // 1: problem.v1.GetProblemRunConfigResponse.drivers:type_name -> problem.v1.GetProblemRunConfigResponse.DriversEntry
 	6,  // 2: problem.v1.RunSampleResult.cases:type_name -> problem.v1.RunCaseResult
-	9,  // 3: problem.v1.ListProblemsResponse.problems:type_name -> problem.v1.ProblemSummary
-	1,  // 4: problem.v1.ProblemSummary.difficulty:type_name -> problem.v1.Difficulty
-	0,  // 5: problem.v1.ListAdminProblemsRequest.status:type_name -> problem.v1.ProblemStatus
-	12, // 6: problem.v1.ListAdminProblemsResponse.problems:type_name -> problem.v1.AdminProblemSummary
-	1,  // 7: problem.v1.AdminProblemSummary.difficulty:type_name -> problem.v1.Difficulty
-	0,  // 8: problem.v1.AdminProblemSummary.status:type_name -> problem.v1.ProblemStatus
-	1,  // 9: problem.v1.CreateProblemRequest.difficulty:type_name -> problem.v1.Difficulty
-	21, // 10: problem.v1.CreateProblemRequest.samples:type_name -> problem.v1.Sample
-	32, // 11: problem.v1.CreateProblemRequest.templates:type_name -> problem.v1.CreateProblemRequest.TemplatesEntry
-	21, // 12: problem.v1.CreateProblemRequest.hidden_cases:type_name -> problem.v1.Sample
-	21, // 13: problem.v1.CreateProblemRequest.edge_cases:type_name -> problem.v1.Sample
-	33, // 14: problem.v1.CreateProblemRequest.drivers:type_name -> problem.v1.CreateProblemRequest.DriversEntry
-	21, // 15: problem.v1.UpdateProblemRequest.samples:type_name -> problem.v1.Sample
-	39, // 16: problem.v1.UpdateProblemRequest.update_mask:type_name -> google.protobuf.FieldMask
-	21, // 17: problem.v1.UpdateProblemRequest.hidden_cases:type_name -> problem.v1.Sample
-	21, // 18: problem.v1.UpdateProblemRequest.edge_cases:type_name -> problem.v1.Sample
-	34, // 19: problem.v1.UpdateProblemRequest.templates:type_name -> problem.v1.UpdateProblemRequest.TemplatesEntry
-	35, // 20: problem.v1.UpdateProblemRequest.drivers:type_name -> problem.v1.UpdateProblemRequest.DriversEntry
-	1,  // 21: problem.v1.Problem.difficulty:type_name -> problem.v1.Difficulty
-	21, // 22: problem.v1.Problem.samples:type_name -> problem.v1.Sample
-	36, // 23: problem.v1.Problem.templates:type_name -> problem.v1.Problem.TemplatesEntry
-	1,  // 24: problem.v1.AdminProblem.difficulty:type_name -> problem.v1.Difficulty
-	21, // 25: problem.v1.AdminProblem.samples:type_name -> problem.v1.Sample
-	37, // 26: problem.v1.AdminProblem.templates:type_name -> problem.v1.AdminProblem.TemplatesEntry
-	21, // 27: problem.v1.AdminProblem.hidden_cases:type_name -> problem.v1.Sample
-	21, // 28: problem.v1.AdminProblem.edge_cases:type_name -> problem.v1.Sample
-	0,  // 29: problem.v1.AdminProblem.status:type_name -> problem.v1.ProblemStatus
-	38, // 30: problem.v1.AdminProblem.drivers:type_name -> problem.v1.AdminProblem.DriversEntry
-	30, // 31: problem.v1.ListFavoriteProblemsResponse.problems:type_name -> problem.v1.FavoriteProblemSummary
-	30, // 32: problem.v1.ListOwnedFavoriteProblemsResponse.problems:type_name -> problem.v1.FavoriteProblemSummary
-	1,  // 33: problem.v1.FavoriteProblemSummary.difficulty:type_name -> problem.v1.Difficulty
-	40, // 34: problem.v1.FavoriteProblemSummary.favorited_at:type_name -> google.protobuf.Timestamp
-	7,  // 35: problem.v1.ProblemService.ListProblems:input_type -> problem.v1.ListProblemsRequest
-	13, // 36: problem.v1.ProblemService.GetProblem:input_type -> problem.v1.GetProblemRequest
-	10, // 37: problem.v1.ProblemService.ListAdminProblems:input_type -> problem.v1.ListAdminProblemsRequest
-	14, // 38: problem.v1.ProblemService.GetAdminProblem:input_type -> problem.v1.GetAdminProblemRequest
-	15, // 39: problem.v1.ProblemService.CreateProblem:input_type -> problem.v1.CreateProblemRequest
-	16, // 40: problem.v1.ProblemService.UpdateProblem:input_type -> problem.v1.UpdateProblemRequest
-	17, // 41: problem.v1.ProblemService.DeleteProblem:input_type -> problem.v1.DeleteProblemRequest
-	18, // 42: problem.v1.ProblemService.RestoreProblem:input_type -> problem.v1.RestoreProblemRequest
-	22, // 43: problem.v1.ProblemService.ListFavoriteProblems:input_type -> problem.v1.ListFavoriteProblemsRequest
-	24, // 44: problem.v1.ProblemService.FavoriteProblem:input_type -> problem.v1.FavoriteProblemRequest
-	25, // 45: problem.v1.ProblemService.UnfavoriteProblem:input_type -> problem.v1.UnfavoriteProblemRequest
-	2,  // 46: problem.v1.InternalProblemService.GetProblemRunConfig:input_type -> problem.v1.GetProblemRunConfigRequest
-	26, // 47: problem.v1.InternalProblemService.ListOwnedFavoriteProblems:input_type -> problem.v1.ListOwnedFavoriteProblemsRequest
-	28, // 48: problem.v1.InternalProblemService.AddOwnedFavoriteProblem:input_type -> problem.v1.AddOwnedFavoriteProblemRequest
-	29, // 49: problem.v1.InternalProblemService.RemoveOwnedFavoriteProblem:input_type -> problem.v1.RemoveOwnedFavoriteProblemRequest
-	4,  // 50: problem.v1.RunService.RunSample:input_type -> problem.v1.RunSampleRequest
-	8,  // 51: problem.v1.ProblemService.ListProblems:output_type -> problem.v1.ListProblemsResponse
-	19, // 52: problem.v1.ProblemService.GetProblem:output_type -> problem.v1.Problem
-	11, // 53: problem.v1.ProblemService.ListAdminProblems:output_type -> problem.v1.ListAdminProblemsResponse
-	20, // 54: problem.v1.ProblemService.GetAdminProblem:output_type -> problem.v1.AdminProblem
-	19, // 55: problem.v1.ProblemService.CreateProblem:output_type -> problem.v1.Problem
-	19, // 56: problem.v1.ProblemService.UpdateProblem:output_type -> problem.v1.Problem
-	41, // 57: problem.v1.ProblemService.DeleteProblem:output_type -> google.protobuf.Empty
-	41, // 58: problem.v1.ProblemService.RestoreProblem:output_type -> google.protobuf.Empty
-	23, // 59: problem.v1.ProblemService.ListFavoriteProblems:output_type -> problem.v1.ListFavoriteProblemsResponse
-	41, // 60: problem.v1.ProblemService.FavoriteProblem:output_type -> google.protobuf.Empty
-	41, // 61: problem.v1.ProblemService.UnfavoriteProblem:output_type -> google.protobuf.Empty
-	3,  // 62: problem.v1.InternalProblemService.GetProblemRunConfig:output_type -> problem.v1.GetProblemRunConfigResponse
-	27, // 63: problem.v1.InternalProblemService.ListOwnedFavoriteProblems:output_type -> problem.v1.ListOwnedFavoriteProblemsResponse
-	41, // 64: problem.v1.InternalProblemService.AddOwnedFavoriteProblem:output_type -> google.protobuf.Empty
-	41, // 65: problem.v1.InternalProblemService.RemoveOwnedFavoriteProblem:output_type -> google.protobuf.Empty
-	5,  // 66: problem.v1.RunService.RunSample:output_type -> problem.v1.RunSampleResult
-	51, // [51:67] is the sub-list for method output_type
-	35, // [35:51] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	1,  // 3: problem.v1.ListProblemsRequest.difficulty:type_name -> problem.v1.Difficulty
+	9,  // 4: problem.v1.ListProblemsResponse.problems:type_name -> problem.v1.ProblemSummary
+	1,  // 5: problem.v1.ProblemSummary.difficulty:type_name -> problem.v1.Difficulty
+	0,  // 6: problem.v1.ListAdminProblemsRequest.status:type_name -> problem.v1.ProblemStatus
+	12, // 7: problem.v1.ListAdminProblemsResponse.problems:type_name -> problem.v1.AdminProblemSummary
+	1,  // 8: problem.v1.AdminProblemSummary.difficulty:type_name -> problem.v1.Difficulty
+	0,  // 9: problem.v1.AdminProblemSummary.status:type_name -> problem.v1.ProblemStatus
+	1,  // 10: problem.v1.CreateProblemRequest.difficulty:type_name -> problem.v1.Difficulty
+	21, // 11: problem.v1.CreateProblemRequest.samples:type_name -> problem.v1.Sample
+	48, // 12: problem.v1.CreateProblemRequest.templates:type_name -> problem.v1.CreateProblemRequest.TemplatesEntry
+	21, // 13: problem.v1.CreateProblemRequest.hidden_cases:type_name -> problem.v1.Sample
+	21, // 14: problem.v1.CreateProblemRequest.edge_cases:type_name -> problem.v1.Sample
+	49, // 15: problem.v1.CreateProblemRequest.drivers:type_name -> problem.v1.CreateProblemRequest.DriversEntry
+	21, // 16: problem.v1.UpdateProblemRequest.samples:type_name -> problem.v1.Sample
+	55, // 17: problem.v1.UpdateProblemRequest.update_mask:type_name -> google.protobuf.FieldMask
+	21, // 18: problem.v1.UpdateProblemRequest.hidden_cases:type_name -> problem.v1.Sample
+	21, // 19: problem.v1.UpdateProblemRequest.edge_cases:type_name -> problem.v1.Sample
+	50, // 20: problem.v1.UpdateProblemRequest.templates:type_name -> problem.v1.UpdateProblemRequest.TemplatesEntry
+	51, // 21: problem.v1.UpdateProblemRequest.drivers:type_name -> problem.v1.UpdateProblemRequest.DriversEntry
+	1,  // 22: problem.v1.Problem.difficulty:type_name -> problem.v1.Difficulty
+	21, // 23: problem.v1.Problem.samples:type_name -> problem.v1.Sample
+	52, // 24: problem.v1.Problem.templates:type_name -> problem.v1.Problem.TemplatesEntry
+	1,  // 25: problem.v1.AdminProblem.difficulty:type_name -> problem.v1.Difficulty
+	21, // 26: problem.v1.AdminProblem.samples:type_name -> problem.v1.Sample
+	53, // 27: problem.v1.AdminProblem.templates:type_name -> problem.v1.AdminProblem.TemplatesEntry
+	21, // 28: problem.v1.AdminProblem.hidden_cases:type_name -> problem.v1.Sample
+	21, // 29: problem.v1.AdminProblem.edge_cases:type_name -> problem.v1.Sample
+	0,  // 30: problem.v1.AdminProblem.status:type_name -> problem.v1.ProblemStatus
+	54, // 31: problem.v1.AdminProblem.drivers:type_name -> problem.v1.AdminProblem.DriversEntry
+	30, // 32: problem.v1.ListFavoriteProblemsResponse.problems:type_name -> problem.v1.FavoriteProblemSummary
+	30, // 33: problem.v1.ListOwnedFavoriteProblemsResponse.problems:type_name -> problem.v1.FavoriteProblemSummary
+	1,  // 34: problem.v1.FavoriteProblemSummary.difficulty:type_name -> problem.v1.Difficulty
+	56, // 35: problem.v1.FavoriteProblemSummary.favorited_at:type_name -> google.protobuf.Timestamp
+	33, // 36: problem.v1.ListHot100ProblemsResponse.problems:type_name -> problem.v1.Hot100ProblemItem
+	1,  // 37: problem.v1.Hot100ProblemItem.difficulty:type_name -> problem.v1.Difficulty
+	1,  // 38: problem.v1.PickRandomProblemRequest.difficulty:type_name -> problem.v1.Difficulty
+	1,  // 39: problem.v1.PickRandomProblemResponse.difficulty:type_name -> problem.v1.Difficulty
+	1,  // 40: problem.v1.PickOwnedRandomProblemRequest.difficulty:type_name -> problem.v1.Difficulty
+	1,  // 41: problem.v1.PickOwnedRandomProblemResponse.difficulty:type_name -> problem.v1.Difficulty
+	56, // 42: problem.v1.ProblemNote.updated_at:type_name -> google.protobuf.Timestamp
+	38, // 43: problem.v1.GetProblemNoteResponse.note:type_name -> problem.v1.ProblemNote
+	38, // 44: problem.v1.UpsertProblemNoteResponse.note:type_name -> problem.v1.ProblemNote
+	38, // 45: problem.v1.GetOwnedProblemNoteResponse.note:type_name -> problem.v1.ProblemNote
+	38, // 46: problem.v1.UpsertOwnedProblemNoteResponse.note:type_name -> problem.v1.ProblemNote
+	7,  // 47: problem.v1.ProblemService.ListProblems:input_type -> problem.v1.ListProblemsRequest
+	13, // 48: problem.v1.ProblemService.GetProblem:input_type -> problem.v1.GetProblemRequest
+	10, // 49: problem.v1.ProblemService.ListAdminProblems:input_type -> problem.v1.ListAdminProblemsRequest
+	14, // 50: problem.v1.ProblemService.GetAdminProblem:input_type -> problem.v1.GetAdminProblemRequest
+	15, // 51: problem.v1.ProblemService.CreateProblem:input_type -> problem.v1.CreateProblemRequest
+	16, // 52: problem.v1.ProblemService.UpdateProblem:input_type -> problem.v1.UpdateProblemRequest
+	17, // 53: problem.v1.ProblemService.DeleteProblem:input_type -> problem.v1.DeleteProblemRequest
+	18, // 54: problem.v1.ProblemService.RestoreProblem:input_type -> problem.v1.RestoreProblemRequest
+	22, // 55: problem.v1.ProblemService.ListFavoriteProblems:input_type -> problem.v1.ListFavoriteProblemsRequest
+	24, // 56: problem.v1.ProblemService.FavoriteProblem:input_type -> problem.v1.FavoriteProblemRequest
+	25, // 57: problem.v1.ProblemService.UnfavoriteProblem:input_type -> problem.v1.UnfavoriteProblemRequest
+	31, // 58: problem.v1.ProblemService.ListHot100Problems:input_type -> problem.v1.ListHot100ProblemsRequest
+	34, // 59: problem.v1.ProblemService.PickRandomProblem:input_type -> problem.v1.PickRandomProblemRequest
+	39, // 60: problem.v1.ProblemService.GetProblemNote:input_type -> problem.v1.GetProblemNoteRequest
+	41, // 61: problem.v1.ProblemService.UpsertProblemNote:input_type -> problem.v1.UpsertProblemNoteRequest
+	2,  // 62: problem.v1.InternalProblemService.GetProblemRunConfig:input_type -> problem.v1.GetProblemRunConfigRequest
+	26, // 63: problem.v1.InternalProblemService.ListOwnedFavoriteProblems:input_type -> problem.v1.ListOwnedFavoriteProblemsRequest
+	28, // 64: problem.v1.InternalProblemService.AddOwnedFavoriteProblem:input_type -> problem.v1.AddOwnedFavoriteProblemRequest
+	29, // 65: problem.v1.InternalProblemService.RemoveOwnedFavoriteProblem:input_type -> problem.v1.RemoveOwnedFavoriteProblemRequest
+	36, // 66: problem.v1.InternalProblemService.PickOwnedRandomProblem:input_type -> problem.v1.PickOwnedRandomProblemRequest
+	43, // 67: problem.v1.InternalProblemService.GetOwnedProblemNote:input_type -> problem.v1.GetOwnedProblemNoteRequest
+	45, // 68: problem.v1.InternalProblemService.UpsertOwnedProblemNote:input_type -> problem.v1.UpsertOwnedProblemNoteRequest
+	4,  // 69: problem.v1.RunService.RunSample:input_type -> problem.v1.RunSampleRequest
+	8,  // 70: problem.v1.ProblemService.ListProblems:output_type -> problem.v1.ListProblemsResponse
+	19, // 71: problem.v1.ProblemService.GetProblem:output_type -> problem.v1.Problem
+	11, // 72: problem.v1.ProblemService.ListAdminProblems:output_type -> problem.v1.ListAdminProblemsResponse
+	20, // 73: problem.v1.ProblemService.GetAdminProblem:output_type -> problem.v1.AdminProblem
+	19, // 74: problem.v1.ProblemService.CreateProblem:output_type -> problem.v1.Problem
+	19, // 75: problem.v1.ProblemService.UpdateProblem:output_type -> problem.v1.Problem
+	57, // 76: problem.v1.ProblemService.DeleteProblem:output_type -> google.protobuf.Empty
+	57, // 77: problem.v1.ProblemService.RestoreProblem:output_type -> google.protobuf.Empty
+	23, // 78: problem.v1.ProblemService.ListFavoriteProblems:output_type -> problem.v1.ListFavoriteProblemsResponse
+	57, // 79: problem.v1.ProblemService.FavoriteProblem:output_type -> google.protobuf.Empty
+	57, // 80: problem.v1.ProblemService.UnfavoriteProblem:output_type -> google.protobuf.Empty
+	32, // 81: problem.v1.ProblemService.ListHot100Problems:output_type -> problem.v1.ListHot100ProblemsResponse
+	35, // 82: problem.v1.ProblemService.PickRandomProblem:output_type -> problem.v1.PickRandomProblemResponse
+	40, // 83: problem.v1.ProblemService.GetProblemNote:output_type -> problem.v1.GetProblemNoteResponse
+	42, // 84: problem.v1.ProblemService.UpsertProblemNote:output_type -> problem.v1.UpsertProblemNoteResponse
+	3,  // 85: problem.v1.InternalProblemService.GetProblemRunConfig:output_type -> problem.v1.GetProblemRunConfigResponse
+	27, // 86: problem.v1.InternalProblemService.ListOwnedFavoriteProblems:output_type -> problem.v1.ListOwnedFavoriteProblemsResponse
+	57, // 87: problem.v1.InternalProblemService.AddOwnedFavoriteProblem:output_type -> google.protobuf.Empty
+	57, // 88: problem.v1.InternalProblemService.RemoveOwnedFavoriteProblem:output_type -> google.protobuf.Empty
+	37, // 89: problem.v1.InternalProblemService.PickOwnedRandomProblem:output_type -> problem.v1.PickOwnedRandomProblemResponse
+	44, // 90: problem.v1.InternalProblemService.GetOwnedProblemNote:output_type -> problem.v1.GetOwnedProblemNoteResponse
+	46, // 91: problem.v1.InternalProblemService.UpsertOwnedProblemNote:output_type -> problem.v1.UpsertOwnedProblemNoteResponse
+	5,  // 92: problem.v1.RunService.RunSample:output_type -> problem.v1.RunSampleResult
+	70, // [70:93] is the sub-list for method output_type
+	47, // [47:70] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_problem_v1_problem_proto_init() }
@@ -2475,7 +3554,7 @@ func file_problem_v1_problem_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_problem_v1_problem_proto_rawDesc), len(file_problem_v1_problem_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   37,
+			NumMessages:   53,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
