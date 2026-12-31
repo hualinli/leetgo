@@ -258,6 +258,9 @@ func (r *authoringRepo) PublishAuthoringJob(ctx context.Context, id, slugOverrid
 		}
 
 		draft := job.Draft
+		if err := draft.ValidateOutputs(); err != nil {
+			return err
+		}
 		slug := draft.Slug
 		if slugOverride != "" {
 			slug = slugOverride

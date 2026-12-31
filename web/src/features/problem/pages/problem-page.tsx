@@ -337,6 +337,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 key={tabKey}
                 slug={problem.slug}
                 accountId={accountId}
+                supportedModes={supportedModes}
                 dirtySlots={dirtySlots}
                 onRestoreSubmission={handleRestoreSubmission}
                 onRerunFailedCase={handleRerunFailedCase}
@@ -407,8 +408,8 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 void invalidateProblemSubmissions(queryClient)
                 void invalidateRecentProblems(queryClient)
               }}
-              onSubmissionJudged={() => {
-                void invalidateProblemStatuses(queryClient)
+              onSubmissionJudged={(receipt) => {
+                if (receipt.state === 'judged') void invalidateProblemStatuses(queryClient)
                 void invalidateProblemSubmissions(queryClient)
                 void invalidateRecentProblems(queryClient)
                 void invalidatePracticeStats(queryClient)

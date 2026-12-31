@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	authdata "github.com/hualinli/leetgo/internal/auth/data"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestRedisQuotaNilClientFailsClosed(t *testing.T) {
@@ -23,7 +23,7 @@ func TestRedisQuotaIntegration(t *testing.T) {
 	if addr == "" {
 		t.Skip("LEETGO_TEST_REDIS not set")
 	}
-	client := authdata.NewRedis(addr)
+	client := redis.NewClient(&redis.Options{Addr: addr})
 	t.Cleanup(func() { _ = client.Close() })
 
 	userID := uuid.New().String()

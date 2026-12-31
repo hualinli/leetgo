@@ -69,15 +69,21 @@ func (r *submissionRepo) CreateSubmission(ctx context.Context, userID uuid.UUID,
 		}
 		return queries.InsertJudgeJob(ctx, sqlc.InsertJudgeJobParams{ID: jobID, SubmissionID: row.ID})
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", biz.ErrProblemNotFound
-	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "submission_user_request_id_key" && submission.RequestID != "" {
+	duplicate := errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "submission_user_request_id_key"
+	// 题目下架或模式停用后，仍允许取回同一用户已提交的请求。
+	unavailable := errors.Is(err, pgx.ErrNoRows) || errors.Is(err, biz.ErrSubmissionUnsupportedMode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = biz.ErrProblemNotFound
+	}
+	if requestID.Valid && (duplicate || unavailable) {
 		existing, lookupErr := r.data.queries.GetOwnedSubmissionByRequestID(ctx, sqlc.GetOwnedSubmissionByRequestIDParams{
 			UserID:    userID,
 			RequestID: requestID,
 		})
+		if unavailable && errors.Is(lookupErr, pgx.ErrNoRows) {
+			return nil, "", err
+		}
 		if lookupErr != nil {
 			return nil, "", lookupErr
 		}

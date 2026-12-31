@@ -62,3 +62,26 @@ func TestLimitBodyAllowsBodiesWithinLimit(t *testing.T) {
 		t.Fatalf("status = %d, body = %q", recorder.Code, body)
 	}
 }
+
+func TestProblemBodyLimits(t *testing.T) {
+	h := limitBody(maxRequestBodyBytes)(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { w.WriteHeader(204) }))
+	for _, tc := range []struct {
+		method, path string
+		size         int64
+		want         int
+	}{
+		{"POST", "/v1/admin/problems", 4 << 20, 204},
+		{"PATCH", "/v1/admin/problems/sample", 1200078, 204},
+		{"PATCH", "/v1/admin/problems/sample", 4<<20 + 1, 413},
+		{"POST", "/v1/admin/problems/sample/restore", 1200078, 413},
+		{"POST", "/v1/submissions", 1200078, 413},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		r.ContentLength = tc.size
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s %s size=%d got %d", tc.method, tc.path, tc.size, w.Code)
+		}
+	}
+}

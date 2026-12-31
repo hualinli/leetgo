@@ -22,13 +22,13 @@ import (
 )
 
 func TestNormalizeSourceAndFingerprint(t *testing.T) {
-	base := "print(1)   \r\n# 注释\t\r\n\r\nprint(2)\t "
+	base := "print(1)\r\n# 注释\r\n\r\nprint(2)"
 	sameNormalized := "print(1)\n# 注释\n\nprint(2)"
 	if got := normalizeSource(base); got != sameNormalized {
 		t.Fatalf("normalizeSource = %q, want %q", got, sameNormalized)
 	}
 	if submissionFingerprint("sum", "stdin_stdout", "python", base) != submissionFingerprint("sum", "stdin_stdout", "python", sameNormalized) {
-		t.Fatal("trailing whitespace or CRLF changed fingerprint")
+		t.Fatal("CRLF changed fingerprint")
 	}
 
 	// 注释与空行语义保留，改变注释或空行应得到不同指纹。
@@ -203,7 +203,7 @@ func TestSubmitLimiterRedis(t *testing.T) {
 	}
 	rateKey := "judge:submit-rate:" + userID
 	src1 := "print(1)  \nprint(10)\n"
-	src1Variant := "print(1)\t \r\nprint(10)  \r\n"
+	src1Variant := "print(1)  \r\nprint(10)\r\n"
 	src2 := "print(2)"
 	src3 := "print(3)"
 	src4 := "print(4)"
@@ -231,7 +231,7 @@ func TestSubmitLimiterRedis(t *testing.T) {
 		t.Fatalf("same request_id retry = %+v, %v", retryLease, err)
 	}
 
-	// 2. 相同源码（含 CRLF/行尾空白变体）但换新 request_id 仍触发防抖拒绝，且不消耗限流配额。
+	// 2. 相同源码（含 CRLF 变体）但换新 request_id 仍触发防抖拒绝，且不消耗限流配额。
 	for range 3 {
 		dupLease, err := limiter.Acquire(ctx, userID, slug, "stdin_stdout", "python", src1Variant, "req-dup")
 		if err != nil || dupLease.Rejected != RejectDuplicate || dupLease.RetryAfter <= 0 {
@@ -382,8 +382,15 @@ type stubHTTPTransport struct {
 	reply transport.Header
 }
 
-func (s *stubHTTPTransport) Kind() transport.Kind         { return transport.KindHTTP }
-func (s *stubHTTPTransport) Endpoint() string             { return "http://127.0.0.1:8000" }
-func (s *stubHTTPTransport) Operation() string            { return v1.OperationSubmissionServiceCreateSubmission }
+func (s *stubHTTPTransport) Kind() transport.Kind            { return transport.KindHTTP }
+func (s *stubHTTPTransport) Endpoint() string                { return "http://127.0.0.1:8000" }
+func (s *stubHTTPTransport) Operation() string               { return v1.OperationSubmissionServiceCreateSubmission }
 func (s *stubHTTPTransport) RequestHeader() transport.Header { return s.req }
 func (s *stubHTTPTransport) ReplyHeader() transport.Header   { return s.reply }
+
+func TestFingerprintPreservesRawStringWhitespace(t *testing.T) {
+	fp := func(src string) string { return submissionFingerprint("sum", "stdin_stdout", "go", src) }
+	if fp("s := `a \nb`") == fp("s := `a\nb`") {
+		t.Error("FINGERPRINT: differing raw string data collapsed")
+	}
+}

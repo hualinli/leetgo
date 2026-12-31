@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"net/mail"
 	"strings"
@@ -46,14 +47,18 @@ type Users interface {
 	Update(context.Context, string, UserUpdate) (*User, error)
 	SetPassword(context.Context, string, string) error
 }
+
+// CodeRollback 仅在验证码仍属于本次操作时恢复其原状态和到期时间。
+type CodeRollback func(context.Context) error
+
 type Sessions interface {
 	Create(context.Context, string, string, string, int64, time.Duration) error
 	Lookup(context.Context, string) (string, int64, error)
 	Rotate(context.Context, string, string, string, time.Duration) (string, int64, error)
 	RevokeSession(context.Context, string, string) error
 	RevokeAll(context.Context, string) error
-	PutCode(context.Context, string, string, time.Duration) error
-	ConsumeCode(context.Context, string, string) (bool, error)
+	PutCode(context.Context, string, string, time.Duration) (CodeRollback, error)
+	ConsumeCode(context.Context, string, string) (CodeRollback, error)
 	Allow(context.Context, string, int, time.Duration) (bool, error)
 	RefundAllow(context.Context, string) error
 	ReserveLogin(context.Context, string, string, int, int, time.Duration) (bool, error)
@@ -163,10 +168,15 @@ func (u *Usecase) refundAllow(ctx context.Context, keys ...string) {
 	}
 }
 
-// restoreCode returns a consumed verification code after a transient failure
-// stopped the operation it authorized, so a retry does not require a new email.
-func (u *Usecase) restoreCode(ctx context.Context, key, code string) {
-	_ = u.sessions.PutCode(ctx, key, code, codeTTL)
+func rollbackCode(ctx context.Context, undo CodeRollback) {
+	if undo == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if err := undo(ctx); err != nil {
+		slog.Warn("verification code rollback failed", "err", err)
+	}
 }
 
 // SendCode stores a verification code and queues an email for delivery.
@@ -201,12 +211,18 @@ func (u *Usecase) SendCode(ctx context.Context, email, purpose string) error {
 		u.refundAllow(ctx, sourceKey, addressKey)
 		return err
 	}
-	if err = u.sessions.PutCode(ctx, purpose+":"+email, code, codeTTL); err != nil {
+	undo, err := u.sessions.PutCode(ctx, purpose+":"+email, code, codeTTL)
+	if err != nil {
 		u.refundAllow(ctx, sourceKey, addressKey)
 		return err
 	}
 	if err = u.mailer.Enqueue(ctx, email, purpose, code); err != nil {
-		// Nothing was delivered, so the caller did not spend a send.
+		// 确认丢失时邮件可能已经送达，保留新码和本次发送额度占用。
+		var uncertain interface{ DeliveryUncertain() bool }
+		if errors.As(err, &uncertain) && uncertain.DeliveryUncertain() {
+			return err
+		}
+		rollbackCode(ctx, undo)
 		u.refundAllow(ctx, sourceKey, addressKey)
 		return err
 	}
@@ -223,17 +239,17 @@ func (u *Usecase) Register(ctx context.Context, email, password, code, nickname 
 	if err = u.limited(ctx, "register:"+email, 10, 15*time.Minute); err != nil {
 		return nil, err
 	}
-	ok, err := u.sessions.ConsumeCode(ctx, "register:"+email, code)
+	undo, err := u.sessions.ConsumeCode(ctx, "register:"+email, code)
 	if err != nil {
 		u.refundAllow(ctx, "register:"+email)
 		return nil, err
 	}
-	if !ok {
+	if undo == nil {
 		return nil, ErrUnauthorized
 	}
 	hash, err := u.hashPassword(password)
 	if err != nil {
-		u.restoreCode(ctx, "register:"+email, code)
+		rollbackCode(ctx, undo)
 		u.refundAllow(ctx, "register:"+email)
 		return nil, err
 	}
@@ -244,7 +260,7 @@ func (u *Usecase) Register(ctx context.Context, email, password, code, nickname 
 	if err != nil {
 		// The directory was unavailable, not the caller: keep the code usable
 		// and give the attempt back.
-		u.restoreCode(ctx, "register:"+email, code)
+		rollbackCode(ctx, undo)
 		u.refundAllow(ctx, "register:"+email)
 		return nil, err
 	}
@@ -423,12 +439,12 @@ func (u *Usecase) ResetPassword(ctx context.Context, email, code, password strin
 	if err = u.limited(ctx, "reset:"+email, 10, 15*time.Minute); err != nil {
 		return err
 	}
-	ok, err := u.sessions.ConsumeCode(ctx, "reset:"+email, code)
+	undo, err := u.sessions.ConsumeCode(ctx, "reset:"+email, code)
 	if err != nil {
 		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
-	if !ok {
+	if undo == nil {
 		return ErrUnauthorized
 	}
 	user, err := u.users.ByEmail(ctx, email)
@@ -436,25 +452,26 @@ func (u *Usecase) ResetPassword(ctx context.Context, email, code, password strin
 		return ErrUnauthorized
 	}
 	if err != nil {
-		u.restoreCode(ctx, "reset:"+email, code)
+		rollbackCode(ctx, undo)
 		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
 	hash, err := u.hashPassword(password)
 	if err != nil {
-		u.restoreCode(ctx, "reset:"+email, code)
+		rollbackCode(ctx, undo)
 		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
 	if err = u.users.SetPassword(ctx, user.ID, hash); err != nil {
-		u.restoreCode(ctx, "reset:"+email, code)
+		rollbackCode(ctx, undo)
 		u.refundAllow(ctx, "reset:"+email)
 		return err
 	}
 	// The mailbox owner just proved control and chose a new password; failures
 	// against the old one must not keep this source locked out.
 	_ = u.sessions.ClearLoginFailures(ctx, loginSource(ctx), email)
-	return u.sessions.RevokeAll(ctx, user.ID)
+	u.cleanupSessions(ctx, user.ID)
+	return nil
 }
 func (u *Usecase) ChangePassword(ctx context.Context, id, old, password string) error {
 	if len(password) < 8 || len(password) > 72 {
@@ -487,7 +504,8 @@ func (u *Usecase) ChangePassword(ctx context.Context, id, old, password string) 
 	if err = u.users.SetPassword(ctx, id, hash); err != nil {
 		return err
 	}
-	return u.sessions.RevokeAll(ctx, id)
+	u.cleanupSessions(ctx, id)
+	return nil
 }
 func (u *Usecase) Verify(token string) (string, error) {
 	id, err := u.tokens.Verify(token)
@@ -514,4 +532,13 @@ func (u *Usecase) RequireAdmin(ctx context.Context, id string) error {
 func (u *Usecase) Me(ctx context.Context, id string) (*User, error) { return u.users.ByID(ctx, id) }
 func (u *Usecase) UpdateMe(ctx context.Context, id string, update UserUpdate) (*User, error) {
 	return u.users.Update(ctx, id, update)
+}
+
+// 密码写入已同步递增 credential_version，旧会话刷新会被拒绝。
+func (u *Usecase) cleanupSessions(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if err := u.sessions.RevokeAll(ctx, id); err != nil {
+		slog.Warn("password updated but refresh session cleanup failed", "err", err)
+	}
 }

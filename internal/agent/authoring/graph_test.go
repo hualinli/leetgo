@@ -771,3 +771,27 @@ func TestPipelineLiveLLM(t *testing.T) {
 		t.Fatalf("live authoring failed: status=%s err=%s", st.FinalStatus, st.FinalError)
 	}
 }
+
+func TestS4RejectsInvalidOutput(t *testing.T) {
+	for _, tc := range []struct{ lang, input string }{{"go", "small"}, {"python", "small"}, {"go", "large"}} {
+		t.Run(tc.lang+"-"+tc.input, func(t *testing.T) {
+			sb := &fakeSandbox{compileFn: func(lang, _ string) (agent.Program, judge.Result, error) {
+				return &fakeProgram{runFn: func(input string) judge.Result {
+					out := "�"
+					if lang == tc.lang && input == tc.input {
+						out = "\xff"
+					}
+					return judge.Result{Verdict: "OK", Stdout: out}
+				}}, judge.Result{Verdict: "OK"}, nil
+			}}
+			p := &Pipeline{sandbox: sb}
+			st, err := p.runS4Verify(t.Context(), &PipelineState{Contract: &contractOutput{}, Solutions: &solutionsOutput{}, RawCases: &casesOutput{SampleInputs: []string{"small"}}, LargeGenInputs: []string{"large"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.S4Passed || st.FailureStage != nodeS4Verify || !strings.Contains(st.FailureDetail, "UTF-8") || len(st.VerifiedHidden) != 0 {
+				t.Fatalf("invalid output not rejected: %+v", st)
+			}
+		})
+	}
+}

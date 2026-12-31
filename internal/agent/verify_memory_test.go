@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	agentv1 "github.com/hualinli/leetgo/api/agent/v1"
 	submissionv1 "github.com/hualinli/leetgo/api/submission/v1"
 	"github.com/hualinli/leetgo/internal/judge"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 )
 
@@ -37,25 +39,36 @@ func (f *fakeJudgeExecutor) Judge(_ context.Context, req judge.Request) (judge.R
 type inMemMemoryStore struct {
 	mu      sync.Mutex
 	entries map[string]LastDiagnosis
+	turns   map[string]MemoryTurn
+	ids     map[string]string
 }
 
-func (m *inMemMemoryStore) Load(_ context.Context, key MemoryKey) (*LastDiagnosis, error) {
+func (m *inMemMemoryStore) Begin(_ context.Context, key MemoryKey, id string) (MemoryTurn, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if e, ok := m.entries[key.redisKey()]; ok {
-		cp := e
-		return &cp, nil
+	if m.turns == nil {
+		m.turns = map[string]MemoryTurn{}
+		m.ids = map[string]string{}
+		m.entries = map[string]LastDiagnosis{}
 	}
-	return nil, nil
+	k := key.redisKey()
+	turn := MemoryTurn{Token: uuid.NewString(), Attempt: m.turns[k].Attempt}
+	if m.ids[k] != id {
+		turn.Attempt++
+	}
+	if prev, ok := m.entries[k]; ok {
+		turn.Previous = &prev
+	}
+	m.turns[k] = turn
+	m.ids[k] = id
+	return turn, nil
 }
-
-func (m *inMemMemoryStore) Save(_ context.Context, key MemoryKey, entry LastDiagnosis) error {
+func (m *inMemMemoryStore) Save(_ context.Context, key MemoryKey, token string, entry LastDiagnosis) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.entries == nil {
-		m.entries = make(map[string]LastDiagnosis)
+	if m.turns[key.redisKey()].Token == token {
+		m.entries[key.redisKey()] = entry
 	}
-	m.entries[key.redisKey()] = entry
 	return nil
 }
 
@@ -106,6 +119,9 @@ func TestDiagnoseWAWithVerifyFixAndProgressiveMemory(t *testing.T) {
 			if round == 1 || round == 3 {
 				if round == 3 {
 					userPrompt := input[len(input)-1].Content
+					if !strings.Contains(userPrompt, "上次推测原因：第 3 行区间右端点少加 1") || strings.Contains(userPrompt, "模型推测（未经验证）") {
+						t.Error("previous cause should be stored without display labels")
+					}
 					if strings.Contains(userPrompt, "<previous_diff>") && strings.Contains(userPrompt, "第 2 次") && strings.Contains(userPrompt, "用手算走一遍") {
 						sawSecondPromptDiff = true
 					}
@@ -151,6 +167,9 @@ func TestDiagnoseWAWithVerifyFixAndProgressiveMemory(t *testing.T) {
 	if !res1.GetFixVerified() || res1.GetVerifyCallsUsed() != 1 || res1.GetAttemptNumber() != 1 {
 		t.Fatalf("1st result unexpected: fixVerified=%t verifyCalls=%d attempt=%d", res1.GetFixVerified(), res1.GetVerifyCallsUsed(), res1.GetAttemptNumber())
 	}
+	if res1.GetRootCause() != "第 3 行区间右端点少加 1" {
+		t.Fatalf("unexpected change to raw root cause: %q", res1.GetRootCause())
+	}
 	if !strings.Contains(res1.GetGuidance(), "用手算走一遍") {
 		t.Fatalf("expected Socratic guidance, got %q", res1.GetGuidance())
 	}
@@ -173,5 +192,141 @@ func TestDiagnoseWAWithVerifyFixAndProgressiveMemory(t *testing.T) {
 	}
 	if res2.GetAttemptNumber() != 2 {
 		t.Fatalf("2nd attemptNumber = %d, want 2", res2.GetAttemptNumber())
+	}
+}
+
+func TestVerifyUsesProblemLimits(t *testing.T) {
+	d := sampleDiagnosisContext()
+	d.TimeLimitMs = 4000
+	d.MemoryLimitKb = 524288
+	compare := newCompareSession(d, &fakeSandbox{}, 1, nil)
+	if compare.cpuLimit.Milliseconds() != 4000 || compare.memLimit != 512<<20 {
+		t.Fatal("comparison limits differ from problem")
+	}
+	f := &fakeJudgeExecutor{fn: func(req judge.Request) (judge.Report, error) {
+		if req.CPULimit.Milliseconds() != int64(d.TimeLimitMs) || req.MemoryLimit != int64(d.MemoryLimitKb)*1024 {
+			t.Errorf("LIMITS: got %v/%d, requested 4s/512MiB", req.CPULimit, req.MemoryLimit)
+		}
+		return judge.Report{Verdict: "AC"}, nil
+	}}
+	s := newVerifyFixSession(d, &fakeTestCaseLoader{cases: []*submissionv1.JudgeTestCase{{Kind: "sample", Ordinal: 1}}}, f, 2, nil)
+	if _, e := s.Verify(t.Context(), "candidate"); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestDiagnosisMemoryFollowsStartOrder(t *testing.T) {
+	mem := &inMemMemoryStore{}
+	ctx := t.Context()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	run := func(ch string) error {
+		d := sampleDiagnosisContext()
+		d.SubmissionId = strings.Repeat(ch, 26)
+		cm := &scriptedChatModel{steps: func(int, []*schema.Message) (*schema.Message, error) {
+			if ch == "A" {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, context.Canceled
+				}
+			}
+			return &schema.Message{Role: schema.Assistant, Content: `{"guidance":"ok"}`}, nil
+		}}
+		_, err := NewDiagnoser(&fakeCoreClient{dc: d}, &fakeSandbox{}, nil, cm, Config{}).WithMemory(mem).DiagnoseWA(ctx, "user", d.SubmissionId, nil)
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- run("A") }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("early exit %v", err)
+	}
+	err := run("B")
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(mem.entries) != 1 {
+		t.Fatalf("entries %d", len(mem.entries))
+	}
+	for _, v := range mem.entries {
+		if v.SubmissionID != strings.Repeat("B", 26) || v.AttemptCount != 2 {
+			t.Errorf("MEMORY: last started B, stored %s attempt=%d", v.SubmissionID, v.AttemptCount)
+		}
+	}
+}
+
+func TestDiagnosisMemoryOrderingRedis(t *testing.T) {
+	addr := os.Getenv("LEETGO_TEST_REDIS")
+	if addr == "" {
+		t.Skip("LEETGO_TEST_REDIS not set")
+	}
+	c := redis.NewClient(&redis.Options{Addr: addr})
+	defer c.Close()
+	m := NewRedisMemory(c)
+	ctx := t.Context()
+	k := MemoryKey{UserID: uuid.NewString()}
+	defer c.Del(context.Background(), k.redisKey(), k.redisKey()+":turn")
+	first, err := m.Begin(ctx, k, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := m.Begin(ctx, k, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, turn := range []MemoryTurn{second, first} {
+		if err = m.Save(ctx, k, turn.Token, LastDiagnosis{SubmissionID: []string{"B", "A"}[i], AttemptCount: turn.Attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	retry, err := m.Begin(ctx, k, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.Previous == nil || retry.Previous.SubmissionID != "B" || retry.Previous.AttemptCount != 2 || retry.Attempt != 2 {
+		t.Fatalf("retry: %+v", retry)
+	}
+}
+
+func TestDecodeMemoryTurnRejectsMalformedReply(t *testing.T) {
+	for _, reply := range [][]any{nil, {""}, {nil, int64(1)}, {"", "1"}, {"", int64(0)}, {"", int64(1) << 32}} {
+		if _, err := decodeMemoryTurn(reply, "token"); err == nil {
+			t.Fatalf("accepted malformed reply %v", reply)
+		}
+	}
+}
+
+func TestDiagnosisMemoryRecoversRedis(t *testing.T) {
+	addr := os.Getenv("LEETGO_TEST_REDIS")
+	if addr == "" {
+		t.Skip("LEETGO_TEST_REDIS not set")
+	}
+	c := redis.NewClient(&redis.Options{Addr: addr})
+	defer c.Close()
+	ctx := t.Context()
+	m := NewRedisMemory(c)
+	for _, bad := range []string{`{"broken"`, `{"attempt_count":"bad"}`, `null`} {
+		k := MemoryKey{UserID: uuid.NewString()}
+		defer c.Del(context.Background(), k.redisKey(), k.redisKey()+":turn")
+		if err := c.Set(ctx, k.redisKey(), bad, diagnosisMemoryTTL).Err(); err != nil {
+			t.Fatal(err)
+		}
+		turn, err := m.Begin(ctx, k, "A")
+		if err != nil || turn.Token == "" || turn.Previous != nil || turn.Attempt != 1 {
+			t.Fatalf("begin: %+v, %v", turn, err)
+		}
+		if err := m.Save(ctx, k, turn.Token, LastDiagnosis{SubmissionID: "A", AttemptCount: turn.Attempt}); err != nil {
+			t.Fatal(err)
+		}
+		next, err := m.Begin(ctx, k, "B")
+		if err != nil || next.Previous == nil || next.Previous.SubmissionID != "A" || next.Attempt != 2 {
+			t.Fatalf("recovery: %+v, %v", next, err)
+		}
 	}
 }

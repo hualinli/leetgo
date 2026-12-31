@@ -121,3 +121,16 @@ func TestPythonExecWithDriverUsesMultiFileCopyIn(t *testing.T) {
 		t.Fatal("missing main.py harness in copyIn")
 	}
 }
+
+func TestInvalidUTF8CannotMatchReplacementRune(t *testing.T) {
+	r, err := executionResult(&judgepb.Result{Status: judgepb.Result_STATUS_ACCEPTED, Files: map[string][]byte{"stdout": {0xff}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compareOutput(Result{Verdict: "OK", Stdout: "�"}, "�").Verdict != "AC" {
+		t.Fatal("valid replacement rune rejected")
+	}
+	if compareOutput(r, "�").Verdict == "AC" {
+		t.Error("UTF: invalid output byte matched valid replacement character")
+	}
+}

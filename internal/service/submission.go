@@ -365,6 +365,11 @@ func convertJudgeResult(req *v1.ReportJudgeResultRequest) (biz.JudgeResult, erro
 	if req.PassedCases != nil && req.TotalCases != nil && *req.PassedCases > *req.TotalCases {
 		return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
 	}
+	// 兼容未上报计数的旧版 Worker。提供计数时 AC 必须全部通过。
+	if verdict == "AC" && (req.PassedCases != nil || req.TotalCases != nil) &&
+		(req.PassedCases == nil || req.TotalCases == nil || req.GetTotalCases() == 0 || req.GetPassedCases() != req.GetTotalCases()) {
+		return biz.JudgeResult{}, biz.ErrSubmissionInvalidResult
+	}
 	var failed *biz.SubmissionFailedCase
 	if fc := req.GetFailedCase(); fc != nil {
 		if verdict == "AC" || verdict == "CE" || verdict == "SE" || !validTestCaseKind(fc.GetKind()) || fc.GetOrdinal() <= 0 {

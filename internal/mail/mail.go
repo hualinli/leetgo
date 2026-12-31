@@ -84,6 +84,12 @@ func (p *Publisher) connect() error {
 	return nil
 }
 func (p *Publisher) Close() { p.mu.Lock(); defer p.mu.Unlock(); p.closed = true; p.disconnect() }
+
+type uncertainDelivery struct{ error }
+
+func (e uncertainDelivery) DeliveryUncertain() bool { return true }
+func (e uncertainDelivery) Unwrap() error           { return e.error }
+
 func (p *Publisher) Enqueue(ctx context.Context, email, purpose, code string) error {
 	body, err := json.Marshal(Message{email, purpose, code})
 	if err != nil {
@@ -100,12 +106,12 @@ func (p *Publisher) Enqueue(ctx context.Context, email, purpose, code string) er
 	confirm, err := p.ch.PublishWithDeferredConfirmWithContext(ctx, "", Queue, false, false, amqp.Publishing{DeliveryMode: amqp.Persistent, ContentType: "application/json", Body: body})
 	if err != nil {
 		p.disconnect()
-		return err
+		return uncertainDelivery{err}
 	}
 	ok, err := confirm.WaitContext(ctx)
 	if err != nil {
 		p.disconnect()
-		return err
+		return uncertainDelivery{err}
 	}
 	if !ok {
 		return errors.New("email queue rejected message")

@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hualinli/leetgo/internal/judge/judgepb"
 	"google.golang.org/grpc"
@@ -14,8 +15,9 @@ import (
 )
 
 const (
-	outputLimit = 64 << 10
-	execMethod  = "/pb.Executor/Exec"
+	// OutputLimitBytes 是单个输出流的采集上限，录题时也按此限制标准答案。
+	OutputLimitBytes = 64 << 10
+	execMethod       = "/pb.Executor/Exec"
 )
 
 var (
@@ -43,11 +45,12 @@ func NewRunnerWithSlots(client grpc.ClientConnInterface, token, path string, slo
 }
 
 type Result struct {
-	Verdict string
-	Stdout  string
-	Stderr  string
-	Time    time.Duration
-	Memory  int64
+	Verdict       string
+	Stdout        string
+	invalidStdout bool
+	Stderr        string
+	Time          time.Duration
+	Memory        int64
 }
 
 const pythonFunctionHarness = `import importlib.util
@@ -203,8 +206,9 @@ func (p *Runner) exec(ctx context.Context, cmd *judgepb.Command) (*judgepb.Resul
 func executionResult(response *judgepb.Result) (Result, error) {
 	files := response.GetFiles()
 	result := Result{
-		Stdout: strings.ToValidUTF8(string(files["stdout"]), "�"),
-		Stderr: strings.ToValidUTF8(string(files["stderr"]), "�"),
+		invalidStdout: !utf8.Valid(files["stdout"]),
+		Stdout:        strings.ToValidUTF8(string(files["stdout"]), "�"),
+		Stderr:        strings.ToValidUTF8(string(files["stderr"]), "�"),
 	}
 	result.Time = time.Duration(min(response.GetTime(), uint64(math.MaxInt64)))
 	result.Memory = int64(min(response.GetMemory(), uint64(math.MaxInt64)))
@@ -232,17 +236,25 @@ func memoryFile(content string) *judgepb.File {
 }
 
 func outputCollector(name string) *judgepb.File {
-	return &judgepb.File{File: &judgepb.File_Pipe{Pipe: &judgepb.PipeCollector{Name: name, Max: outputLimit, Pipe: true}}}
+	return &judgepb.File{File: &judgepb.File_Pipe{Pipe: &judgepb.PipeCollector{Name: name, Max: OutputLimitBytes, Pipe: true}}}
 }
 
 func compareOutput(result Result, expected string) Result {
 	if result.Verdict == "OK" {
 		result.Verdict = "AC"
-		if !sameOutput(result.Stdout, expected) {
+		if !result.MatchesOutput(expected) {
 			result.Verdict = "WA"
 		}
 	}
 	return result
+}
+
+// ValidStdout 检查原始输出，防止展示时的 UTF-8 替换掩盖非法字节。
+func (r Result) ValidStdout() bool { return !r.invalidStdout && utf8.ValidString(r.Stdout) }
+
+// MatchesOutput 仅对有效文本执行判题比较，展示用的替换字符不参与匹配。
+func (r Result) MatchesOutput(expected string) bool {
+	return r.ValidStdout() && sameOutput(r.Stdout, expected)
 }
 
 func sameOutput(actual, expected string) bool {

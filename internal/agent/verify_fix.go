@@ -42,8 +42,7 @@ type verifyFixToolResult struct {
 	Message         string `json:"message,omitempty"`
 }
 
-// verifyFixSession 在后台使用全量测试用例验证 LLM 的最小修复代码是否 AC，
-// 以消除「猜测可能原因」的不确定性；修复源码本身永不暴露给前端。
+// verifyFixSession 只记录候选代码是否通过全量用例。候选源码不返回前端。
 type verifyFixSession struct {
 	dc        *agentv1.GetDiagnosisContextResponse
 	cases     TestCaseLoader
@@ -70,14 +69,7 @@ func newVerifyFixSession(
 	if maxCalls <= 0 {
 		maxCalls = 2
 	}
-	cpu := time.Duration(dc.GetTimeLimitMs()) * time.Millisecond
-	if cpu <= 0 || cpu > 3*time.Second {
-		cpu = 2 * time.Second
-	}
-	mem := int64(dc.GetMemoryLimitKb()) * 1024
-	if mem <= 0 || mem > 256<<20 {
-		mem = 64 << 20
-	}
+	cpu, mem := diagnosisLimits(dc)
 	return &verifyFixSession{
 		dc:       dc,
 		cases:    cases,
@@ -200,7 +192,7 @@ func (s *verifyFixSession) Verify(ctx context.Context, patchedSource string) (ve
 
 	msg := fmt.Sprintf("patched code got %s (%d/%d passed); inspect the failure and refine your understanding of the bug.", report.Verdict, report.PassedCases, report.TotalCases)
 	if accepted {
-		msg = fmt.Sprintf("AC on all %d test cases! Your diagnosis is now verified against the full test suite. Do NOT paste the patched code to the user; teach them using your minimal diff.", report.TotalCases)
+		msg = fmt.Sprintf("Candidate passed all %d test cases. The root cause and line numbers remain hypotheses. Keep the patched code private.", report.TotalCases)
 	}
 	return verifyFixToolResult{
 		Ordinal:       ordinal,
