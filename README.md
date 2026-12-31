@@ -13,10 +13,10 @@ LeetGo 是一个基于 Go（Kratos v3）+ `go-judge` + React 19 构建的在线�
 
 * **本地全栈环境与 CI**：配置 `JWT_SECRET` 后用 `docker compose --profile app up -d --build --wait` 一键启动全栈（Nginx 前端、`go-judge`、独立迁移、五个后端进程及健康检查）；[GitHub Actions CI](.github/workflows/ci.yml) 并行执行 Go 竞态测试、PG/Redis/MQ 集成测试、Buf 契约与生成物检查、前端校验与构建；已产出[压测与故障注入报告](docs/benchmark/2026-12-26-m2.5-benchmark-and-fault-injection.md)。
 * **账户与安全会话**：邮箱验证码注册/登录/重置密码、Access + Refresh 双 Token 轮换与防重放、7 组防爆破限流、个人资料与改密、管理员角色。
-* **一题双模式（ACM + 核心代码）与版本化题库**：同一道题同时支持 ACM `stdin_stdout` 与 LeetCode 风格核心代码 `function` 模式（共用标准文本用例、驱动层对用户透明、草稿按 `mode:language` 隔离）；支持题号游标分页、模糊标题搜索、标签筛选、收藏、最近练习与继续做题；`/admin` 支持公开/隐藏/边界三类用例录入、不可变改版（3 MiB 上限）、下架与保留原题号的幂等重新上架。
+* **一题双模式（ACM + 核心代码）与版本化题库**：同一道题同时支持 ACM `stdin_stdout` 与 LeetCode 风格核心代码 `function` 模式（共用标准文本用例、驱动层对用户透明、草稿按 `mode:language` 隔离）；支持题号游标分页、模糊标题搜索、难度与标签筛选、Hot 100 专题分组视图、随机一题（优先未通过）、题目页上一题/下一题导航、收藏、最近练习与继续做题；`/admin` 支持公开/隐藏/边界三类用例录入、不可变改版（3 MiB 上限）、下架与保留原题号的幂等重新上架。
 * **预置 Hot 100 双模式题库**：[db/seed/hot100.sql](db/seed/hot100.sql) 内置 100 道 Hot 100 经典题（943 组用例、200 份 Go/Python 参考标程、300 条 L1/L2/L4 渐进提示），全部通过真实 `go-judge` 沙箱 4 路交叉验证（3,772 次执行 100% AC），零 LLM Token 开箱即刷。
 * **同步试跑与异步判题闭环**：支持 Python / Go 公开样例与自定义 stdin 试跑（Go 预热 `GOCACHE` 并单次编译复用）；正式提交支持 `request_id` 幂等、Redis Lua 原子防重与限流（SE 后可立即重提）、Outbox + RabbitMQ 可靠投递、64MB 按版本 LRU 用例缓存、首个失败即停、`x-delivery-limit=3` 指数退避重试与 `judge.dead` 死信 `SE` 兜底、长时间 `queued` 任务巡检对账、SSE 终态实时推送，以及 `go-judge` 沙箱回归自测集与分阶段耗时打点。
-* **做题状态、历史恢复与个人刷题统计**：单调维护 `user_problem_status`；浏览器草稿自动保存、历史代码一键恢复到编辑器；首页紧凑进度条与 `/account` 完整刷题统计看板（180 天热力图、连续刷题天数、难度/语言/裁决分布与标签掌握度）。
+* **做题状态、历史恢复、个人笔记与刷题统计**：单调维护 `user_problem_status`；浏览器草稿自动保存、历史代码一键恢复到编辑器、题目页个人 Markdown/KaTeX 复盘笔记（自动保存与预览）；首页紧凑进度条与 `/account` 完整刷题统计看板（180 天热力图、连续刷题天数、难度/语言/裁决分布与标签掌握度）。
 * **AI 辅助闭环（独立 `agent` 进程，未配 API Key 时优雅降级）**：
   * **WA 诊断**：选中 WA 提交后，Eino 编排后台 `verify_fix` 全量自证 AC 与 `compare_case` 沙箱对拍，通过 SSE 输出三层防剧透教学卡片与极简反例，带 Redis 每日配额、`k=1` 递进记忆与 `<user_code>` 提示词注入防护；
   * **纯 Go 自动化出题流水线**：`/admin` 支持 One-Shot 经典题直出与多阶段深度模式（Eino `compose.Graph`）、ACM + 核心代码双模式自动出题、60 KiB OLE 防线、错解反测（Mutation Testing）自动补边界用例，发布时原子入库双语标程与 L1/L2/L4 提示；
