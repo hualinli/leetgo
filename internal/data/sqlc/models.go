@@ -32,6 +32,22 @@ type AuthoringJob struct {
 	FinishedAt         pgtype.Timestamptz `db:"finished_at" json:"finished_at"`
 }
 
+type HackCandidate struct {
+	ID               string             `db:"id" json:"id"`
+	ProblemID        string             `db:"problem_id" json:"problem_id"`
+	ProblemVersionID string             `db:"problem_version_id" json:"problem_version_id"`
+	SubmissionID     string             `db:"submission_id" json:"submission_id"`
+	SubmittedBy      uuid.UUID          `db:"submitted_by" json:"submitted_by"`
+	Input            string             `db:"input" json:"input"`
+	ExpectedOutput   string             `db:"expected_output" json:"expected_output"`
+	ActualOutput     string             `db:"actual_output" json:"actual_output"`
+	UserVerdict      string             `db:"user_verdict" json:"user_verdict"`
+	Analysis         string             `db:"analysis" json:"analysis"`
+	Status           string             `db:"status" json:"status"`
+	CreatedAt        time.Time          `db:"created_at" json:"created_at"`
+	ReviewedAt       pgtype.Timestamptz `db:"reviewed_at" json:"reviewed_at"`
+}
+
 type JudgeJob struct {
 	ID           string             `db:"id" json:"id"`
 	SubmissionID string             `db:"submission_id" json:"submission_id"`

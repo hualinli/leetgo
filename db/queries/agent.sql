@@ -115,3 +115,112 @@ WHERE user_id = $1
   AND verdict <> 'AC'
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
+
+-- name: UpsertProblemHint :exec
+INSERT INTO problem_hint (problem_version_id, level, content)
+VALUES (sqlc.arg(problem_version_id), sqlc.arg(level), sqlc.arg(content))
+ON CONFLICT (problem_version_id, level) DO UPDATE
+SET content = EXCLUDED.content;
+
+-- name: InsertHackCandidate :one
+INSERT INTO hack_candidate (
+    id,
+    problem_id,
+    problem_version_id,
+    submission_id,
+    submitted_by,
+    input,
+    expected_output,
+    actual_output,
+    user_verdict,
+    analysis
+)
+SELECT sqlc.arg(id),
+       s.problem_id,
+       s.problem_version_id,
+       s.id,
+       s.user_id,
+       sqlc.arg(input),
+       sqlc.arg(expected_output),
+       sqlc.arg(actual_output),
+       sqlc.arg(user_verdict),
+       sqlc.arg(analysis)
+FROM submission s
+WHERE s.id = sqlc.arg(submission_id)
+  AND s.user_id = sqlc.arg(submitted_by)
+RETURNING *;
+
+-- name: ListHackCandidates :many
+SELECT hc.id,
+       hc.problem_id,
+       p.slug,
+       p.title,
+       hc.problem_version_id,
+       hc.submission_id,
+       hc.submitted_by,
+       hc.input,
+       hc.expected_output,
+       hc.actual_output,
+       hc.user_verdict,
+       hc.analysis,
+       hc.status,
+       hc.created_at,
+       hc.reviewed_at
+FROM hack_candidate hc
+JOIN problem p ON p.id = hc.problem_id
+WHERE (sqlc.arg(status)::text = '' OR hc.status = sqlc.arg(status)::text)
+ORDER BY hc.created_at DESC, hc.id DESC
+LIMIT sqlc.arg(page_limit)::integer;
+
+-- name: LockHackCandidateForReview :one
+SELECT hc.id,
+       hc.problem_id,
+       p.slug,
+       p.title,
+       p.current_version_id,
+       hc.problem_version_id,
+       hc.submission_id,
+       hc.submitted_by,
+       hc.input,
+       hc.expected_output,
+       hc.actual_output,
+       hc.user_verdict,
+       hc.analysis,
+       hc.status,
+       hc.created_at,
+       hc.reviewed_at
+FROM hack_candidate hc
+JOIN problem p ON p.id = hc.problem_id
+WHERE hc.id = $1
+FOR UPDATE OF hc, p;
+
+-- name: UpdateHackCandidateStatus :one
+UPDATE hack_candidate
+SET status = sqlc.arg(status),
+    reviewed_at = clock_timestamp()
+WHERE id = sqlc.arg(id)
+  AND status = 'pending'
+RETURNING *;
+
+-- name: GetMaxEdgeOrdinal :one
+SELECT COALESCE(MAX(ordinal), 0)::integer
+FROM test_case
+WHERE problem_version_id = $1
+  AND kind = 'edge';
+
+-- name: ListProblemVersionReferences :many
+SELECT kind, lang, code, approved
+FROM reference_solution
+WHERE problem_version_id = $1;
+
+-- name: CopyProblemVersionHints :exec
+INSERT INTO problem_hint (problem_version_id, level, content)
+SELECT sqlc.arg(target_version_id), src.level, src.content
+FROM problem_hint src
+WHERE src.problem_version_id = sqlc.arg(source_version_id)
+ON CONFLICT (problem_version_id, level) DO NOTHING;
+
+-- name: GetProblemVersionNumber :one
+SELECT ver
+FROM problem_version
+WHERE id = $1;

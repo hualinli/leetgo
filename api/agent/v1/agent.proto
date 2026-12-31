@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package agent.v1;
 
+import "agent/v1/hack.proto";
 import "agent/v1/hint.proto";
 import "submission/v1/submission.proto";
 
@@ -17,6 +18,17 @@ service InternalAgentCoreService {
 
   // 读取渐进式提示（L1~L5）所需的已发布题目版本、预置提示、标程与最近失败提交上下文。
   rpc GetHintContext(GetHintContextRequest) returns (GetHintContextResponse);
+
+  // 按归属校验读取 AC 提交的 Hack 复核上下文与对应版本的已审核参考标程。
+  rpc GetHackReviewContext(GetHackReviewContextRequest) returns (GetHackReviewContextResponse);
+
+  // 写入一条经 go-judge 沙箱实证复现差异的 Hack 候选用例。
+  rpc CreateHackCandidate(CreateHackCandidateRequest) returns (CreateHackCandidateResponse);
+
+  // 供 api 管理员网关列出、采纳与忽略 Hack 候选用例。
+  rpc ListAdminHackCandidates(ListAdminHackCandidatesRequest) returns (ListAdminHackCandidatesResponse);
+  rpc AdoptAdminHackCandidate(AdoptAdminHackCandidateRequest) returns (AdoptAdminHackCandidateResponse);
+  rpc DismissAdminHackCandidate(DismissAdminHackCandidateRequest) returns (DismissAdminHackCandidateResponse);
 }
 
 // 供 api 进程调用内部 agent 服务，通过 server-streaming 推送诊断进度与最终结果。
@@ -29,11 +41,23 @@ service AgentService {
 
   // 按确定性状态机解锁或刷新 L1~L5 渐进式提示。
   rpc UnlockUserHint(UnlockUserHintRequest) returns (UnlockUserHintResponse);
+
+  // 对用户已 AC 的提交执行 LLM 边界/复杂度 Hack 复核与沙箱对拍验证。
+  rpc HackReviewSubmission(HackReviewSubmissionRequest) returns (HackReviewSubmissionResponse);
 }
 
 message GetDiagnosisContextRequest {
   string user_id = 1;
   string submission_id = 2;
+}
+
+message GetHackReviewContextRequest {
+  string user_id = 1;
+  string submission_id = 2;
+}
+
+message GetHackReviewContextResponse {
+  GetDiagnosisContextResponse context = 1;
 }
 
 message ReferenceSolution {

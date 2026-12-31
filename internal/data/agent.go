@@ -195,6 +195,237 @@ func (r *agentRepo) RecordLLMCall(ctx context.Context, call biz.LLMCall) (string
 	return saved.ID, nil
 }
 
+func (r *agentRepo) CreateHackCandidate(ctx context.Context, input biz.CreateHackCandidateInput) (string, error) {
+	id := newRecordID()
+	saved, err := r.data.queries.InsertHackCandidate(ctx, sqlc.InsertHackCandidateParams{
+		ID:             id,
+		SubmissionID:   input.SubmissionID,
+		SubmittedBy:    input.UserID,
+		Input:          input.Input,
+		ExpectedOutput: strings.ReplaceAll(input.ExpectedOutput, "\x00", `\x00`),
+		ActualOutput:   strings.ReplaceAll(input.ActualOutput, "\x00", `\x00`),
+		UserVerdict:    input.UserVerdict,
+		Analysis:       strings.ReplaceAll(input.Analysis, "\x00", `\x00`),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", biz.ErrSubmissionNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return saved.ID, nil
+}
+
+func (r *agentRepo) ListHackCandidates(ctx context.Context, status string, limit int32) ([]biz.HackCandidate, error) {
+	rows, err := r.data.queries.ListHackCandidates(ctx, sqlc.ListHackCandidatesParams{
+		Status:    status,
+		PageLimit: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]biz.HackCandidate, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, biz.HackCandidate{
+			ID:               row.ID,
+			ProblemSlug:      row.Slug,
+			ProblemTitle:     row.Title,
+			ProblemVersionID: row.ProblemVersionID,
+			SubmissionID:     row.SubmissionID,
+			Input:            row.Input,
+			ExpectedOutput:   row.ExpectedOutput,
+			ActualOutput:     row.ActualOutput,
+			UserVerdict:      row.UserVerdict,
+			Analysis:         row.Analysis,
+			Status:           row.Status,
+			CreatedAt:        row.CreatedAt,
+			ReviewedAt:       timePtr(row.ReviewedAt),
+		})
+	}
+	return out, nil
+}
+
+func (r *agentRepo) AdoptHackCandidate(ctx context.Context, id string) (*biz.HackCandidate, int32, error) {
+	var (
+		adopted    *biz.HackCandidate
+		newVersion int32
+	)
+	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
+		q := r.data.queries.WithTx(tx)
+		locked, err := q.LockHackCandidateForReview(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return biz.ErrHackCandidateNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if locked.Status != "pending" {
+			return biz.ErrHackCandidateInvalidState
+		}
+		if !locked.CurrentVersionID.Valid || locked.CurrentVersionID.String == "" {
+			return biz.ErrProblemNotFound
+		}
+
+		prevVersionID := locked.CurrentVersionID.String
+		newVersionID := newRecordID()
+		if err := q.InsertNextProblemVersion(ctx, sqlc.InsertNextProblemVersionParams{
+			ID:         newVersionID,
+			PreviousID: prevVersionID,
+		}); err != nil {
+			return err
+		}
+
+		// 拷贝原有全部用例（sample + hidden + edge）并追加该 Hack 用例为新的边界用例。
+		srcCaseIDs, err := q.ListProblemVersionCaseIDs(ctx, sqlc.ListProblemVersionCaseIDsParams{
+			ProblemVersionID: prevVersionID,
+			CopySamples:      true,
+			CopyHidden:       true,
+			CopyEdge:         true,
+		})
+		if err != nil {
+			return err
+		}
+		if len(srcCaseIDs) > 0 {
+			dstCaseIDs := make([]string, len(srcCaseIDs))
+			for i := range srcCaseIDs {
+				dstCaseIDs[i] = newRecordID()
+			}
+			if err := q.CopyProblemVersionCases(ctx, sqlc.CopyProblemVersionCasesParams{
+				VersionID: newVersionID,
+				SourceIds: srcCaseIDs,
+				TargetIds: dstCaseIDs,
+			}); err != nil {
+				return err
+			}
+		}
+
+		maxOrdinal, err := q.GetMaxEdgeOrdinal(ctx, newVersionID)
+		if err != nil {
+			return err
+		}
+		if err := q.InsertProblemTestCase(ctx, sqlc.InsertProblemTestCaseParams{
+			ID:               newRecordID(),
+			ProblemVersionID: newVersionID,
+			Kind:             "edge",
+			Ordinal:          maxOrdinal + 1,
+			Input:            pgtype.Text{String: locked.Input, Valid: true},
+			Expected:         pgtype.Text{String: locked.ExpectedOutput, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if err := validateProblemCaseSize(ctx, q, newVersionID); err != nil {
+			return err
+		}
+
+		// 继承旧版本的已审核参考标程与静态渐进提示，保证新版本开箱支持 WA 诊断与 L1~L5 提示。
+		refs, err := q.ListProblemVersionReferences(ctx, prevVersionID)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			if _, err := q.InsertReferenceSolution(ctx, sqlc.InsertReferenceSolutionParams{
+				ID:               newRecordID(),
+				ProblemVersionID: newVersionID,
+				Kind:             ref.Kind,
+				Lang:             ref.Lang,
+				Code:             ref.Code,
+				Approved:         ref.Approved,
+			}); err != nil {
+				return err
+			}
+		}
+		if err := q.CopyProblemVersionHints(ctx, sqlc.CopyProblemVersionHintsParams{
+			TargetVersionID: newVersionID,
+			SourceVersionID: prevVersionID,
+		}); err != nil {
+			return err
+		}
+
+		if err := q.SetCurrentProblemVersion(ctx, sqlc.SetCurrentProblemVersionParams{
+			ID:               locked.ProblemID,
+			CurrentVersionID: pgtype.Text{String: newVersionID, Valid: true},
+		}); err != nil {
+			return err
+		}
+		verNum, err := q.GetProblemVersionNumber(ctx, newVersionID)
+		if err != nil {
+			return err
+		}
+		updated, err := q.UpdateHackCandidateStatus(ctx, sqlc.UpdateHackCandidateStatusParams{
+			ID:     id,
+			Status: "adopted",
+		})
+		if err != nil {
+			return err
+		}
+		newVersion = verNum
+		adopted = &biz.HackCandidate{
+			ID:               updated.ID,
+			ProblemSlug:      locked.Slug,
+			ProblemTitle:     locked.Title,
+			ProblemVersionID: updated.ProblemVersionID,
+			SubmissionID:     updated.SubmissionID,
+			Input:            updated.Input,
+			ExpectedOutput:   updated.ExpectedOutput,
+			ActualOutput:     updated.ActualOutput,
+			UserVerdict:      updated.UserVerdict,
+			Analysis:         updated.Analysis,
+			Status:           updated.Status,
+			CreatedAt:        updated.CreatedAt,
+			ReviewedAt:       timePtr(updated.ReviewedAt),
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return adopted, newVersion, nil
+}
+
+func (r *agentRepo) DismissHackCandidate(ctx context.Context, id string) (*biz.HackCandidate, error) {
+	var dismissed *biz.HackCandidate
+	err := pgx.BeginFunc(ctx, r.data.pool, func(tx pgx.Tx) error {
+		q := r.data.queries.WithTx(tx)
+		locked, err := q.LockHackCandidateForReview(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return biz.ErrHackCandidateNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if locked.Status != "pending" {
+			return biz.ErrHackCandidateInvalidState
+		}
+		updated, err := q.UpdateHackCandidateStatus(ctx, sqlc.UpdateHackCandidateStatusParams{
+			ID:     id,
+			Status: "dismissed",
+		})
+		if err != nil {
+			return err
+		}
+		dismissed = &biz.HackCandidate{
+			ID:               updated.ID,
+			ProblemSlug:      locked.Slug,
+			ProblemTitle:     locked.Title,
+			ProblemVersionID: updated.ProblemVersionID,
+			SubmissionID:     updated.SubmissionID,
+			Input:            updated.Input,
+			ExpectedOutput:   updated.ExpectedOutput,
+			ActualOutput:     updated.ActualOutput,
+			UserVerdict:      updated.UserVerdict,
+			Analysis:         updated.Analysis,
+			Status:           updated.Status,
+			CreatedAt:        updated.CreatedAt,
+			ReviewedAt:       timePtr(updated.ReviewedAt),
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return dismissed, nil
+}
+
 func referenceSolutionToBiz(row sqlc.GetApprovedReferenceSolutionRow) *biz.ReferenceSolution {
 	return &biz.ReferenceSolution{
 		ID:               row.ID,

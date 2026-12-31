@@ -19,9 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	InternalAgentCoreService_GetDiagnosisContext_FullMethodName = "/agent.v1.InternalAgentCoreService/GetDiagnosisContext"
-	InternalAgentCoreService_RecordLlmCall_FullMethodName       = "/agent.v1.InternalAgentCoreService/RecordLlmCall"
-	InternalAgentCoreService_GetHintContext_FullMethodName      = "/agent.v1.InternalAgentCoreService/GetHintContext"
+	InternalAgentCoreService_GetDiagnosisContext_FullMethodName       = "/agent.v1.InternalAgentCoreService/GetDiagnosisContext"
+	InternalAgentCoreService_RecordLlmCall_FullMethodName             = "/agent.v1.InternalAgentCoreService/RecordLlmCall"
+	InternalAgentCoreService_GetHintContext_FullMethodName            = "/agent.v1.InternalAgentCoreService/GetHintContext"
+	InternalAgentCoreService_GetHackReviewContext_FullMethodName      = "/agent.v1.InternalAgentCoreService/GetHackReviewContext"
+	InternalAgentCoreService_CreateHackCandidate_FullMethodName       = "/agent.v1.InternalAgentCoreService/CreateHackCandidate"
+	InternalAgentCoreService_ListAdminHackCandidates_FullMethodName   = "/agent.v1.InternalAgentCoreService/ListAdminHackCandidates"
+	InternalAgentCoreService_AdoptAdminHackCandidate_FullMethodName   = "/agent.v1.InternalAgentCoreService/AdoptAdminHackCandidate"
+	InternalAgentCoreService_DismissAdminHackCandidate_FullMethodName = "/agent.v1.InternalAgentCoreService/DismissAdminHackCandidate"
 )
 
 // InternalAgentCoreServiceClient is the client API for InternalAgentCoreService service.
@@ -36,6 +41,14 @@ type InternalAgentCoreServiceClient interface {
 	RecordLlmCall(ctx context.Context, in *RecordLlmCallRequest, opts ...grpc.CallOption) (*RecordLlmCallResponse, error)
 	// 读取渐进式提示（L1~L5）所需的已发布题目版本、预置提示、标程与最近失败提交上下文。
 	GetHintContext(ctx context.Context, in *GetHintContextRequest, opts ...grpc.CallOption) (*GetHintContextResponse, error)
+	// 按归属校验读取 AC 提交的 Hack 复核上下文与对应版本的已审核参考标程。
+	GetHackReviewContext(ctx context.Context, in *GetHackReviewContextRequest, opts ...grpc.CallOption) (*GetHackReviewContextResponse, error)
+	// 写入一条经 go-judge 沙箱实证复现差异的 Hack 候选用例。
+	CreateHackCandidate(ctx context.Context, in *CreateHackCandidateRequest, opts ...grpc.CallOption) (*CreateHackCandidateResponse, error)
+	// 供 api 管理员网关列出、采纳与忽略 Hack 候选用例。
+	ListAdminHackCandidates(ctx context.Context, in *ListAdminHackCandidatesRequest, opts ...grpc.CallOption) (*ListAdminHackCandidatesResponse, error)
+	AdoptAdminHackCandidate(ctx context.Context, in *AdoptAdminHackCandidateRequest, opts ...grpc.CallOption) (*AdoptAdminHackCandidateResponse, error)
+	DismissAdminHackCandidate(ctx context.Context, in *DismissAdminHackCandidateRequest, opts ...grpc.CallOption) (*DismissAdminHackCandidateResponse, error)
 }
 
 type internalAgentCoreServiceClient struct {
@@ -76,6 +89,56 @@ func (c *internalAgentCoreServiceClient) GetHintContext(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *internalAgentCoreServiceClient) GetHackReviewContext(ctx context.Context, in *GetHackReviewContextRequest, opts ...grpc.CallOption) (*GetHackReviewContextResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetHackReviewContextResponse)
+	err := c.cc.Invoke(ctx, InternalAgentCoreService_GetHackReviewContext_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalAgentCoreServiceClient) CreateHackCandidate(ctx context.Context, in *CreateHackCandidateRequest, opts ...grpc.CallOption) (*CreateHackCandidateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateHackCandidateResponse)
+	err := c.cc.Invoke(ctx, InternalAgentCoreService_CreateHackCandidate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalAgentCoreServiceClient) ListAdminHackCandidates(ctx context.Context, in *ListAdminHackCandidatesRequest, opts ...grpc.CallOption) (*ListAdminHackCandidatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAdminHackCandidatesResponse)
+	err := c.cc.Invoke(ctx, InternalAgentCoreService_ListAdminHackCandidates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalAgentCoreServiceClient) AdoptAdminHackCandidate(ctx context.Context, in *AdoptAdminHackCandidateRequest, opts ...grpc.CallOption) (*AdoptAdminHackCandidateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdoptAdminHackCandidateResponse)
+	err := c.cc.Invoke(ctx, InternalAgentCoreService_AdoptAdminHackCandidate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalAgentCoreServiceClient) DismissAdminHackCandidate(ctx context.Context, in *DismissAdminHackCandidateRequest, opts ...grpc.CallOption) (*DismissAdminHackCandidateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DismissAdminHackCandidateResponse)
+	err := c.cc.Invoke(ctx, InternalAgentCoreService_DismissAdminHackCandidate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalAgentCoreServiceServer is the server API for InternalAgentCoreService service.
 // All implementations must embed UnimplementedInternalAgentCoreServiceServer
 // for forward compatibility.
@@ -88,6 +151,14 @@ type InternalAgentCoreServiceServer interface {
 	RecordLlmCall(context.Context, *RecordLlmCallRequest) (*RecordLlmCallResponse, error)
 	// 读取渐进式提示（L1~L5）所需的已发布题目版本、预置提示、标程与最近失败提交上下文。
 	GetHintContext(context.Context, *GetHintContextRequest) (*GetHintContextResponse, error)
+	// 按归属校验读取 AC 提交的 Hack 复核上下文与对应版本的已审核参考标程。
+	GetHackReviewContext(context.Context, *GetHackReviewContextRequest) (*GetHackReviewContextResponse, error)
+	// 写入一条经 go-judge 沙箱实证复现差异的 Hack 候选用例。
+	CreateHackCandidate(context.Context, *CreateHackCandidateRequest) (*CreateHackCandidateResponse, error)
+	// 供 api 管理员网关列出、采纳与忽略 Hack 候选用例。
+	ListAdminHackCandidates(context.Context, *ListAdminHackCandidatesRequest) (*ListAdminHackCandidatesResponse, error)
+	AdoptAdminHackCandidate(context.Context, *AdoptAdminHackCandidateRequest) (*AdoptAdminHackCandidateResponse, error)
+	DismissAdminHackCandidate(context.Context, *DismissAdminHackCandidateRequest) (*DismissAdminHackCandidateResponse, error)
 	mustEmbedUnimplementedInternalAgentCoreServiceServer()
 }
 
@@ -106,6 +177,21 @@ func (UnimplementedInternalAgentCoreServiceServer) RecordLlmCall(context.Context
 }
 func (UnimplementedInternalAgentCoreServiceServer) GetHintContext(context.Context, *GetHintContextRequest) (*GetHintContextResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetHintContext not implemented")
+}
+func (UnimplementedInternalAgentCoreServiceServer) GetHackReviewContext(context.Context, *GetHackReviewContextRequest) (*GetHackReviewContextResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetHackReviewContext not implemented")
+}
+func (UnimplementedInternalAgentCoreServiceServer) CreateHackCandidate(context.Context, *CreateHackCandidateRequest) (*CreateHackCandidateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateHackCandidate not implemented")
+}
+func (UnimplementedInternalAgentCoreServiceServer) ListAdminHackCandidates(context.Context, *ListAdminHackCandidatesRequest) (*ListAdminHackCandidatesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAdminHackCandidates not implemented")
+}
+func (UnimplementedInternalAgentCoreServiceServer) AdoptAdminHackCandidate(context.Context, *AdoptAdminHackCandidateRequest) (*AdoptAdminHackCandidateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdoptAdminHackCandidate not implemented")
+}
+func (UnimplementedInternalAgentCoreServiceServer) DismissAdminHackCandidate(context.Context, *DismissAdminHackCandidateRequest) (*DismissAdminHackCandidateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DismissAdminHackCandidate not implemented")
 }
 func (UnimplementedInternalAgentCoreServiceServer) mustEmbedUnimplementedInternalAgentCoreServiceServer() {
 }
@@ -183,6 +269,96 @@ func _InternalAgentCoreService_GetHintContext_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalAgentCoreService_GetHackReviewContext_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetHackReviewContextRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAgentCoreServiceServer).GetHackReviewContext(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAgentCoreService_GetHackReviewContext_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAgentCoreServiceServer).GetHackReviewContext(ctx, req.(*GetHackReviewContextRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalAgentCoreService_CreateHackCandidate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateHackCandidateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAgentCoreServiceServer).CreateHackCandidate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAgentCoreService_CreateHackCandidate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAgentCoreServiceServer).CreateHackCandidate(ctx, req.(*CreateHackCandidateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalAgentCoreService_ListAdminHackCandidates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAdminHackCandidatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAgentCoreServiceServer).ListAdminHackCandidates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAgentCoreService_ListAdminHackCandidates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAgentCoreServiceServer).ListAdminHackCandidates(ctx, req.(*ListAdminHackCandidatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalAgentCoreService_AdoptAdminHackCandidate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdoptAdminHackCandidateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAgentCoreServiceServer).AdoptAdminHackCandidate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAgentCoreService_AdoptAdminHackCandidate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAgentCoreServiceServer).AdoptAdminHackCandidate(ctx, req.(*AdoptAdminHackCandidateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalAgentCoreService_DismissAdminHackCandidate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DismissAdminHackCandidateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalAgentCoreServiceServer).DismissAdminHackCandidate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalAgentCoreService_DismissAdminHackCandidate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalAgentCoreServiceServer).DismissAdminHackCandidate(ctx, req.(*DismissAdminHackCandidateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalAgentCoreService_ServiceDesc is the grpc.ServiceDesc for InternalAgentCoreService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -202,15 +378,36 @@ var InternalAgentCoreService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "GetHintContext",
 			Handler:    _InternalAgentCoreService_GetHintContext_Handler,
 		},
+		{
+			MethodName: "GetHackReviewContext",
+			Handler:    _InternalAgentCoreService_GetHackReviewContext_Handler,
+		},
+		{
+			MethodName: "CreateHackCandidate",
+			Handler:    _InternalAgentCoreService_CreateHackCandidate_Handler,
+		},
+		{
+			MethodName: "ListAdminHackCandidates",
+			Handler:    _InternalAgentCoreService_ListAdminHackCandidates_Handler,
+		},
+		{
+			MethodName: "AdoptAdminHackCandidate",
+			Handler:    _InternalAgentCoreService_AdoptAdminHackCandidate_Handler,
+		},
+		{
+			MethodName: "DismissAdminHackCandidate",
+			Handler:    _InternalAgentCoreService_DismissAdminHackCandidate_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "agent/v1/agent.proto",
 }
 
 const (
-	AgentService_DiagnoseWa_FullMethodName       = "/agent.v1.AgentService/DiagnoseWa"
-	AgentService_GetUserHintState_FullMethodName = "/agent.v1.AgentService/GetUserHintState"
-	AgentService_UnlockUserHint_FullMethodName   = "/agent.v1.AgentService/UnlockUserHint"
+	AgentService_DiagnoseWa_FullMethodName           = "/agent.v1.AgentService/DiagnoseWa"
+	AgentService_GetUserHintState_FullMethodName     = "/agent.v1.AgentService/GetUserHintState"
+	AgentService_UnlockUserHint_FullMethodName       = "/agent.v1.AgentService/UnlockUserHint"
+	AgentService_HackReviewSubmission_FullMethodName = "/agent.v1.AgentService/HackReviewSubmission"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -225,6 +422,8 @@ type AgentServiceClient interface {
 	GetUserHintState(ctx context.Context, in *GetUserHintStateRequest, opts ...grpc.CallOption) (*GetUserHintStateResponse, error)
 	// 按确定性状态机解锁或刷新 L1~L5 渐进式提示。
 	UnlockUserHint(ctx context.Context, in *UnlockUserHintRequest, opts ...grpc.CallOption) (*UnlockUserHintResponse, error)
+	// 对用户已 AC 的提交执行 LLM 边界/复杂度 Hack 复核与沙箱对拍验证。
+	HackReviewSubmission(ctx context.Context, in *HackReviewSubmissionRequest, opts ...grpc.CallOption) (*HackReviewSubmissionResponse, error)
 }
 
 type agentServiceClient struct {
@@ -274,6 +473,16 @@ func (c *agentServiceClient) UnlockUserHint(ctx context.Context, in *UnlockUserH
 	return out, nil
 }
 
+func (c *agentServiceClient) HackReviewSubmission(ctx context.Context, in *HackReviewSubmissionRequest, opts ...grpc.CallOption) (*HackReviewSubmissionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HackReviewSubmissionResponse)
+	err := c.cc.Invoke(ctx, AgentService_HackReviewSubmission_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServiceServer is the server API for AgentService service.
 // All implementations must embed UnimplementedAgentServiceServer
 // for forward compatibility.
@@ -286,6 +495,8 @@ type AgentServiceServer interface {
 	GetUserHintState(context.Context, *GetUserHintStateRequest) (*GetUserHintStateResponse, error)
 	// 按确定性状态机解锁或刷新 L1~L5 渐进式提示。
 	UnlockUserHint(context.Context, *UnlockUserHintRequest) (*UnlockUserHintResponse, error)
+	// 对用户已 AC 的提交执行 LLM 边界/复杂度 Hack 复核与沙箱对拍验证。
+	HackReviewSubmission(context.Context, *HackReviewSubmissionRequest) (*HackReviewSubmissionResponse, error)
 	mustEmbedUnimplementedAgentServiceServer()
 }
 
@@ -304,6 +515,9 @@ func (UnimplementedAgentServiceServer) GetUserHintState(context.Context, *GetUse
 }
 func (UnimplementedAgentServiceServer) UnlockUserHint(context.Context, *UnlockUserHintRequest) (*UnlockUserHintResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UnlockUserHint not implemented")
+}
+func (UnimplementedAgentServiceServer) HackReviewSubmission(context.Context, *HackReviewSubmissionRequest) (*HackReviewSubmissionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method HackReviewSubmission not implemented")
 }
 func (UnimplementedAgentServiceServer) mustEmbedUnimplementedAgentServiceServer() {}
 func (UnimplementedAgentServiceServer) testEmbeddedByValue()                      {}
@@ -373,6 +587,24 @@ func _AgentService_UnlockUserHint_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_HackReviewSubmission_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HackReviewSubmissionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).HackReviewSubmission(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_HackReviewSubmission_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).HackReviewSubmission(ctx, req.(*HackReviewSubmissionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentService_ServiceDesc is the grpc.ServiceDesc for AgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -387,6 +619,10 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UnlockUserHint",
 			Handler:    _AgentService_UnlockUserHint_Handler,
+		},
+		{
+			MethodName: "HackReviewSubmission",
+			Handler:    _AgentService_HackReviewSubmission_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

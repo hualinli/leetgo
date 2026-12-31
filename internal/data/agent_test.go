@@ -246,3 +246,123 @@ func TestProblemHintMigrationAndContextPostgres(t *testing.T) {
 		t.Fatalf("unexpected last failed submission: verdict=%q src=%q detail=%q", hc.LastFailedVerdict, hc.LastFailedSource, hc.LastFailedDetail)
 	}
 }
+
+func TestHackCandidateLifecyclePostgres(t *testing.T) {
+	dsn := isolatedTestDSN(t)
+	source, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.Migrate(22); err != nil {
+		t.Fatal(err)
+	}
+	d, cleanup, err := NewData(&conf.Data{Database: &conf.Data_Database{Driver: "postgres", Source: dsn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	// 验证 000023_hack_candidates 正反回滚幂等。
+	for _, version := range []uint{23, 22, 23} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatal(err)
+		}
+		var exists bool
+		if err := d.pool.QueryRow(t.Context(), "SELECT to_regclass('hack_candidate') IS NOT NULL").Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		want := version == 23
+		if exists != want {
+			t.Fatalf("version %d: hack_candidate exists=%t, want %t", version, exists, want)
+		}
+	}
+
+	ctx := t.Context()
+	user, err := NewUserRepo(d).CreateUser(ctx, &biz.User{Email: "hack-pg@example.com", Nickname: "hacker", PasswordHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := NewProblemRepo(d)
+	if _, err := problems.CreatePublished(ctx, biz.Problem{
+		Slug: "hack-demo", Title: "Hack 演示题", Difficulty: 2,
+		StatementMD: "求区间和", Modes: []string{"stdin_stdout"}, TimeLimitMS: 1000, MemoryLimitKB: 65536,
+		Samples: []biz.ProblemSample{{Input: "1\n2", ExpectedOutput: "2"}},
+	}, []string{"数组"}); err != nil {
+		t.Fatal(err)
+	}
+	subRepo := NewSubmissionRepo(d)
+	sub, jobID, err := subRepo.CreateSubmission(ctx, user.ID, biz.Submission{
+		Slug: "hack-demo", Language: "python", Mode: "stdin_stdout", Source: "print(2)\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := subRepo.ReportJudgeResult(ctx, biz.JudgeResult{JobID: jobID, State: "judged", Verdict: "AC"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.queries.InsertReferenceSolution(ctx, sqlc.InsertReferenceSolutionParams{
+		ID: newRecordID(), ProblemVersionID: sub.ProblemVersionID, Kind: "optimal", Lang: "python", Code: "print(input())\n", Approved: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.queries.UpsertProblemHint(ctx, sqlc.UpsertProblemHintParams{
+		ProblemVersionID: sub.ProblemVersionID, Level: 1, Content: "L1 提示",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	uc := biz.NewAgentUsecase(NewAgentRepo(d))
+	hcCtx, err := uc.GetHackReviewContext(ctx, user.ID, sub.ID)
+	if err != nil || hcCtx.Verdict != "AC" {
+		t.Fatalf("GetHackReviewContext: ctx=%+v err=%v", hcCtx, err)
+	}
+
+	cand1, err := uc.CreateHackCandidate(ctx, biz.CreateHackCandidateInput{
+		UserID: user.ID, SubmissionID: sub.ID,
+		Input: "1\n99", ExpectedOutput: "99", ActualOutput: "2", UserVerdict: "WA", Analysis: "硬编码输出 2",
+	})
+	if err != nil || cand1 == "" {
+		t.Fatalf("CreateHackCandidate 1: id=%q err=%v", cand1, err)
+	}
+	cand2, err := uc.CreateHackCandidate(ctx, biz.CreateHackCandidateInput{
+		UserID: user.ID, SubmissionID: sub.ID,
+		Input: "1\n-5", ExpectedOutput: "-5", ActualOutput: "2", UserVerdict: "WA", Analysis: "负数边界",
+	})
+	if err != nil || cand2 == "" {
+		t.Fatalf("CreateHackCandidate 2: id=%q err=%v", cand2, err)
+	}
+
+	pending, err := uc.ListHackCandidates(ctx, "pending", 20)
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("ListHackCandidates pending: len=%d err=%v", len(pending), err)
+	}
+
+	adopted, newVer, err := uc.AdoptHackCandidate(ctx, cand1)
+	if err != nil || adopted.Status != "adopted" || newVer != 2 {
+		t.Fatalf("AdoptHackCandidate: item=%+v newVer=%d err=%v", adopted, newVer, err)
+	}
+	// 重复采纳返回状态冲突。
+	if _, _, err := uc.AdoptHackCandidate(ctx, cand1); !errors.Is(err, biz.ErrHackCandidateInvalidState) {
+		t.Fatalf("re-adopt: got %v, want ErrHackCandidateInvalidState", err)
+	}
+
+	// 新版本必须继承参考标程与 L1 提示，且新增了 edge 用例。
+	hintCtx, err := uc.GetHintContext(ctx, user.ID, "hack-demo")
+	if err != nil || hintCtx.ProblemVersionID == sub.ProblemVersionID || hintCtx.PresetHints[1] != "L1 提示" || hintCtx.ReferenceSource == "" {
+		t.Fatalf("new version hint/ref inheritance failed: %+v err=%v", hintCtx, err)
+	}
+	cases, err := subRepo.ListProblemVersionTestCases(ctx, hintCtx.ProblemVersionID)
+	if err != nil || len(cases) != 2 || cases[1].Kind != "edge" || cases[1].Input != "1\n99" {
+		t.Fatalf("expected adopted edge case on v2, got %+v err=%v", cases, err)
+	}
+
+	dismissed, err := uc.DismissHackCandidate(ctx, cand2)
+	if err != nil || dismissed.Status != "dismissed" {
+		t.Fatalf("DismissHackCandidate: item=%+v err=%v", dismissed, err)
+	}
+}

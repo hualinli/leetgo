@@ -285,9 +285,35 @@ func (r *authoringRepo) PublishAuthoringJob(ctx context.Context, id, slugOverrid
 		if err != nil {
 			return err
 		}
-		modesJSON, err := encodeProblemModes([]string{"stdin_stdout"})
+		modes := []string{"stdin_stdout"}
+		hasDualMode := strings.TrimSpace(draft.Templates["python"]) != "" &&
+			strings.TrimSpace(draft.Templates["go"]) != "" &&
+			strings.TrimSpace(draft.Drivers["python"]) != "" &&
+			strings.TrimSpace(draft.Drivers["go"]) != ""
+		if hasDualMode {
+			modes = []string{"stdin_stdout", "function"}
+		}
+		modesJSON, err := encodeProblemModes(modes)
 		if err != nil {
 			return err
+		}
+		templatesJSON := []byte("{}")
+		driversJSON := []byte("{}")
+		if hasDualMode {
+			templatesJSON, err = json.Marshal(map[string]string{
+				"python": draft.Templates["python"],
+				"go":     draft.Templates["go"],
+			})
+			if err != nil {
+				return err
+			}
+			driversJSON, err = json.Marshal(map[string]string{
+				"python": draft.Drivers["python"],
+				"go":     draft.Drivers["go"],
+			})
+			if err != nil {
+				return err
+			}
 		}
 
 		problemID, versionID := newRecordID(), newRecordID()
@@ -307,8 +333,8 @@ func (r *authoringRepo) PublishAuthoringJob(ctx context.Context, id, slugOverrid
 			Modes:         modesJSON,
 			TimeLimitMs:   timeLimitMS,
 			MemoryLimitKb: memoryLimitKB,
-			Templates:     []byte("{}"),
-			Drivers:       []byte("{}"),
+			Templates:     templatesJSON,
+			Drivers:       driversJSON,
 		}); err != nil {
 			return err
 		}
@@ -344,6 +370,18 @@ func (r *authoringRepo) PublishAuthoringJob(ctx context.Context, id, slugOverrid
 				return err
 			}
 		}
+		if strings.TrimSpace(draft.OptimalPythonSource) != "" && draft.OptimalLanguage != "python" {
+			if _, err := queries.InsertReferenceSolution(ctx, sqlc.InsertReferenceSolutionParams{
+				ID:               newRecordID(),
+				ProblemVersionID: versionID,
+				Kind:             "optimal",
+				Lang:             "python",
+				Code:             draft.OptimalPythonSource,
+				Approved:         true,
+			}); err != nil {
+				return err
+			}
+		}
 		if strings.TrimSpace(draft.BruteSource) != "" && (draft.BruteLanguage == "go" || draft.BruteLanguage == "python") {
 			if _, err := queries.InsertReferenceSolution(ctx, sqlc.InsertReferenceSolutionParams{
 				ID:               newRecordID(),
@@ -354,6 +392,17 @@ func (r *authoringRepo) PublishAuthoringJob(ctx context.Context, id, slugOverrid
 				Approved:         true,
 			}); err != nil {
 				return err
+			}
+		}
+		for _, level := range []int32{1, 2, 4} {
+			if content := strings.TrimSpace(draft.Hints[level]); content != "" {
+				if err := queries.UpsertProblemHint(ctx, sqlc.UpsertProblemHintParams{
+					ProblemVersionID: versionID,
+					Level:            int16(level),
+					Content:          content,
+				}); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -375,7 +424,7 @@ func (r *authoringRepo) PublishAuthoringJob(ctx context.Context, id, slugOverrid
 			Title:         draft.Title,
 			Difficulty:    difficulty,
 			StatementMD:   draft.StatementMD,
-			Modes:         []string{"stdin_stdout"},
+			Modes:         modes,
 			TimeLimitMS:   timeLimitMS,
 			MemoryLimitKB: memoryLimitKB,
 			Samples:       draft.Samples,

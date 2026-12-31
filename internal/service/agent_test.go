@@ -12,6 +12,7 @@ import (
 )
 
 type stubAgentServiceRepo struct {
+	biz.AgentRepo
 	dc        *biz.DiagnosisContext
 	err       error
 	recorded  []biz.LLMCall

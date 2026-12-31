@@ -167,6 +167,80 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/agent.v1.CreateAuthoringPresetBatchResponse'
+    /v1/admin/hack-candidates:
+        get:
+            tags:
+                - HackCandidateService
+            description: 列出经沙箱实证复现差异的 Hack 候选用例。
+            operationId: HackCandidateService_ListHackCandidates
+            parameters:
+                - name: status
+                  in: query
+                  description: 可选筛选：pending、adopted、dismissed；留空返回全部。
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.ListHackCandidatesResponse'
+    /v1/admin/hack-candidates/{id}/adopt:
+        post:
+            tags:
+                - HackCandidateService
+            description: 采纳候选用例并发布新题目版本（自动追加为边界用例，历史提交保留原裁决）。
+            operationId: HackCandidateService_AdoptHackCandidate
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.AdoptHackCandidateRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.AdoptHackCandidateResponse'
+    /v1/admin/hack-candidates/{id}/dismiss:
+        post:
+            tags:
+                - HackCandidateService
+            description: 忽略该候选用例。
+            operationId: HackCandidateService_DismissHackCandidate
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.DismissHackCandidateRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.DismissHackCandidateResponse'
     /v1/admin/problems:
         get:
             tags:
@@ -601,6 +675,31 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/submission.v1.Submission'
+    /v1/submissions/{submissionId}/hack-review:
+        post:
+            tags:
+                - HackReviewService
+            description: 对用户已 AC 的提交发起 LLM 边界/复杂度 Hack 复核，并在 go-judge 沙箱中实证对拍。
+            operationId: HackReviewService_ReviewAcceptedSubmission
+            parameters:
+                - name: submissionId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/agent.v1.ReviewAcceptedSubmissionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/agent.v1.ReviewAcceptedSubmissionResponse'
     /v1/users/me:
         get:
             tags:
@@ -753,6 +852,19 @@ paths:
                                 $ref: '#/components/schemas/submission.v1.ListRecentPracticedProblemsResponse'
 components:
     schemas:
+        agent.v1.AdoptHackCandidateRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+        agent.v1.AdoptHackCandidateResponse:
+            type: object
+            properties:
+                candidate:
+                    $ref: '#/components/schemas/agent.v1.HackCandidate'
+                newProblemVersion:
+                    type: integer
+                    format: int32
         agent.v1.AuthoringDraft:
             type: object
             properties:
@@ -799,6 +911,34 @@ components:
                     type: string
                 contractJson:
                     type: string
+                modes:
+                    type: array
+                    items:
+                        type: string
+                    description: 支持的提交模式：["stdin_stdout"] 或 ["stdin_stdout", "function"]。
+                templates:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 核心代码模式各语言起始模板（python / go）。
+                drivers:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 核心代码模式各语言服务端驱动（python / go）。
+                optimalPythonSource:
+                    type: string
+                    description: 双语言最优 ACM 标程（Python，与 Go 最优解共同落库为 reference_solution）。
+                functionPythonSource:
+                    type: string
+                    description: 双模式 4 路验证通过的核心代码最优解（用于预览与审计）。
+                functionGoSource:
+                    type: string
+                hints:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: 静态渐进式提示（仅支持 L1/L2/L4，发布时自动落库 problem_hint）。
         agent.v1.AuthoringJob:
             type: object
             properties:
@@ -952,6 +1092,21 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/agent.v1.AuthoringStageLog'
+                generationMode:
+                    type: string
+                    description: oneshot 或 thorough。
+                dualModeVerified:
+                    type: boolean
+                    description: 双模式模板编译与 4 路沙箱对拍是否全部通过。
+                mutationTotal:
+                    type: integer
+                    description: 错解反测（Mutation Testing）统计。
+                    format: int32
+                mutationKilled:
+                    type: integer
+                    format: int32
+                mutationDetail:
+                    type: string
         agent.v1.AuthoringStageLog:
             type: object
             properties:
@@ -983,6 +1138,15 @@ components:
                 extraNotes:
                     type: string
                     description: 可选补充要求（如特定数据范围或边界考点，最多 2000 字）。
+                generationMode:
+                    type: string
+                    description: 生成模式：oneshot（1 次 LLM + 沙箱兜底，适合经典题）或 thorough（多阶段深度模式，默认）。
+                dualMode:
+                    type: boolean
+                    description: 是否生成 ACM + 核心代码双模式（含 Python/Go 模板与驱动并做 4 路沙箱校验）。
+                enableMutationTest:
+                    type: boolean
+                    description: 是否在 S4 后启用错解反测（Mutation Testing），主动补齐边界盲区。
         agent.v1.CreateAuthoringJobResponse:
             type: object
             properties:
@@ -1008,6 +1172,15 @@ components:
                 retryFailedOnly:
                     type: boolean
                     description: 仅重试当前最新任务为 failed/discarded 的预设题。
+                generationMode:
+                    type: string
+                    description: 预设题批量生成模式：默认 oneshot（可显式传 thorough）。
+                dualMode:
+                    type: boolean
+                    description: 是否生成双模式（ACM + 核心代码）。
+                enableMutationTest:
+                    type: boolean
+                    description: 是否启用错解反测。
         agent.v1.CreateAuthoringPresetBatchResponse:
             type: object
             properties:
@@ -1029,6 +1202,16 @@ components:
             properties:
                 job:
                     $ref: '#/components/schemas/agent.v1.AuthoringJob'
+        agent.v1.DismissHackCandidateRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+        agent.v1.DismissHackCandidateResponse:
+            type: object
+            properties:
+                candidate:
+                    $ref: '#/components/schemas/agent.v1.HackCandidate'
         agent.v1.GetAuthoringJobResponse:
             type: object
             properties:
@@ -1039,6 +1222,82 @@ components:
             properties:
                 state:
                     $ref: '#/components/schemas/agent.v1.ProblemHintState'
+        agent.v1.HackCandidate:
+            type: object
+            properties:
+                id:
+                    type: string
+                problemSlug:
+                    type: string
+                problemTitle:
+                    type: string
+                problemVersionId:
+                    type: string
+                submissionId:
+                    type: string
+                input:
+                    type: string
+                expectedOutput:
+                    type: string
+                actualOutput:
+                    type: string
+                userVerdict:
+                    type: string
+                analysis:
+                    type: string
+                status:
+                    type: string
+                    description: pending、adopted 或 dismissed。
+                createdAt:
+                    type: string
+                    format: date-time
+                reviewedAt:
+                    type: string
+                    format: date-time
+        agent.v1.HackCounterexample:
+            type: object
+            properties:
+                input:
+                    type: string
+                expected:
+                    type: string
+                actual:
+                    type: string
+                userStderr:
+                    type: string
+                truncated:
+                    type: boolean
+        agent.v1.HackReviewResult:
+            type: object
+            properties:
+                submissionId:
+                    type: string
+                problemVersionId:
+                    type: string
+                cached:
+                    type: boolean
+                    description: true 表示命中按 (problem_version_id, mode, lang, code_hash) 的 24h Redis 缓存。
+                hacked:
+                    type: boolean
+                    description: 仅当 go-judge 沙箱实证复现 WA/TLE/RE/MLE/OLE 时为 true；绝不由 LLM 口头判定。
+                verdict:
+                    type: string
+                    description: hacked=true 时为实际复现裁决（WA/TLE/RE/MLE/OLE）；hacked=false 时为 VERIFIED。
+                summary:
+                    type: string
+                complexityAnalysis:
+                    type: string
+                counterexample:
+                    $ref: '#/components/schemas/agent.v1.HackCounterexample'
+                candidateId:
+                    type: string
+                    description: 复现差异并写入管理员候选用例池后返回候选 ID。
+                trialsRun:
+                    type: integer
+                    format: int32
+                durationMs:
+                    type: integer
+                    format: int32
         agent.v1.HintItem:
             type: object
             properties:
@@ -1082,6 +1341,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/agent.v1.AuthoringPreset'
+        agent.v1.ListHackCandidatesResponse:
+            type: object
+            properties:
+                candidates:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/agent.v1.HackCandidate'
         agent.v1.ProblemHintState:
             type: object
             properties:
@@ -1125,6 +1391,16 @@ components:
                     $ref: '#/components/schemas/agent.v1.AuthoringJob'
                 problem:
                     $ref: '#/components/schemas/problem.v1.Problem'
+        agent.v1.ReviewAcceptedSubmissionRequest:
+            type: object
+            properties:
+                submissionId:
+                    type: string
+        agent.v1.ReviewAcceptedSubmissionResponse:
+            type: object
+            properties:
+                result:
+                    $ref: '#/components/schemas/agent.v1.HackReviewResult'
         agent.v1.UnlockProblemHintRequest:
             type: object
             properties:
@@ -1893,6 +2169,10 @@ tags:
     - name: AuthService
     - name: AuthoringService
       description: 管理员 AI 自动化出题公开契约（仅限 admin 角色，经 api 鉴权后转发至 core）。
+    - name: HackCandidateService
+      description: 管理员 Hack 候选用例池契约（仅限 admin 角色，由 api 网关转发至 core）。
+    - name: HackReviewService
+      description: 公开 AC 后一键 LLM Hack 复核契约（需登录，由 api 网关转发至内部 agent 服务）。
     - name: HintService
       description: 公开渐进式提示契约（需登录，由 api 校验身份后代理至内部 agent 服务）。
     - name: ProblemService

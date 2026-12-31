@@ -31,9 +31,15 @@ type CreateAuthoringJobRequest struct {
 	Difficulty v1.Difficulty `protobuf:"varint,2,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
 	Tags       []string      `protobuf:"bytes,3,rep,name=tags,proto3" json:"tags,omitempty"`
 	// 可选补充要求（如特定数据范围或边界考点，最多 2000 字）。
-	ExtraNotes    string `protobuf:"bytes,4,opt,name=extra_notes,json=extraNotes,proto3" json:"extra_notes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ExtraNotes string `protobuf:"bytes,4,opt,name=extra_notes,json=extraNotes,proto3" json:"extra_notes,omitempty"`
+	// 生成模式：oneshot（1 次 LLM + 沙箱兜底，适合经典题）或 thorough（多阶段深度模式，默认）。
+	GenerationMode string `protobuf:"bytes,5,opt,name=generation_mode,json=generationMode,proto3" json:"generation_mode,omitempty"`
+	// 是否生成 ACM + 核心代码双模式（含 Python/Go 模板与驱动并做 4 路沙箱校验）。
+	DualMode bool `protobuf:"varint,6,opt,name=dual_mode,json=dualMode,proto3" json:"dual_mode,omitempty"`
+	// 是否在 S4 后启用错解反测（Mutation Testing），主动补齐边界盲区。
+	EnableMutationTest bool `protobuf:"varint,7,opt,name=enable_mutation_test,json=enableMutationTest,proto3" json:"enable_mutation_test,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateAuthoringJobRequest) Reset() {
@@ -92,6 +98,27 @@ func (x *CreateAuthoringJobRequest) GetExtraNotes() string {
 		return x.ExtraNotes
 	}
 	return ""
+}
+
+func (x *CreateAuthoringJobRequest) GetGenerationMode() string {
+	if x != nil {
+		return x.GenerationMode
+	}
+	return ""
+}
+
+func (x *CreateAuthoringJobRequest) GetDualMode() bool {
+	if x != nil {
+		return x.DualMode
+	}
+	return false
+}
+
+func (x *CreateAuthoringJobRequest) GetEnableMutationTest() bool {
+	if x != nil {
+		return x.EnableMutationTest
+	}
+	return false
 }
 
 type CreateAuthoringJobResponse struct {
@@ -517,14 +544,17 @@ func (x *DiscardAuthoringJobResponse) GetJob() *AuthoringJob {
 }
 
 type CreateAdminAuthoringJobRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CreatedBy     string                 `protobuf:"bytes,1,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
-	Prompt        string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	Difficulty    v1.Difficulty          `protobuf:"varint,3,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
-	Tags          []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
-	ExtraNotes    string                 `protobuf:"bytes,5,opt,name=extra_notes,json=extraNotes,proto3" json:"extra_notes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	CreatedBy          string                 `protobuf:"bytes,1,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	Prompt             string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Difficulty         v1.Difficulty          `protobuf:"varint,3,opt,name=difficulty,proto3,enum=problem.v1.Difficulty" json:"difficulty,omitempty"`
+	Tags               []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
+	ExtraNotes         string                 `protobuf:"bytes,5,opt,name=extra_notes,json=extraNotes,proto3" json:"extra_notes,omitempty"`
+	GenerationMode     string                 `protobuf:"bytes,6,opt,name=generation_mode,json=generationMode,proto3" json:"generation_mode,omitempty"`
+	DualMode           bool                   `protobuf:"varint,7,opt,name=dual_mode,json=dualMode,proto3" json:"dual_mode,omitempty"`
+	EnableMutationTest bool                   `protobuf:"varint,8,opt,name=enable_mutation_test,json=enableMutationTest,proto3" json:"enable_mutation_test,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateAdminAuthoringJobRequest) Reset() {
@@ -590,6 +620,27 @@ func (x *CreateAdminAuthoringJobRequest) GetExtraNotes() string {
 		return x.ExtraNotes
 	}
 	return ""
+}
+
+func (x *CreateAdminAuthoringJobRequest) GetGenerationMode() string {
+	if x != nil {
+		return x.GenerationMode
+	}
+	return ""
+}
+
+func (x *CreateAdminAuthoringJobRequest) GetDualMode() bool {
+	if x != nil {
+		return x.DualMode
+	}
+	return false
+}
+
+func (x *CreateAdminAuthoringJobRequest) GetEnableMutationTest() bool {
+	if x != nil {
+		return x.EnableMutationTest
+	}
+	return false
 }
 
 type CreateAdminAuthoringJobResponse struct {
@@ -1719,8 +1770,21 @@ type AuthoringDraft struct {
 	BruteSource     string                 `protobuf:"bytes,14,opt,name=brute_source,json=bruteSource,proto3" json:"brute_source,omitempty"`
 	GeneratorSource string                 `protobuf:"bytes,15,opt,name=generator_source,json=generatorSource,proto3" json:"generator_source,omitempty"`
 	ContractJson    string                 `protobuf:"bytes,16,opt,name=contract_json,json=contractJson,proto3" json:"contract_json,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// 支持的提交模式：["stdin_stdout"] 或 ["stdin_stdout", "function"]。
+	Modes []string `protobuf:"bytes,17,rep,name=modes,proto3" json:"modes,omitempty"`
+	// 核心代码模式各语言起始模板（python / go）。
+	Templates map[string]string `protobuf:"bytes,18,rep,name=templates,proto3" json:"templates,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// 核心代码模式各语言服务端驱动（python / go）。
+	Drivers map[string]string `protobuf:"bytes,19,rep,name=drivers,proto3" json:"drivers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// 双语言最优 ACM 标程（Python，与 Go 最优解共同落库为 reference_solution）。
+	OptimalPythonSource string `protobuf:"bytes,20,opt,name=optimal_python_source,json=optimalPythonSource,proto3" json:"optimal_python_source,omitempty"`
+	// 双模式 4 路验证通过的核心代码最优解（用于预览与审计）。
+	FunctionPythonSource string `protobuf:"bytes,21,opt,name=function_python_source,json=functionPythonSource,proto3" json:"function_python_source,omitempty"`
+	FunctionGoSource     string `protobuf:"bytes,22,opt,name=function_go_source,json=functionGoSource,proto3" json:"function_go_source,omitempty"`
+	// 静态渐进式提示（仅支持 L1/L2/L4，发布时自动落库 problem_hint）。
+	Hints         map[int32]string `protobuf:"bytes,23,rep,name=hints,proto3" json:"hints,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AuthoringDraft) Reset() {
@@ -1865,6 +1929,55 @@ func (x *AuthoringDraft) GetContractJson() string {
 	return ""
 }
 
+func (x *AuthoringDraft) GetModes() []string {
+	if x != nil {
+		return x.Modes
+	}
+	return nil
+}
+
+func (x *AuthoringDraft) GetTemplates() map[string]string {
+	if x != nil {
+		return x.Templates
+	}
+	return nil
+}
+
+func (x *AuthoringDraft) GetDrivers() map[string]string {
+	if x != nil {
+		return x.Drivers
+	}
+	return nil
+}
+
+func (x *AuthoringDraft) GetOptimalPythonSource() string {
+	if x != nil {
+		return x.OptimalPythonSource
+	}
+	return ""
+}
+
+func (x *AuthoringDraft) GetFunctionPythonSource() string {
+	if x != nil {
+		return x.FunctionPythonSource
+	}
+	return ""
+}
+
+func (x *AuthoringDraft) GetFunctionGoSource() string {
+	if x != nil {
+		return x.FunctionGoSource
+	}
+	return ""
+}
+
+func (x *AuthoringDraft) GetHints() map[int32]string {
+	if x != nil {
+		return x.Hints
+	}
+	return nil
+}
+
 type AuthoringStageLog struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Stage         string                 `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`
@@ -1955,8 +2068,16 @@ type AuthoringReport struct {
 	TotalTokens       int32                  `protobuf:"varint,10,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
 	TotalDurationMs   int32                  `protobuf:"varint,11,opt,name=total_duration_ms,json=totalDurationMs,proto3" json:"total_duration_ms,omitempty"`
 	Stages            []*AuthoringStageLog   `protobuf:"bytes,12,rep,name=stages,proto3" json:"stages,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// oneshot 或 thorough。
+	GenerationMode string `protobuf:"bytes,13,opt,name=generation_mode,json=generationMode,proto3" json:"generation_mode,omitempty"`
+	// 双模式模板编译与 4 路沙箱对拍是否全部通过。
+	DualModeVerified bool `protobuf:"varint,14,opt,name=dual_mode_verified,json=dualModeVerified,proto3" json:"dual_mode_verified,omitempty"`
+	// 错解反测（Mutation Testing）统计。
+	MutationTotal  int32  `protobuf:"varint,15,opt,name=mutation_total,json=mutationTotal,proto3" json:"mutation_total,omitempty"`
+	MutationKilled int32  `protobuf:"varint,16,opt,name=mutation_killed,json=mutationKilled,proto3" json:"mutation_killed,omitempty"`
+	MutationDetail string `protobuf:"bytes,17,opt,name=mutation_detail,json=mutationDetail,proto3" json:"mutation_detail,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AuthoringReport) Reset() {
@@ -2071,6 +2192,41 @@ func (x *AuthoringReport) GetStages() []*AuthoringStageLog {
 		return x.Stages
 	}
 	return nil
+}
+
+func (x *AuthoringReport) GetGenerationMode() string {
+	if x != nil {
+		return x.GenerationMode
+	}
+	return ""
+}
+
+func (x *AuthoringReport) GetDualModeVerified() bool {
+	if x != nil {
+		return x.DualModeVerified
+	}
+	return false
+}
+
+func (x *AuthoringReport) GetMutationTotal() int32 {
+	if x != nil {
+		return x.MutationTotal
+	}
+	return 0
+}
+
+func (x *AuthoringReport) GetMutationKilled() int32 {
+	if x != nil {
+		return x.MutationKilled
+	}
+	return 0
+}
+
+func (x *AuthoringReport) GetMutationDetail() string {
+	if x != nil {
+		return x.MutationDetail
+	}
+	return ""
 }
 
 type AuthoringPreset struct {
@@ -2393,8 +2549,14 @@ type CreateAuthoringPresetBatchRequest struct {
 	IncludeExisting bool `protobuf:"varint,4,opt,name=include_existing,json=includeExisting,proto3" json:"include_existing,omitempty"`
 	// 仅重试当前最新任务为 failed/discarded 的预设题。
 	RetryFailedOnly bool `protobuf:"varint,5,opt,name=retry_failed_only,json=retryFailedOnly,proto3" json:"retry_failed_only,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// 预设题批量生成模式：默认 oneshot（可显式传 thorough）。
+	GenerationMode string `protobuf:"bytes,6,opt,name=generation_mode,json=generationMode,proto3" json:"generation_mode,omitempty"`
+	// 是否生成双模式（ACM + 核心代码）。
+	DualMode bool `protobuf:"varint,7,opt,name=dual_mode,json=dualMode,proto3" json:"dual_mode,omitempty"`
+	// 是否启用错解反测。
+	EnableMutationTest bool `protobuf:"varint,8,opt,name=enable_mutation_test,json=enableMutationTest,proto3" json:"enable_mutation_test,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateAuthoringPresetBatchRequest) Reset() {
@@ -2462,6 +2624,27 @@ func (x *CreateAuthoringPresetBatchRequest) GetRetryFailedOnly() bool {
 	return false
 }
 
+func (x *CreateAuthoringPresetBatchRequest) GetGenerationMode() string {
+	if x != nil {
+		return x.GenerationMode
+	}
+	return ""
+}
+
+func (x *CreateAuthoringPresetBatchRequest) GetDualMode() bool {
+	if x != nil {
+		return x.DualMode
+	}
+	return false
+}
+
+func (x *CreateAuthoringPresetBatchRequest) GetEnableMutationTest() bool {
+	if x != nil {
+		return x.EnableMutationTest
+	}
+	return false
+}
+
 type CreateAuthoringPresetBatchResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CreatedJobs   []*AuthoringJobSummary `protobuf:"bytes,1,rep,name=created_jobs,json=createdJobs,proto3" json:"created_jobs,omitempty"`
@@ -2515,15 +2698,18 @@ func (x *CreateAuthoringPresetBatchResponse) GetSkippedSlugs() []string {
 }
 
 type CreateAdminAuthoringPresetBatchRequest struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	CreatedBy       string                 `protobuf:"bytes,1,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
-	Slugs           []string               `protobuf:"bytes,2,rep,name=slugs,proto3" json:"slugs,omitempty"`
-	Category        string                 `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
-	All             bool                   `protobuf:"varint,4,opt,name=all,proto3" json:"all,omitempty"`
-	IncludeExisting bool                   `protobuf:"varint,5,opt,name=include_existing,json=includeExisting,proto3" json:"include_existing,omitempty"`
-	RetryFailedOnly bool                   `protobuf:"varint,6,opt,name=retry_failed_only,json=retryFailedOnly,proto3" json:"retry_failed_only,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	CreatedBy          string                 `protobuf:"bytes,1,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	Slugs              []string               `protobuf:"bytes,2,rep,name=slugs,proto3" json:"slugs,omitempty"`
+	Category           string                 `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
+	All                bool                   `protobuf:"varint,4,opt,name=all,proto3" json:"all,omitempty"`
+	IncludeExisting    bool                   `protobuf:"varint,5,opt,name=include_existing,json=includeExisting,proto3" json:"include_existing,omitempty"`
+	RetryFailedOnly    bool                   `protobuf:"varint,6,opt,name=retry_failed_only,json=retryFailedOnly,proto3" json:"retry_failed_only,omitempty"`
+	GenerationMode     string                 `protobuf:"bytes,7,opt,name=generation_mode,json=generationMode,proto3" json:"generation_mode,omitempty"`
+	DualMode           bool                   `protobuf:"varint,8,opt,name=dual_mode,json=dualMode,proto3" json:"dual_mode,omitempty"`
+	EnableMutationTest bool                   `protobuf:"varint,9,opt,name=enable_mutation_test,json=enableMutationTest,proto3" json:"enable_mutation_test,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateAdminAuthoringPresetBatchRequest) Reset() {
@@ -2598,6 +2784,27 @@ func (x *CreateAdminAuthoringPresetBatchRequest) GetRetryFailedOnly() bool {
 	return false
 }
 
+func (x *CreateAdminAuthoringPresetBatchRequest) GetGenerationMode() string {
+	if x != nil {
+		return x.GenerationMode
+	}
+	return ""
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetDualMode() bool {
+	if x != nil {
+		return x.DualMode
+	}
+	return false
+}
+
+func (x *CreateAdminAuthoringPresetBatchRequest) GetEnableMutationTest() bool {
+	if x != nil {
+		return x.EnableMutationTest
+	}
+	return false
+}
+
 type CreateAdminAuthoringPresetBatchResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CreatedJobs   []*AuthoringJobSummary `protobuf:"bytes,1,rep,name=created_jobs,json=createdJobs,proto3" json:"created_jobs,omitempty"`
@@ -2654,7 +2861,7 @@ var File_agent_v1_authoring_proto protoreflect.FileDescriptor
 
 const file_agent_v1_authoring_proto_rawDesc = "" +
 	"\n" +
-	"\x18agent/v1/authoring.proto\x12\bagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18problem/v1/problem.proto\"\xa0\x01\n" +
+	"\x18agent/v1/authoring.proto\x12\bagent.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18problem/v1/problem.proto\"\x98\x02\n" +
 	"\x19CreateAuthoringJobRequest\x12\x16\n" +
 	"\x06prompt\x18\x01 \x01(\tR\x06prompt\x126\n" +
 	"\n" +
@@ -2662,7 +2869,10 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"difficulty\x12\x12\n" +
 	"\x04tags\x18\x03 \x03(\tR\x04tags\x12\x1f\n" +
 	"\vextra_notes\x18\x04 \x01(\tR\n" +
-	"extraNotes\"F\n" +
+	"extraNotes\x12'\n" +
+	"\x0fgeneration_mode\x18\x05 \x01(\tR\x0egenerationMode\x12\x1b\n" +
+	"\tdual_mode\x18\x06 \x01(\bR\bdualMode\x120\n" +
+	"\x14enable_mutation_test\x18\a \x01(\bR\x12enableMutationTest\"F\n" +
 	"\x1aCreateAuthoringJobResponse\x12(\n" +
 	"\x03job\x18\x01 \x01(\v2\x16.agent.v1.AuthoringJobR\x03job\"H\n" +
 	"\x18ListAuthoringJobsRequest\x12\x16\n" +
@@ -2683,7 +2893,7 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"\x1aDiscardAuthoringJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"G\n" +
 	"\x1bDiscardAuthoringJobResponse\x12(\n" +
-	"\x03job\x18\x01 \x01(\v2\x16.agent.v1.AuthoringJobR\x03job\"\xc4\x01\n" +
+	"\x03job\x18\x01 \x01(\v2\x16.agent.v1.AuthoringJobR\x03job\"\xbc\x02\n" +
 	"\x1eCreateAdminAuthoringJobRequest\x12\x1d\n" +
 	"\n" +
 	"created_by\x18\x01 \x01(\tR\tcreatedBy\x12\x16\n" +
@@ -2693,7 +2903,10 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"difficulty\x12\x12\n" +
 	"\x04tags\x18\x04 \x03(\tR\x04tags\x12\x1f\n" +
 	"\vextra_notes\x18\x05 \x01(\tR\n" +
-	"extraNotes\"K\n" +
+	"extraNotes\x12'\n" +
+	"\x0fgeneration_mode\x18\x06 \x01(\tR\x0egenerationMode\x12\x1b\n" +
+	"\tdual_mode\x18\a \x01(\bR\bdualMode\x120\n" +
+	"\x14enable_mutation_test\x18\b \x01(\bR\x12enableMutationTest\"K\n" +
 	"\x1fCreateAdminAuthoringJobResponse\x12(\n" +
 	"\x03job\x18\x01 \x01(\v2\x16.agent.v1.AuthoringJobR\x03job\"M\n" +
 	"\x1dListAdminAuthoringJobsRequest\x12\x16\n" +
@@ -2788,7 +3001,7 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12;\n" +
 	"\vfinished_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"finishedAt\"\xf9\x04\n" +
+	"finishedAt\"\x9e\t\n" +
 	"\x0eAuthoringDraft\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x126\n" +
@@ -2809,14 +3022,31 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"\x0ebrute_language\x18\r \x01(\tR\rbruteLanguage\x12!\n" +
 	"\fbrute_source\x18\x0e \x01(\tR\vbruteSource\x12)\n" +
 	"\x10generator_source\x18\x0f \x01(\tR\x0fgeneratorSource\x12#\n" +
-	"\rcontract_json\x18\x10 \x01(\tR\fcontractJson\"\x90\x01\n" +
+	"\rcontract_json\x18\x10 \x01(\tR\fcontractJson\x12\x14\n" +
+	"\x05modes\x18\x11 \x03(\tR\x05modes\x12E\n" +
+	"\ttemplates\x18\x12 \x03(\v2'.agent.v1.AuthoringDraft.TemplatesEntryR\ttemplates\x12?\n" +
+	"\adrivers\x18\x13 \x03(\v2%.agent.v1.AuthoringDraft.DriversEntryR\adrivers\x122\n" +
+	"\x15optimal_python_source\x18\x14 \x01(\tR\x13optimalPythonSource\x124\n" +
+	"\x16function_python_source\x18\x15 \x01(\tR\x14functionPythonSource\x12,\n" +
+	"\x12function_go_source\x18\x16 \x01(\tR\x10functionGoSource\x129\n" +
+	"\x05hints\x18\x17 \x03(\v2#.agent.v1.AuthoringDraft.HintsEntryR\x05hints\x1a<\n" +
+	"\x0eTemplatesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
+	"\fDriversEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a8\n" +
+	"\n" +
+	"HintsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\x05R\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x90\x01\n" +
 	"\x11AuthoringStageLog\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x14\n" +
 	"\x05round\x18\x02 \x01(\x05R\x05round\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1f\n" +
 	"\vduration_ms\x18\x04 \x01(\x05R\n" +
 	"durationMs\x12\x16\n" +
-	"\x06detail\x18\x05 \x01(\tR\x06detail\"\x88\x04\n" +
+	"\x06detail\x18\x05 \x01(\tR\x06detail\"\xd8\x05\n" +
 	"\x0fAuthoringReport\x12\x1b\n" +
 	"\ts4_passed\x18\x01 \x01(\bR\bs4Passed\x12.\n" +
 	"\x13small_cases_matched\x18\x02 \x01(\x05R\x11smallCasesMatched\x12,\n" +
@@ -2830,7 +3060,12 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"\ftotal_tokens\x18\n" +
 	" \x01(\x05R\vtotalTokens\x12*\n" +
 	"\x11total_duration_ms\x18\v \x01(\x05R\x0ftotalDurationMs\x123\n" +
-	"\x06stages\x18\f \x03(\v2\x1b.agent.v1.AuthoringStageLogR\x06stages\"\x92\x03\n" +
+	"\x06stages\x18\f \x03(\v2\x1b.agent.v1.AuthoringStageLogR\x06stages\x12'\n" +
+	"\x0fgeneration_mode\x18\r \x01(\tR\x0egenerationMode\x12,\n" +
+	"\x12dual_mode_verified\x18\x0e \x01(\bR\x10dualModeVerified\x12%\n" +
+	"\x0emutation_total\x18\x0f \x01(\x05R\rmutationTotal\x12'\n" +
+	"\x0fmutation_killed\x18\x10 \x01(\x05R\x0emutationKilled\x12'\n" +
+	"\x0fmutation_detail\x18\x11 \x01(\tR\x0emutationDetail\"\x92\x03\n" +
 	"\x0fAuthoringPreset\x12\x12\n" +
 	"\x04rank\x18\x01 \x01(\x05R\x04rank\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x14\n" +
@@ -2855,16 +3090,19 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	" ListAdminAuthoringPresetsRequest\x12\x1a\n" +
 	"\bcategory\x18\x01 \x01(\tR\bcategory\"X\n" +
 	"!ListAdminAuthoringPresetsResponse\x123\n" +
-	"\apresets\x18\x01 \x03(\v2\x19.agent.v1.AuthoringPresetR\apresets\"\xbe\x01\n" +
+	"\apresets\x18\x01 \x03(\v2\x19.agent.v1.AuthoringPresetR\apresets\"\xb6\x02\n" +
 	"!CreateAuthoringPresetBatchRequest\x12\x14\n" +
 	"\x05slugs\x18\x01 \x03(\tR\x05slugs\x12\x1a\n" +
 	"\bcategory\x18\x02 \x01(\tR\bcategory\x12\x10\n" +
 	"\x03all\x18\x03 \x01(\bR\x03all\x12)\n" +
 	"\x10include_existing\x18\x04 \x01(\bR\x0fincludeExisting\x12*\n" +
-	"\x11retry_failed_only\x18\x05 \x01(\bR\x0fretryFailedOnly\"\x8b\x01\n" +
+	"\x11retry_failed_only\x18\x05 \x01(\bR\x0fretryFailedOnly\x12'\n" +
+	"\x0fgeneration_mode\x18\x06 \x01(\tR\x0egenerationMode\x12\x1b\n" +
+	"\tdual_mode\x18\a \x01(\bR\bdualMode\x120\n" +
+	"\x14enable_mutation_test\x18\b \x01(\bR\x12enableMutationTest\"\x8b\x01\n" +
 	"\"CreateAuthoringPresetBatchResponse\x12@\n" +
 	"\fcreated_jobs\x18\x01 \x03(\v2\x1d.agent.v1.AuthoringJobSummaryR\vcreatedJobs\x12#\n" +
-	"\rskipped_slugs\x18\x02 \x03(\tR\fskippedSlugs\"\xe2\x01\n" +
+	"\rskipped_slugs\x18\x02 \x03(\tR\fskippedSlugs\"\xda\x02\n" +
 	"&CreateAdminAuthoringPresetBatchRequest\x12\x1d\n" +
 	"\n" +
 	"created_by\x18\x01 \x01(\tR\tcreatedBy\x12\x14\n" +
@@ -2872,7 +3110,10 @@ const file_agent_v1_authoring_proto_rawDesc = "" +
 	"\bcategory\x18\x03 \x01(\tR\bcategory\x12\x10\n" +
 	"\x03all\x18\x04 \x01(\bR\x03all\x12)\n" +
 	"\x10include_existing\x18\x05 \x01(\bR\x0fincludeExisting\x12*\n" +
-	"\x11retry_failed_only\x18\x06 \x01(\bR\x0fretryFailedOnly\"\x90\x01\n" +
+	"\x11retry_failed_only\x18\x06 \x01(\bR\x0fretryFailedOnly\x12'\n" +
+	"\x0fgeneration_mode\x18\a \x01(\tR\x0egenerationMode\x12\x1b\n" +
+	"\tdual_mode\x18\b \x01(\bR\bdualMode\x120\n" +
+	"\x14enable_mutation_test\x18\t \x01(\bR\x12enableMutationTest\"\x90\x01\n" +
 	"'CreateAdminAuthoringPresetBatchResponse\x12@\n" +
 	"\fcreated_jobs\x18\x01 \x03(\v2\x1d.agent.v1.AuthoringJobSummaryR\vcreatedJobs\x12#\n" +
 	"\rskipped_slugs\x18\x02 \x03(\tR\fskippedSlugs2\xfb\a\n" +
@@ -2908,7 +3149,7 @@ func file_agent_v1_authoring_proto_rawDescGZIP() []byte {
 	return file_agent_v1_authoring_proto_rawDescData
 }
 
-var file_agent_v1_authoring_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_agent_v1_authoring_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_agent_v1_authoring_proto_goTypes = []any{
 	(*CreateAuthoringJobRequest)(nil),               // 0: agent.v1.CreateAuthoringJobRequest
 	(*CreateAuthoringJobResponse)(nil),              // 1: agent.v1.CreateAuthoringJobResponse
@@ -2950,90 +3191,96 @@ var file_agent_v1_authoring_proto_goTypes = []any{
 	(*CreateAuthoringPresetBatchResponse)(nil),      // 37: agent.v1.CreateAuthoringPresetBatchResponse
 	(*CreateAdminAuthoringPresetBatchRequest)(nil),  // 38: agent.v1.CreateAdminAuthoringPresetBatchRequest
 	(*CreateAdminAuthoringPresetBatchResponse)(nil), // 39: agent.v1.CreateAdminAuthoringPresetBatchResponse
-	(v1.Difficulty)(0),                              // 40: problem.v1.Difficulty
-	(*v1.Problem)(nil),                              // 41: problem.v1.Problem
-	(*timestamppb.Timestamp)(nil),                   // 42: google.protobuf.Timestamp
-	(*v1.Sample)(nil),                               // 43: problem.v1.Sample
+	nil,                           // 40: agent.v1.AuthoringDraft.TemplatesEntry
+	nil,                           // 41: agent.v1.AuthoringDraft.DriversEntry
+	nil,                           // 42: agent.v1.AuthoringDraft.HintsEntry
+	(v1.Difficulty)(0),            // 43: problem.v1.Difficulty
+	(*v1.Problem)(nil),            // 44: problem.v1.Problem
+	(*timestamppb.Timestamp)(nil), // 45: google.protobuf.Timestamp
+	(*v1.Sample)(nil),             // 46: problem.v1.Sample
 }
 var file_agent_v1_authoring_proto_depIdxs = []int32{
-	40, // 0: agent.v1.CreateAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
+	43, // 0: agent.v1.CreateAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
 	27, // 1: agent.v1.CreateAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	26, // 2: agent.v1.ListAuthoringJobsResponse.jobs:type_name -> agent.v1.AuthoringJobSummary
 	27, // 3: agent.v1.GetAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	27, // 4: agent.v1.PublishAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	41, // 5: agent.v1.PublishAuthoringJobResponse.problem:type_name -> problem.v1.Problem
+	44, // 5: agent.v1.PublishAuthoringJobResponse.problem:type_name -> problem.v1.Problem
 	27, // 6: agent.v1.DiscardAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	40, // 7: agent.v1.CreateAdminAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
+	43, // 7: agent.v1.CreateAdminAuthoringJobRequest.difficulty:type_name -> problem.v1.Difficulty
 	27, // 8: agent.v1.CreateAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	26, // 9: agent.v1.ListAdminAuthoringJobsResponse.jobs:type_name -> agent.v1.AuthoringJobSummary
 	27, // 10: agent.v1.GetAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	27, // 11: agent.v1.PublishAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	41, // 12: agent.v1.PublishAdminAuthoringJobResponse.problem:type_name -> problem.v1.Problem
+	44, // 12: agent.v1.PublishAdminAuthoringJobResponse.problem:type_name -> problem.v1.Problem
 	27, // 13: agent.v1.DiscardAdminAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	27, // 14: agent.v1.ClaimAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
 	30, // 15: agent.v1.UpdateAuthoringProgressRequest.report:type_name -> agent.v1.AuthoringReport
 	28, // 16: agent.v1.CompleteAuthoringJobRequest.draft:type_name -> agent.v1.AuthoringDraft
 	30, // 17: agent.v1.CompleteAuthoringJobRequest.report:type_name -> agent.v1.AuthoringReport
 	27, // 18: agent.v1.CompleteAuthoringJobResponse.job:type_name -> agent.v1.AuthoringJob
-	40, // 19: agent.v1.AuthoringJobSummary.difficulty:type_name -> problem.v1.Difficulty
-	42, // 20: agent.v1.AuthoringJobSummary.created_at:type_name -> google.protobuf.Timestamp
-	42, // 21: agent.v1.AuthoringJobSummary.updated_at:type_name -> google.protobuf.Timestamp
-	42, // 22: agent.v1.AuthoringJobSummary.finished_at:type_name -> google.protobuf.Timestamp
-	40, // 23: agent.v1.AuthoringJob.difficulty:type_name -> problem.v1.Difficulty
+	43, // 19: agent.v1.AuthoringJobSummary.difficulty:type_name -> problem.v1.Difficulty
+	45, // 20: agent.v1.AuthoringJobSummary.created_at:type_name -> google.protobuf.Timestamp
+	45, // 21: agent.v1.AuthoringJobSummary.updated_at:type_name -> google.protobuf.Timestamp
+	45, // 22: agent.v1.AuthoringJobSummary.finished_at:type_name -> google.protobuf.Timestamp
+	43, // 23: agent.v1.AuthoringJob.difficulty:type_name -> problem.v1.Difficulty
 	28, // 24: agent.v1.AuthoringJob.draft:type_name -> agent.v1.AuthoringDraft
 	30, // 25: agent.v1.AuthoringJob.report:type_name -> agent.v1.AuthoringReport
-	42, // 26: agent.v1.AuthoringJob.created_at:type_name -> google.protobuf.Timestamp
-	42, // 27: agent.v1.AuthoringJob.updated_at:type_name -> google.protobuf.Timestamp
-	42, // 28: agent.v1.AuthoringJob.finished_at:type_name -> google.protobuf.Timestamp
-	40, // 29: agent.v1.AuthoringDraft.difficulty:type_name -> problem.v1.Difficulty
-	43, // 30: agent.v1.AuthoringDraft.samples:type_name -> problem.v1.Sample
-	43, // 31: agent.v1.AuthoringDraft.hidden_cases:type_name -> problem.v1.Sample
-	43, // 32: agent.v1.AuthoringDraft.edge_cases:type_name -> problem.v1.Sample
-	29, // 33: agent.v1.AuthoringReport.stages:type_name -> agent.v1.AuthoringStageLog
-	40, // 34: agent.v1.AuthoringPreset.difficulty:type_name -> problem.v1.Difficulty
-	31, // 35: agent.v1.ListAuthoringPresetsResponse.presets:type_name -> agent.v1.AuthoringPreset
-	31, // 36: agent.v1.ListAdminAuthoringPresetsResponse.presets:type_name -> agent.v1.AuthoringPreset
-	26, // 37: agent.v1.CreateAuthoringPresetBatchResponse.created_jobs:type_name -> agent.v1.AuthoringJobSummary
-	26, // 38: agent.v1.CreateAdminAuthoringPresetBatchResponse.created_jobs:type_name -> agent.v1.AuthoringJobSummary
-	0,  // 39: agent.v1.AuthoringService.CreateAuthoringJob:input_type -> agent.v1.CreateAuthoringJobRequest
-	2,  // 40: agent.v1.AuthoringService.ListAuthoringJobs:input_type -> agent.v1.ListAuthoringJobsRequest
-	4,  // 41: agent.v1.AuthoringService.GetAuthoringJob:input_type -> agent.v1.GetAuthoringJobRequest
-	6,  // 42: agent.v1.AuthoringService.PublishAuthoringJob:input_type -> agent.v1.PublishAuthoringJobRequest
-	8,  // 43: agent.v1.AuthoringService.DiscardAuthoringJob:input_type -> agent.v1.DiscardAuthoringJobRequest
-	32, // 44: agent.v1.AuthoringService.ListAuthoringPresets:input_type -> agent.v1.ListAuthoringPresetsRequest
-	36, // 45: agent.v1.AuthoringService.CreateAuthoringPresetBatch:input_type -> agent.v1.CreateAuthoringPresetBatchRequest
-	10, // 46: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:input_type -> agent.v1.CreateAdminAuthoringJobRequest
-	12, // 47: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:input_type -> agent.v1.ListAdminAuthoringJobsRequest
-	14, // 48: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:input_type -> agent.v1.GetAdminAuthoringJobRequest
-	16, // 49: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:input_type -> agent.v1.PublishAdminAuthoringJobRequest
-	18, // 50: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:input_type -> agent.v1.DiscardAdminAuthoringJobRequest
-	34, // 51: agent.v1.InternalAuthoringService.ListAdminAuthoringPresets:input_type -> agent.v1.ListAdminAuthoringPresetsRequest
-	38, // 52: agent.v1.InternalAuthoringService.CreateAdminAuthoringPresetBatch:input_type -> agent.v1.CreateAdminAuthoringPresetBatchRequest
-	20, // 53: agent.v1.InternalAuthoringService.ClaimAuthoringJob:input_type -> agent.v1.ClaimAuthoringJobRequest
-	22, // 54: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:input_type -> agent.v1.UpdateAuthoringProgressRequest
-	24, // 55: agent.v1.InternalAuthoringService.CompleteAuthoringJob:input_type -> agent.v1.CompleteAuthoringJobRequest
-	1,  // 56: agent.v1.AuthoringService.CreateAuthoringJob:output_type -> agent.v1.CreateAuthoringJobResponse
-	3,  // 57: agent.v1.AuthoringService.ListAuthoringJobs:output_type -> agent.v1.ListAuthoringJobsResponse
-	5,  // 58: agent.v1.AuthoringService.GetAuthoringJob:output_type -> agent.v1.GetAuthoringJobResponse
-	7,  // 59: agent.v1.AuthoringService.PublishAuthoringJob:output_type -> agent.v1.PublishAuthoringJobResponse
-	9,  // 60: agent.v1.AuthoringService.DiscardAuthoringJob:output_type -> agent.v1.DiscardAuthoringJobResponse
-	33, // 61: agent.v1.AuthoringService.ListAuthoringPresets:output_type -> agent.v1.ListAuthoringPresetsResponse
-	37, // 62: agent.v1.AuthoringService.CreateAuthoringPresetBatch:output_type -> agent.v1.CreateAuthoringPresetBatchResponse
-	11, // 63: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:output_type -> agent.v1.CreateAdminAuthoringJobResponse
-	13, // 64: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:output_type -> agent.v1.ListAdminAuthoringJobsResponse
-	15, // 65: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:output_type -> agent.v1.GetAdminAuthoringJobResponse
-	17, // 66: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:output_type -> agent.v1.PublishAdminAuthoringJobResponse
-	19, // 67: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:output_type -> agent.v1.DiscardAdminAuthoringJobResponse
-	35, // 68: agent.v1.InternalAuthoringService.ListAdminAuthoringPresets:output_type -> agent.v1.ListAdminAuthoringPresetsResponse
-	39, // 69: agent.v1.InternalAuthoringService.CreateAdminAuthoringPresetBatch:output_type -> agent.v1.CreateAdminAuthoringPresetBatchResponse
-	21, // 70: agent.v1.InternalAuthoringService.ClaimAuthoringJob:output_type -> agent.v1.ClaimAuthoringJobResponse
-	23, // 71: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:output_type -> agent.v1.UpdateAuthoringProgressResponse
-	25, // 72: agent.v1.InternalAuthoringService.CompleteAuthoringJob:output_type -> agent.v1.CompleteAuthoringJobResponse
-	56, // [56:73] is the sub-list for method output_type
-	39, // [39:56] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	45, // 26: agent.v1.AuthoringJob.created_at:type_name -> google.protobuf.Timestamp
+	45, // 27: agent.v1.AuthoringJob.updated_at:type_name -> google.protobuf.Timestamp
+	45, // 28: agent.v1.AuthoringJob.finished_at:type_name -> google.protobuf.Timestamp
+	43, // 29: agent.v1.AuthoringDraft.difficulty:type_name -> problem.v1.Difficulty
+	46, // 30: agent.v1.AuthoringDraft.samples:type_name -> problem.v1.Sample
+	46, // 31: agent.v1.AuthoringDraft.hidden_cases:type_name -> problem.v1.Sample
+	46, // 32: agent.v1.AuthoringDraft.edge_cases:type_name -> problem.v1.Sample
+	40, // 33: agent.v1.AuthoringDraft.templates:type_name -> agent.v1.AuthoringDraft.TemplatesEntry
+	41, // 34: agent.v1.AuthoringDraft.drivers:type_name -> agent.v1.AuthoringDraft.DriversEntry
+	42, // 35: agent.v1.AuthoringDraft.hints:type_name -> agent.v1.AuthoringDraft.HintsEntry
+	29, // 36: agent.v1.AuthoringReport.stages:type_name -> agent.v1.AuthoringStageLog
+	43, // 37: agent.v1.AuthoringPreset.difficulty:type_name -> problem.v1.Difficulty
+	31, // 38: agent.v1.ListAuthoringPresetsResponse.presets:type_name -> agent.v1.AuthoringPreset
+	31, // 39: agent.v1.ListAdminAuthoringPresetsResponse.presets:type_name -> agent.v1.AuthoringPreset
+	26, // 40: agent.v1.CreateAuthoringPresetBatchResponse.created_jobs:type_name -> agent.v1.AuthoringJobSummary
+	26, // 41: agent.v1.CreateAdminAuthoringPresetBatchResponse.created_jobs:type_name -> agent.v1.AuthoringJobSummary
+	0,  // 42: agent.v1.AuthoringService.CreateAuthoringJob:input_type -> agent.v1.CreateAuthoringJobRequest
+	2,  // 43: agent.v1.AuthoringService.ListAuthoringJobs:input_type -> agent.v1.ListAuthoringJobsRequest
+	4,  // 44: agent.v1.AuthoringService.GetAuthoringJob:input_type -> agent.v1.GetAuthoringJobRequest
+	6,  // 45: agent.v1.AuthoringService.PublishAuthoringJob:input_type -> agent.v1.PublishAuthoringJobRequest
+	8,  // 46: agent.v1.AuthoringService.DiscardAuthoringJob:input_type -> agent.v1.DiscardAuthoringJobRequest
+	32, // 47: agent.v1.AuthoringService.ListAuthoringPresets:input_type -> agent.v1.ListAuthoringPresetsRequest
+	36, // 48: agent.v1.AuthoringService.CreateAuthoringPresetBatch:input_type -> agent.v1.CreateAuthoringPresetBatchRequest
+	10, // 49: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:input_type -> agent.v1.CreateAdminAuthoringJobRequest
+	12, // 50: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:input_type -> agent.v1.ListAdminAuthoringJobsRequest
+	14, // 51: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:input_type -> agent.v1.GetAdminAuthoringJobRequest
+	16, // 52: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:input_type -> agent.v1.PublishAdminAuthoringJobRequest
+	18, // 53: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:input_type -> agent.v1.DiscardAdminAuthoringJobRequest
+	34, // 54: agent.v1.InternalAuthoringService.ListAdminAuthoringPresets:input_type -> agent.v1.ListAdminAuthoringPresetsRequest
+	38, // 55: agent.v1.InternalAuthoringService.CreateAdminAuthoringPresetBatch:input_type -> agent.v1.CreateAdminAuthoringPresetBatchRequest
+	20, // 56: agent.v1.InternalAuthoringService.ClaimAuthoringJob:input_type -> agent.v1.ClaimAuthoringJobRequest
+	22, // 57: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:input_type -> agent.v1.UpdateAuthoringProgressRequest
+	24, // 58: agent.v1.InternalAuthoringService.CompleteAuthoringJob:input_type -> agent.v1.CompleteAuthoringJobRequest
+	1,  // 59: agent.v1.AuthoringService.CreateAuthoringJob:output_type -> agent.v1.CreateAuthoringJobResponse
+	3,  // 60: agent.v1.AuthoringService.ListAuthoringJobs:output_type -> agent.v1.ListAuthoringJobsResponse
+	5,  // 61: agent.v1.AuthoringService.GetAuthoringJob:output_type -> agent.v1.GetAuthoringJobResponse
+	7,  // 62: agent.v1.AuthoringService.PublishAuthoringJob:output_type -> agent.v1.PublishAuthoringJobResponse
+	9,  // 63: agent.v1.AuthoringService.DiscardAuthoringJob:output_type -> agent.v1.DiscardAuthoringJobResponse
+	33, // 64: agent.v1.AuthoringService.ListAuthoringPresets:output_type -> agent.v1.ListAuthoringPresetsResponse
+	37, // 65: agent.v1.AuthoringService.CreateAuthoringPresetBatch:output_type -> agent.v1.CreateAuthoringPresetBatchResponse
+	11, // 66: agent.v1.InternalAuthoringService.CreateAdminAuthoringJob:output_type -> agent.v1.CreateAdminAuthoringJobResponse
+	13, // 67: agent.v1.InternalAuthoringService.ListAdminAuthoringJobs:output_type -> agent.v1.ListAdminAuthoringJobsResponse
+	15, // 68: agent.v1.InternalAuthoringService.GetAdminAuthoringJob:output_type -> agent.v1.GetAdminAuthoringJobResponse
+	17, // 69: agent.v1.InternalAuthoringService.PublishAdminAuthoringJob:output_type -> agent.v1.PublishAdminAuthoringJobResponse
+	19, // 70: agent.v1.InternalAuthoringService.DiscardAdminAuthoringJob:output_type -> agent.v1.DiscardAdminAuthoringJobResponse
+	35, // 71: agent.v1.InternalAuthoringService.ListAdminAuthoringPresets:output_type -> agent.v1.ListAdminAuthoringPresetsResponse
+	39, // 72: agent.v1.InternalAuthoringService.CreateAdminAuthoringPresetBatch:output_type -> agent.v1.CreateAdminAuthoringPresetBatchResponse
+	21, // 73: agent.v1.InternalAuthoringService.ClaimAuthoringJob:output_type -> agent.v1.ClaimAuthoringJobResponse
+	23, // 74: agent.v1.InternalAuthoringService.UpdateAuthoringProgress:output_type -> agent.v1.UpdateAuthoringProgressResponse
+	25, // 75: agent.v1.InternalAuthoringService.CompleteAuthoringJob:output_type -> agent.v1.CompleteAuthoringJobResponse
+	59, // [59:76] is the sub-list for method output_type
+	42, // [42:59] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_authoring_proto_init() }
@@ -3047,7 +3294,7 @@ func file_agent_v1_authoring_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_authoring_proto_rawDesc), len(file_agent_v1_authoring_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   40,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

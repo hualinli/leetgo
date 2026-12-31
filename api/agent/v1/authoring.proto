@@ -79,6 +79,12 @@ message CreateAuthoringJobRequest {
   repeated string tags = 3;
   // 可选补充要求（如特定数据范围或边界考点，最多 2000 字）。
   string extra_notes = 4;
+  // 生成模式：oneshot（1 次 LLM + 沙箱兜底，适合经典题）或 thorough（多阶段深度模式，默认）。
+  string generation_mode = 5;
+  // 是否生成 ACM + 核心代码双模式（含 Python/Go 模板与驱动并做 4 路沙箱校验）。
+  bool dual_mode = 6;
+  // 是否在 S4 后启用错解反测（Mutation Testing），主动补齐边界盲区。
+  bool enable_mutation_test = 7;
 }
 
 message CreateAuthoringJobResponse {
@@ -128,6 +134,9 @@ message CreateAdminAuthoringJobRequest {
   problem.v1.Difficulty difficulty = 3;
   repeated string tags = 4;
   string extra_notes = 5;
+  string generation_mode = 6;
+  bool dual_mode = 7;
+  bool enable_mutation_test = 8;
 }
 
 message CreateAdminAuthoringJobResponse {
@@ -261,6 +270,19 @@ message AuthoringDraft {
   string brute_source = 14;
   string generator_source = 15;
   string contract_json = 16;
+  // 支持的提交模式：["stdin_stdout"] 或 ["stdin_stdout", "function"]。
+  repeated string modes = 17;
+  // 核心代码模式各语言起始模板（python / go）。
+  map<string, string> templates = 18;
+  // 核心代码模式各语言服务端驱动（python / go）。
+  map<string, string> drivers = 19;
+  // 双语言最优 ACM 标程（Python，与 Go 最优解共同落库为 reference_solution）。
+  string optimal_python_source = 20;
+  // 双模式 4 路验证通过的核心代码最优解（用于预览与审计）。
+  string function_python_source = 21;
+  string function_go_source = 22;
+  // 静态渐进式提示（仅支持 L1/L2/L4，发布时自动落库 problem_hint）。
+  map<int32, string> hints = 23;
 }
 
 message AuthoringStageLog {
@@ -284,6 +306,14 @@ message AuthoringReport {
   int32 total_tokens = 10;
   int32 total_duration_ms = 11;
   repeated AuthoringStageLog stages = 12;
+  // oneshot 或 thorough。
+  string generation_mode = 13;
+  // 双模式模板编译与 4 路沙箱对拍是否全部通过。
+  bool dual_mode_verified = 14;
+  // 错解反测（Mutation Testing）统计。
+  int32 mutation_total = 15;
+  int32 mutation_killed = 16;
+  string mutation_detail = 17;
 }
 
 message AuthoringPreset {
@@ -328,6 +358,12 @@ message CreateAuthoringPresetBatchRequest {
   bool include_existing = 4;
   // 仅重试当前最新任务为 failed/discarded 的预设题。
   bool retry_failed_only = 5;
+  // 预设题批量生成模式：默认 oneshot（可显式传 thorough）。
+  string generation_mode = 6;
+  // 是否生成双模式（ACM + 核心代码）。
+  bool dual_mode = 7;
+  // 是否启用错解反测。
+  bool enable_mutation_test = 8;
 }
 
 message CreateAuthoringPresetBatchResponse {
@@ -342,6 +378,9 @@ message CreateAdminAuthoringPresetBatchRequest {
   bool all = 4;
   bool include_existing = 5;
   bool retry_failed_only = 6;
+  string generation_mode = 7;
+  bool dual_mode = 8;
+  bool enable_mutation_test = 9;
 }
 
 message CreateAdminAuthoringPresetBatchResponse {

@@ -25,11 +25,14 @@ func (s *AuthoringCoreService) CreateAdminAuthoringJob(ctx context.Context, req 
 		return nil, biz.ErrUserInvalidArgument
 	}
 	job, err := s.usecase.CreateJob(ctx, biz.CreateAuthoringJobInput{
-		CreatedBy:  createdBy,
-		Prompt:     req.GetPrompt(),
-		Difficulty: int16(req.GetDifficulty()),
-		Tags:       req.GetTags(),
-		ExtraNotes: req.GetExtraNotes(),
+		CreatedBy:          createdBy,
+		Prompt:             req.GetPrompt(),
+		Difficulty:         int16(req.GetDifficulty()),
+		Tags:               req.GetTags(),
+		ExtraNotes:         req.GetExtraNotes(),
+		GenerationMode:     req.GetGenerationMode(),
+		DualMode:           req.GetDualMode(),
+		EnableMutationTest: req.GetEnableMutationTest(),
 	})
 	if err != nil {
 		return nil, err
@@ -119,12 +122,15 @@ func (s *AuthoringCoreService) CreateAdminAuthoringPresetBatch(ctx context.Conte
 		return nil, biz.ErrUserInvalidArgument
 	}
 	res, err := s.usecase.CreatePresetBatch(ctx, biz.CreatePresetBatchInput{
-		CreatedBy:       createdBy,
-		Slugs:           req.GetSlugs(),
-		Category:        req.GetCategory(),
-		All:             req.GetAll(),
-		IncludeExisting: req.GetIncludeExisting(),
-		RetryFailedOnly: req.GetRetryFailedOnly(),
+		CreatedBy:          createdBy,
+		Slugs:              req.GetSlugs(),
+		Category:           req.GetCategory(),
+		All:                req.GetAll(),
+		IncludeExisting:    req.GetIncludeExisting(),
+		RetryFailedOnly:    req.GetRetryFailedOnly(),
+		GenerationMode:     req.GetGenerationMode(),
+		DualMode:           req.GetDualMode(),
+		EnableMutationTest: req.GetEnableMutationTest(),
 	})
 	if err != nil {
 		return nil, err
@@ -191,22 +197,29 @@ func convertAuthoringDraft(pb *agentv1.AuthoringDraft) *biz.AuthoringDraft {
 		return nil
 	}
 	return &biz.AuthoringDraft{
-		Slug:            pb.GetSlug(),
-		Title:           pb.GetTitle(),
-		Difficulty:      int16(pb.GetDifficulty()),
-		Tags:            pb.GetTags(),
-		StatementMD:     pb.GetStatementMd(),
-		TimeLimitMS:     pb.GetTimeLimitMs(),
-		MemoryLimitKB:   pb.GetMemoryLimitKb(),
-		Samples:         convertProtoSamples(pb.GetSamples()),
-		HiddenCases:     convertProtoSamples(pb.GetHiddenCases()),
-		EdgeCases:       convertProtoSamples(pb.GetEdgeCases()),
-		OptimalLanguage: pb.GetOptimalLanguage(),
-		OptimalSource:   pb.GetOptimalSource(),
-		BruteLanguage:   pb.GetBruteLanguage(),
-		BruteSource:     pb.GetBruteSource(),
-		GeneratorSource: pb.GetGeneratorSource(),
-		ContractJSON:    pb.GetContractJson(),
+		Slug:                 pb.GetSlug(),
+		Title:                pb.GetTitle(),
+		Difficulty:           int16(pb.GetDifficulty()),
+		Tags:                 pb.GetTags(),
+		StatementMD:          pb.GetStatementMd(),
+		TimeLimitMS:          pb.GetTimeLimitMs(),
+		MemoryLimitKB:        pb.GetMemoryLimitKb(),
+		Samples:              convertProtoSamples(pb.GetSamples()),
+		HiddenCases:          convertProtoSamples(pb.GetHiddenCases()),
+		EdgeCases:            convertProtoSamples(pb.GetEdgeCases()),
+		OptimalLanguage:      pb.GetOptimalLanguage(),
+		OptimalSource:        pb.GetOptimalSource(),
+		BruteLanguage:        pb.GetBruteLanguage(),
+		BruteSource:          pb.GetBruteSource(),
+		GeneratorSource:      pb.GetGeneratorSource(),
+		ContractJSON:         pb.GetContractJson(),
+		Modes:                pb.GetModes(),
+		Templates:            pb.GetTemplates(),
+		Drivers:              pb.GetDrivers(),
+		OptimalPythonSource:  pb.GetOptimalPythonSource(),
+		FunctionPythonSource: pb.GetFunctionPythonSource(),
+		FunctionGoSource:     pb.GetFunctionGoSource(),
+		Hints:                pb.GetHints(),
 	}
 }
 
@@ -248,6 +261,11 @@ func convertAuthoringReport(pb *agentv1.AuthoringReport) *biz.AuthoringReport {
 		TotalTokens:       pb.GetTotalTokens(),
 		TotalDurationMS:   pb.GetTotalDurationMs(),
 		Stages:            stages,
+		GenerationMode:    pb.GetGenerationMode(),
+		DualModeVerified:  pb.GetDualModeVerified(),
+		MutationTotal:     pb.GetMutationTotal(),
+		MutationKilled:    pb.GetMutationKilled(),
+		MutationDetail:    pb.GetMutationDetail(),
 	}
 }
 
@@ -301,22 +319,29 @@ func authoringJobProto(job *biz.AuthoringJob) *agentv1.AuthoringJob {
 	}
 	if job.Draft != nil {
 		pb.Draft = &agentv1.AuthoringDraft{
-			Slug:            job.Draft.Slug,
-			Title:           job.Draft.Title,
-			Difficulty:      problemv1.Difficulty(job.Draft.Difficulty),
-			Tags:            job.Draft.Tags,
-			StatementMd:     job.Draft.StatementMD,
-			TimeLimitMs:     job.Draft.TimeLimitMS,
-			MemoryLimitKb:   job.Draft.MemoryLimitKB,
-			Samples:         bizSamplesToProto(job.Draft.Samples),
-			HiddenCases:     bizSamplesToProto(job.Draft.HiddenCases),
-			EdgeCases:       bizSamplesToProto(job.Draft.EdgeCases),
-			OptimalLanguage: job.Draft.OptimalLanguage,
-			OptimalSource:   job.Draft.OptimalSource,
-			BruteLanguage:   job.Draft.BruteLanguage,
-			BruteSource:     job.Draft.BruteSource,
-			GeneratorSource: job.Draft.GeneratorSource,
-			ContractJson:    job.Draft.ContractJSON,
+			Slug:                 job.Draft.Slug,
+			Title:                job.Draft.Title,
+			Difficulty:           problemv1.Difficulty(job.Draft.Difficulty),
+			Tags:                 job.Draft.Tags,
+			StatementMd:          job.Draft.StatementMD,
+			TimeLimitMs:          job.Draft.TimeLimitMS,
+			MemoryLimitKb:        job.Draft.MemoryLimitKB,
+			Samples:              bizSamplesToProto(job.Draft.Samples),
+			HiddenCases:          bizSamplesToProto(job.Draft.HiddenCases),
+			EdgeCases:            bizSamplesToProto(job.Draft.EdgeCases),
+			OptimalLanguage:      job.Draft.OptimalLanguage,
+			OptimalSource:        job.Draft.OptimalSource,
+			BruteLanguage:        job.Draft.BruteLanguage,
+			BruteSource:          job.Draft.BruteSource,
+			GeneratorSource:      job.Draft.GeneratorSource,
+			ContractJson:         job.Draft.ContractJSON,
+			Modes:                job.Draft.Modes,
+			Templates:            job.Draft.Templates,
+			Drivers:              job.Draft.Drivers,
+			OptimalPythonSource:  job.Draft.OptimalPythonSource,
+			FunctionPythonSource: job.Draft.FunctionPythonSource,
+			FunctionGoSource:     job.Draft.FunctionGoSource,
+			Hints:                job.Draft.Hints,
 		}
 	}
 	if job.Report != nil {
@@ -343,6 +368,11 @@ func authoringJobProto(job *biz.AuthoringJob) *agentv1.AuthoringJob {
 			TotalTokens:       job.Report.TotalTokens,
 			TotalDurationMs:   job.Report.TotalDurationMS,
 			Stages:            stages,
+			GenerationMode:    job.Report.GenerationMode,
+			DualModeVerified:  job.Report.DualModeVerified,
+			MutationTotal:     job.Report.MutationTotal,
+			MutationKilled:    job.Report.MutationKilled,
+			MutationDetail:    job.Report.MutationDetail,
 		}
 	}
 	return pb

@@ -14,6 +14,7 @@ import (
 const (
 	MaxCombinedCaseBytes = 2500 << 10 // 留足余量低于 core 的 3 MiB 上限
 	MaxSingleGenBytes    = 256 << 10
+	MaxSingleOutputBytes = 60 << 10 // 低于 go-judge 64 KiB outputLimit，防止合法用例触发 OLE
 )
 
 // Config 控制自动化出题流水线的回环次数与超时上限。
@@ -85,9 +86,56 @@ type contractOutput struct {
 }
 
 type solutionsOutput struct {
-	BrutePython string `json:"brute_python"`
-	OptimalGo   string `json:"optimal_go"`
-	Notes       string `json:"notes,omitempty"`
+	BrutePython   string `json:"brute_python"`
+	OptimalGo     string `json:"optimal_go"`
+	OptimalPython string `json:"optimal_python,omitempty"`
+	FunctionPy    string `json:"function_python,omitempty"`
+	FunctionGo    string `json:"function_go,omitempty"`
+	Notes         string `json:"notes,omitempty"`
+}
+
+type dualModeArtifacts struct {
+	Templates map[string]string
+	Drivers   map[string]string
+}
+
+type oneShotOutput struct {
+	Slug           string            `json:"slug"`
+	Title          string            `json:"title"`
+	Difficulty     int32             `json:"difficulty"`
+	Tags           []string          `json:"tags"`
+	Archetype      string            `json:"archetype,omitempty"`
+	StatementMD    string            `json:"statement_md"`
+	InputFormat    string            `json:"input_format"`
+	OutputFormat   string            `json:"output_format"`
+	Constraints    string            `json:"constraints"`
+	EdgeRules      string            `json:"edge_rules"`
+	TimeLimitMS    int32             `json:"time_limit_ms"`
+	MemoryLimitKB  int32             `json:"memory_limit_kb"`
+	OptimalGo      string            `json:"optimal_go"`
+	OptimalPython  string            `json:"optimal_python"`
+	SampleInputs   []string          `json:"sample_inputs"`
+	EdgeInputs     []string          `json:"edge_inputs"`
+	GeneratorPy    string            `json:"generator_python,omitempty"`
+	Templates      map[string]string `json:"templates,omitempty"`
+	Drivers        map[string]string `json:"drivers,omitempty"`
+	FunctionPython string            `json:"function_python,omitempty"`
+	FunctionGo     string            `json:"function_go,omitempty"`
+	Hints          map[string]string `json:"hints,omitempty"`
+}
+
+type mutantSpec struct {
+	Name     string `json:"name"`
+	Language string `json:"language"`
+	Source   string `json:"source"`
+}
+
+type mutationGenerateOutput struct {
+	Mutants []mutantSpec `json:"mutants"`
+}
+
+type mutationKillerOutput struct {
+	KillerInputs []string `json:"killer_inputs"`
 }
 
 type casesOutput struct {
@@ -105,6 +153,10 @@ type blindSolveOutput struct {
 type PipelineState struct {
 	Job *agentv1.AuthoringJob
 
+	GenerationMode     string
+	DualMode           bool
+	EnableMutationTest bool
+
 	StartedAt         time.Time
 	RepairRound       int32
 	RepairTarget      string
@@ -114,10 +166,12 @@ type PipelineState struct {
 	LastFailureStage  string
 	LastFailureDetail string
 
-	Contract  *contractOutput
+	Contract    *contractOutput
 	ContractRaw string
-	Solutions *solutionsOutput
-	RawCases  *casesOutput
+	Solutions   *solutionsOutput
+	RawCases    *casesOutput
+	DualModeArt *dualModeArtifacts
+	Hints       map[int32]string
 
 	SmallGenInputs []string
 	LargeGenInputs []string
@@ -127,10 +181,15 @@ type PipelineState struct {
 	VerifiedEdge    []*problemv1.Sample
 
 	S4Passed          bool
+	DualModeVerified  bool
 	SmallCasesMatched int32
 	LargeCasesPassed  int32
 	OptimalMaxTimeMS  int32
 	TotalCaseBytes    int32
+
+	MutationTotal  int32
+	MutationKilled int32
+	MutationDetail string
 
 	S6BlindPassed  bool
 	S6BlindVerdict string
@@ -168,6 +227,11 @@ func (s *PipelineState) buildReport() *agentv1.AuthoringReport {
 		TotalTokens:       s.TotalTokens,
 		TotalDurationMs:   int32(time.Since(s.StartedAt).Milliseconds()),
 		Stages:            s.Stages,
+		GenerationMode:    s.GenerationMode,
+		DualModeVerified:  s.DualModeVerified,
+		MutationTotal:     s.MutationTotal,
+		MutationKilled:    s.MutationKilled,
+		MutationDetail:    truncateText(s.MutationDetail, 1024),
 	}
 }
 
@@ -175,6 +239,7 @@ func (s *PipelineState) buildDraft() *agentv1.AuthoringDraft {
 	if s.Contract == nil {
 		return nil
 	}
+	modes := []string{"stdin_stdout"}
 	draft := &agentv1.AuthoringDraft{
 		Slug:          s.Contract.Slug,
 		Title:         s.Contract.Title,
@@ -187,12 +252,24 @@ func (s *PipelineState) buildDraft() *agentv1.AuthoringDraft {
 		HiddenCases:   s.VerifiedHidden,
 		EdgeCases:     s.VerifiedEdge,
 		ContractJson:  s.ContractRaw,
+		Modes:         modes,
+		Hints:         s.Hints,
 	}
 	if s.Solutions != nil {
 		draft.OptimalLanguage = "go"
 		draft.OptimalSource = s.Solutions.OptimalGo
-		draft.BruteLanguage = "python"
-		draft.BruteSource = s.Solutions.BrutePython
+		draft.OptimalPythonSource = s.Solutions.OptimalPython
+		draft.FunctionPythonSource = s.Solutions.FunctionPy
+		draft.FunctionGoSource = s.Solutions.FunctionGo
+		if s.Solutions.BrutePython != "" {
+			draft.BruteLanguage = "python"
+			draft.BruteSource = s.Solutions.BrutePython
+		}
+	}
+	if s.DualModeArt != nil && len(s.DualModeArt.Templates) > 0 && len(s.DualModeArt.Drivers) > 0 {
+		draft.Modes = []string{"stdin_stdout", "function"}
+		draft.Templates = s.DualModeArt.Templates
+		draft.Drivers = s.DualModeArt.Drivers
 	}
 	if s.RawCases != nil {
 		draft.GeneratorSource = s.RawCases.GeneratorPython

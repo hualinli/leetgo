@@ -129,6 +129,17 @@ func run() int {
 			ModelName: modelName,
 		},
 	)
+	hacker := agent.NewHacker(
+		coreAgentClient,
+		agent.NewJudgeSandboxAdapter(runner),
+		agent.NewRedisHackCache(redisClient),
+		quota,
+		chatModel,
+		agent.HackConfig{
+			ModelName:    modelName,
+			TotalTimeout: time.Duration(timeoutSec) * time.Second,
+		},
+	)
 
 	var wg sync.WaitGroup
 	if rabbitURL != "" {
@@ -169,7 +180,7 @@ func run() int {
 	}
 
 	grpcServer := grpc.NewServer()
-	agentv1.RegisterAgentServiceServer(grpcServer, agent.NewGRPCService(diagnoser).WithHinter(hinter))
+	agentv1.RegisterAgentServiceServer(grpcServer, agent.NewGRPCService(diagnoser).WithHinter(hinter).WithHacker(hacker))
 	healthSrv := health.NewServer()
 	healthSrv.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(grpcServer, healthSrv)

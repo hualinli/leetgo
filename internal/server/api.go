@@ -17,7 +17,7 @@ import (
 	submissiongateway "github.com/hualinli/leetgo/internal/submission/gateway"
 )
 
-func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, authoring *agentgateway.Authoring, hints *agentgateway.Hints) *grpc.Server {
+func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, authoring *agentgateway.Authoring, hints *agentgateway.Hints, hackReviews *agentgateway.HackReviews, hackCandidates *agentgateway.HackCandidates) *grpc.Server {
 	opts := []grpc.ServerOption{grpc.Middleware(recovery.Recovery())}
 	if c.GetGrpc().GetAddr() != "" {
 		opts = append(opts, grpc.Address(c.GetGrpc().GetAddr()))
@@ -36,9 +36,15 @@ func NewAPIGRPCServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	if hints != nil {
 		agentv1.RegisterHintServiceServer(srv, hints)
 	}
+	if hackReviews != nil {
+		agentv1.RegisterHackReviewServiceServer(srv, hackReviews)
+	}
+	if hackCandidates != nil {
+		agentv1.RegisterHackCandidateServiceServer(srv, hackCandidates)
+	}
 	return srv
 }
-func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents, diagnoser *agentgateway.Diagnoser, authoring *agentgateway.Authoring, hints *agentgateway.Hints) *http.Server {
+func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *gateway.Problems, runs *gateway.Runs, submissions *submissiongateway.Submissions, events *submissiongateway.SubmissionEvents, diagnoser *agentgateway.Diagnoser, authoring *agentgateway.Authoring, hints *agentgateway.Hints, hackReviews *agentgateway.HackReviews, hackCandidates *agentgateway.HackCandidates) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(recovery.Recovery()),
 		http.Filter(agentgateway.PreserveRequestContext, limitBody(maxRequestBodyBytes)),
@@ -62,6 +68,12 @@ func NewAPIHTTPServer(c *conf.Server, auth *authservice.AuthService, problems *g
 	}
 	if hints != nil {
 		agentv1.RegisterHintServiceHTTPServer(srv, hints)
+	}
+	if hackReviews != nil {
+		agentv1.RegisterHackReviewServiceHTTPServer(srv, hackReviews)
+	}
+	if hackCandidates != nil {
+		agentv1.RegisterHackCandidateServiceHTTPServer(srv, hackCandidates)
 	}
 	if events != nil {
 		srv.Route("").GET("/v1/submissions/{id}/events", events.Stream)

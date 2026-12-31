@@ -14,11 +14,12 @@ var (
 	problemSlugPattern  = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 )
 
-// GRPCService 实现内部 AgentService gRPC 服务端（WA 诊断 + L1~L5 渐进式提示）。
+// GRPCService 实现内部 AgentService gRPC 服务端（WA 诊断 + L1~L5 渐进式提示 + AC 后 Hack 复核）。
 type GRPCService struct {
 	agentv1.UnimplementedAgentServiceServer
 	diagnoser *Diagnoser
 	hinter    *Hinter
+	hacker    *Hacker
 }
 
 func NewGRPCService(diagnoser *Diagnoser) *GRPCService {
@@ -28,6 +29,12 @@ func NewGRPCService(diagnoser *Diagnoser) *GRPCService {
 // WithHinter 挂载渐进式提示（L1~L5）状态机服务。
 func (s *GRPCService) WithHinter(hinter *Hinter) *GRPCService {
 	s.hinter = hinter
+	return s
+}
+
+// WithHacker 挂载 AC 后一键 LLM Hack 复核服务。
+func (s *GRPCService) WithHacker(hacker *Hacker) *GRPCService {
+	s.hacker = hacker
 	return s
 }
 
@@ -76,4 +83,21 @@ func (s *GRPCService) UnlockUserHint(ctx context.Context, req *agentv1.UnlockUse
 		return nil, err
 	}
 	return &agentv1.UnlockUserHintResponse{State: state}, nil
+}
+
+func (s *GRPCService) HackReviewSubmission(ctx context.Context, req *agentv1.HackReviewSubmissionRequest) (*agentv1.HackReviewSubmissionResponse, error) {
+	if s.hacker == nil {
+		return nil, ErrAgentNotConfigured
+	}
+	if _, err := uuid.Parse(req.GetUserId()); err != nil {
+		return nil, ErrAgentInvalidRequest
+	}
+	if !submissionIDPattern.MatchString(req.GetSubmissionId()) {
+		return nil, ErrAgentInvalidRequest
+	}
+	res, err := s.hacker.ReviewAcceptedSubmission(ctx, req.GetUserId(), req.GetSubmissionId())
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.HackReviewSubmissionResponse{Result: res}, nil
 }

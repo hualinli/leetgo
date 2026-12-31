@@ -85,11 +85,14 @@ func wireApp(confServer *conf.Server, auth *conf.Auth) (*kratos.App, func(), err
 		return nil, nil, err
 	}
 	hints := gateway4.NewHints(agentServiceClient, authService)
-	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs, submissions, authoring, hints)
+	hackReviews := gateway4.NewHackReviews(agentServiceClient, authService)
+	internalAgentCoreServiceClient := newInternalAgentCoreClient(clientConn)
+	hackCandidates := gateway4.NewHackCandidates(internalAgentCoreServiceClient, authService)
+	grpcServer := server.NewAPIGRPCServer(confServer, authService, problems, runs, submissions, authoring, hints, hackReviews, hackCandidates)
 	redis := events.NewRedis(client)
 	submissionEvents := gateway3.NewSubmissionEvents(submissions, redis)
 	diagnoser := gateway4.NewDiagnoser(agentServiceClient, authService)
-	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions, submissionEvents, diagnoser, authoring, hints)
+	httpServer := server.NewAPIHTTPServer(confServer, authService, problems, runs, submissions, submissionEvents, diagnoser, authoring, hints, hackReviews, hackCandidates)
 	app := newApp(grpcServer, httpServer)
 	return app, func() {
 		cleanup5()

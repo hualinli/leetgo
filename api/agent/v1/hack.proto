@@ -1,0 +1,170 @@
+syntax = "proto3";
+
+package agent.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/hualinli/leetgo/api/agent/v1;v1";
+
+// 公开 AC 后一键 LLM Hack 复核契约（需登录，由 api 网关转发至内部 agent 服务）。
+service HackReviewService {
+  // 对用户已 AC 的提交发起 LLM 边界/复杂度 Hack 复核，并在 go-judge 沙箱中实证对拍。
+  rpc ReviewAcceptedSubmission(ReviewAcceptedSubmissionRequest) returns (ReviewAcceptedSubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v1/submissions/{submission_id}/hack-review"
+      body: "*"
+    };
+  }
+}
+
+// 管理员 Hack 候选用例池契约（仅限 admin 角色，由 api 网关转发至 core）。
+service HackCandidateService {
+  // 列出经沙箱实证复现差异的 Hack 候选用例。
+  rpc ListHackCandidates(ListHackCandidatesRequest) returns (ListHackCandidatesResponse) {
+    option (google.api.http) = {get: "/v1/admin/hack-candidates"};
+  }
+
+  // 采纳候选用例并发布新题目版本（自动追加为边界用例，历史提交保留原裁决）。
+  rpc AdoptHackCandidate(AdoptHackCandidateRequest) returns (AdoptHackCandidateResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/hack-candidates/{id}/adopt"
+      body: "*"
+    };
+  }
+
+  // 忽略该候选用例。
+  rpc DismissHackCandidate(DismissHackCandidateRequest) returns (DismissHackCandidateResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/hack-candidates/{id}/dismiss"
+      body: "*"
+    };
+  }
+}
+
+message ReviewAcceptedSubmissionRequest {
+  string submission_id = 1;
+}
+
+message ReviewAcceptedSubmissionResponse {
+  HackReviewResult result = 1;
+}
+
+message HackReviewSubmissionRequest {
+  string user_id = 1;
+  string submission_id = 2;
+}
+
+message HackReviewSubmissionResponse {
+  HackReviewResult result = 1;
+}
+
+message HackCounterexample {
+  string input = 1;
+  string expected = 2;
+  string actual = 3;
+  string user_stderr = 4;
+  bool truncated = 5;
+}
+
+message HackReviewResult {
+  string submission_id = 1;
+  string problem_version_id = 2;
+  // true 表示命中按 (problem_version_id, mode, lang, code_hash) 的 24h Redis 缓存。
+  bool cached = 3;
+  // 仅当 go-judge 沙箱实证复现 WA/TLE/RE/MLE/OLE 时为 true；绝不由 LLM 口头判定。
+  bool hacked = 4;
+  // hacked=true 时为实际复现裁决（WA/TLE/RE/MLE/OLE）；hacked=false 时为 VERIFIED。
+  string verdict = 5;
+  string summary = 6;
+  string complexity_analysis = 7;
+  HackCounterexample counterexample = 8;
+  // 复现差异并写入管理员候选用例池后返回候选 ID。
+  string candidate_id = 9;
+  int32 trials_run = 10;
+  int32 duration_ms = 11;
+}
+
+message CreateHackCandidateRequest {
+  string user_id = 1;
+  string submission_id = 2;
+  string input = 3;
+  string expected_output = 4;
+  string actual_output = 5;
+  string user_verdict = 6;
+  string analysis = 7;
+}
+
+message CreateHackCandidateResponse {
+  string id = 1;
+}
+
+message HackCandidate {
+  string id = 1;
+  string problem_slug = 2;
+  string problem_title = 3;
+  string problem_version_id = 4;
+  string submission_id = 5;
+  string input = 6;
+  string expected_output = 7;
+  string actual_output = 8;
+  string user_verdict = 9;
+  string analysis = 10;
+  // pending、adopted 或 dismissed。
+  string status = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp reviewed_at = 13;
+}
+
+message ListHackCandidatesRequest {
+  // 可选筛选：pending、adopted、dismissed；留空返回全部。
+  string status = 1;
+  int32 limit = 2;
+}
+
+message ListHackCandidatesResponse {
+  repeated HackCandidate candidates = 1;
+}
+
+message AdoptHackCandidateRequest {
+  string id = 1;
+}
+
+message AdoptHackCandidateResponse {
+  HackCandidate candidate = 1;
+  int32 new_problem_version = 2;
+}
+
+message DismissHackCandidateRequest {
+  string id = 1;
+}
+
+message DismissHackCandidateResponse {
+  HackCandidate candidate = 1;
+}
+
+message ListAdminHackCandidatesRequest {
+  string status = 1;
+  int32 limit = 2;
+}
+
+message ListAdminHackCandidatesResponse {
+  repeated HackCandidate candidates = 1;
+}
+
+message AdoptAdminHackCandidateRequest {
+  string id = 1;
+}
+
+message AdoptAdminHackCandidateResponse {
+  HackCandidate candidate = 1;
+  int32 new_problem_version = 2;
+}
+
+message DismissAdminHackCandidateRequest {
+  string id = 1;
+}
+
+message DismissAdminHackCandidateResponse {
+  HackCandidate candidate = 1;
+}

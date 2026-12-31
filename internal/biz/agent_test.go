@@ -9,6 +9,7 @@ import (
 )
 
 type stubAgentRepo struct {
+	AgentRepo
 	dc        *DiagnosisContext
 	err       error
 	recorded  []LLMCall

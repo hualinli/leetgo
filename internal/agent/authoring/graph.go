@@ -72,6 +72,9 @@ func NewPipeline(
 func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState], error) {
 	g := compose.NewGraph[*PipelineState, *PipelineState]()
 
+	if err := g.AddLambdaNode(nodeOneShot, compose.InvokableLambda(p.runOneShot)); err != nil {
+		return nil, err
+	}
 	if err := g.AddLambdaNode(nodeS1Contract, compose.InvokableLambda(p.runS1Contract)); err != nil {
 		return nil, err
 	}
@@ -84,6 +87,9 @@ func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState
 	if err := g.AddLambdaNode(nodeS4Verify, compose.InvokableLambda(p.runS4Verify)); err != nil {
 		return nil, err
 	}
+	if err := g.AddLambdaNode(nodeS5Mutation, compose.InvokableLambda(p.runS5Mutation)); err != nil {
+		return nil, err
+	}
 	if err := g.AddLambdaNode(nodeS6BlindSolve, compose.InvokableLambda(p.runS6BlindSolve)); err != nil {
 		return nil, err
 	}
@@ -94,7 +100,19 @@ func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState
 		return nil, err
 	}
 
-	if err := g.AddEdge(compose.START, nodeS1Contract); err != nil {
+	startBranch := compose.NewGraphBranch(func(_ context.Context, st *PipelineState) (string, error) {
+		if st.GenerationMode == "oneshot" {
+			return nodeOneShot, nil
+		}
+		return nodeS1Contract, nil
+	}, map[string]bool{
+		nodeOneShot:    true,
+		nodeS1Contract: true,
+	})
+	if err := g.AddBranch(compose.START, startBranch); err != nil {
+		return nil, err
+	}
+	if err := g.AddEdge(nodeOneShot, nodeS4Verify); err != nil {
 		return nil, err
 	}
 	if err := g.AddEdge(nodeS1Contract, nodeS2Solutions); err != nil {
@@ -109,6 +127,12 @@ func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState
 
 	s4Branch := compose.NewGraphBranch(func(_ context.Context, st *PipelineState) (string, error) {
 		if st.S4Passed {
+			if st.EnableMutationTest {
+				return nodeS5Mutation, nil
+			}
+			if st.GenerationMode == "oneshot" {
+				return nodeFinalize, nil
+			}
 			return nodeS6BlindSolve, nil
 		}
 		if int(st.RepairRound) < p.cfg.MaxRepairRounds {
@@ -116,11 +140,25 @@ func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState
 		}
 		return nodeFinalize, nil
 	}, map[string]bool{
+		nodeS5Mutation:   true,
 		nodeS6BlindSolve: true,
 		nodeRepair:       true,
 		nodeFinalize:     true,
 	})
 	if err := g.AddBranch(nodeS4Verify, s4Branch); err != nil {
+		return nil, err
+	}
+
+	s5Branch := compose.NewGraphBranch(func(_ context.Context, st *PipelineState) (string, error) {
+		if st.GenerationMode == "oneshot" {
+			return nodeFinalize, nil
+		}
+		return nodeS6BlindSolve, nil
+	}, map[string]bool{
+		nodeS6BlindSolve: true,
+		nodeFinalize:     true,
+	})
+	if err := g.AddBranch(nodeS5Mutation, s5Branch); err != nil {
 		return nil, err
 	}
 
@@ -142,6 +180,8 @@ func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState
 
 	repairBranch := compose.NewGraphBranch(func(_ context.Context, st *PipelineState) (string, error) {
 		switch st.RepairTarget {
+		case nodeOneShot:
+			return nodeOneShot, nil
 		case nodeS2Solutions:
 			return nodeS2Solutions, nil
 		case nodeS3Cases:
@@ -150,6 +190,7 @@ func (p *Pipeline) buildGraph() (compose.Runnable[*PipelineState, *PipelineState
 			return nodeS1Contract, nil
 		}
 	}, map[string]bool{
+		nodeOneShot:     true,
 		nodeS1Contract:  true,
 		nodeS2Solutions: true,
 		nodeS3Cases:     true,
@@ -172,9 +213,13 @@ func (p *Pipeline) Run(ctx context.Context, job *agentv1.AuthoringJob) (*Pipelin
 	runCtx, cancel := context.WithTimeout(ctx, p.cfg.TotalTimeout)
 	defer cancel()
 
+	genMode, dualMode, enableMutation := parseJobOptions(job.GetExtraNotes())
 	state := &PipelineState{
-		Job:       job,
-		StartedAt: time.Now(),
+		Job:                job,
+		GenerationMode:     genMode,
+		DualMode:           dualMode,
+		EnableMutationTest: enableMutation,
+		StartedAt:          time.Now(),
 	}
 	return p.compiled.Invoke(runCtx, state)
 }
@@ -391,27 +436,32 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 	}
 	defer optProg.Close(context.Background())
 
-	bruteProg, bruteBuild, err := p.sandbox.Compile(ctx, "python", st.Solutions.BrutePython, "")
+	bruteProg, bruteBuild, pyLabel, err := p.compileSecondaryPython(ctx, st)
 	if err != nil {
 		st.addStage(nodeS4Verify, "error", err.Error(), started)
 		return nil, err
 	}
 	if bruteBuild.Verdict != "OK" || bruteProg == nil {
 		st.FailureStage = nodeS4Verify
-		st.FailureDetail = fmt.Sprintf("Python 暴力解准备失败 (%s)", bruteBuild.Verdict)
+		st.FailureDetail = fmt.Sprintf("%s准备失败 (%s)", pyLabel, bruteBuild.Verdict)
 		st.addStage(nodeS4Verify, "failed", st.FailureDetail, started)
 		return st, nil
 	}
 	defer bruteProg.Close(context.Background())
 
 	var (
-		samples     []*problemv1.Sample
-		edges       []*problemv1.Sample
-		hidden      []*problemv1.Sample
-		smallMatch  int32
-		largePass   int32
-		maxTimeMS   int32
-		totalBytes  int
+		samples    []*problemv1.Sample
+		edges      []*problemv1.Sample
+		hidden     []*problemv1.Sample
+		allForDual []struct {
+			label    string
+			input    string
+			expected string
+		}
+		smallMatch int32
+		largePass  int32
+		maxTimeMS  int32
+		totalBytes int
 	)
 
 	crossCheck := func(label, input string) (*problemv1.Sample, error) {
@@ -424,18 +474,23 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 			st.FailureDetail = fmt.Sprintf("Go 最优解在 %s 失败: verdict=%s stderr=%s input=%q", label, optRes.Verdict, truncateText(optRes.Stderr, 300), truncateText(input, 200))
 			return nil, nil
 		}
+		if len(optRes.Stdout) > MaxSingleOutputBytes {
+			st.FailureStage = nodeS4Verify
+			st.FailureDetail = fmt.Sprintf("%s 输出 %d 字节超过 60 KiB OLE 防线，请缩小该用例规模", label, len(optRes.Stdout))
+			return nil, nil
+		}
 		bruteRes, runErr := bruteProg.Run(ctx, input, cpu, mem)
 		if runErr != nil {
 			return nil, runErr
 		}
 		if bruteRes.Verdict != "OK" {
 			st.FailureStage = nodeS4Verify
-			st.FailureDetail = fmt.Sprintf("Python 暴力解在 %s 失败: verdict=%s stderr=%s input=%q", label, bruteRes.Verdict, truncateText(bruteRes.Stderr, 300), truncateText(input, 200))
+			st.FailureDetail = fmt.Sprintf("%s在 %s 失败: verdict=%s stderr=%s input=%q", pyLabel, label, bruteRes.Verdict, truncateText(bruteRes.Stderr, 300), truncateText(input, 200))
 			return nil, nil
 		}
 		if !judge.SameOutput(optRes.Stdout, bruteRes.Stdout) {
 			st.FailureStage = nodeS4Verify
-			st.FailureDetail = fmt.Sprintf("双解对拍在 %s 输出不一致: input=%q optimal=%q brute=%q", label, truncateText(input, 200), truncateText(optRes.Stdout, 200), truncateText(bruteRes.Stdout, 200))
+			st.FailureDetail = fmt.Sprintf("双解对拍在 %s 输出不一致: input=%q optimal=%q secondary=%q", label, truncateText(input, 200), truncateText(optRes.Stdout, 200), truncateText(bruteRes.Stdout, 200))
 			return nil, nil
 		}
 		smallMatch++
@@ -443,6 +498,11 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 			maxTimeMS = ms
 		}
 		totalBytes += len(input) + len(optRes.Stdout)
+		allForDual = append(allForDual, struct {
+			label    string
+			input    string
+			expected string
+		}{label: label, input: input, expected: optRes.Stdout})
 		return &problemv1.Sample{Input: input, ExpectedOutput: optRes.Stdout}, nil
 	}
 
@@ -492,11 +552,22 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 			st.addStage(nodeS4Verify, "failed", st.FailureDetail, started)
 			return st, nil
 		}
+		if len(optRes.Stdout) > MaxSingleOutputBytes {
+			st.FailureStage = nodeS4Verify
+			st.FailureDetail = fmt.Sprintf("大数据 large#%d 输出 %d 字节超过 60 KiB OLE 防线，请缩小规模", i+1, len(optRes.Stdout))
+			st.addStage(nodeS4Verify, "failed", st.FailureDetail, started)
+			return st, nil
+		}
 		largePass++
 		if ms := int32(optRes.Time.Milliseconds()); ms > maxTimeMS {
 			maxTimeMS = ms
 		}
 		totalBytes += len(in) + len(optRes.Stdout)
+		allForDual = append(allForDual, struct {
+			label    string
+			input    string
+			expected string
+		}{label: fmt.Sprintf("large#%d", i+1), input: in, expected: optRes.Stdout})
 		hidden = append(hidden, &problemv1.Sample{Input: in, ExpectedOutput: optRes.Stdout})
 	}
 
@@ -507,6 +578,18 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 		return st, nil
 	}
 
+	// 若开启双模式，在 go-judge 沙箱内完成起始模板编译 + Python/Go 核心代码驱动 4 路对拍校验。
+	if st.DualMode {
+		if dualErr := p.verifyDualModeInSandbox(ctx, st, cpu, mem, allForDual); dualErr != nil {
+			st.addStage(nodeS4Verify, "error", dualErr.Error(), started)
+			return nil, dualErr
+		}
+		if st.FailureStage != "" {
+			st.addStage(nodeS4Verify, "failed", st.FailureDetail, started)
+			return st, nil
+		}
+	}
+
 	st.VerifiedSamples = samples
 	st.VerifiedEdge = edges
 	st.VerifiedHidden = hidden
@@ -515,7 +598,7 @@ func (p *Pipeline) runS4Verify(ctx context.Context, st *PipelineState) (*Pipelin
 	st.LargeCasesPassed = largePass
 	st.OptimalMaxTimeMS = maxTimeMS
 	st.TotalCaseBytes = int32(totalBytes)
-	st.addStage(nodeS4Verify, "ok", fmt.Sprintf("small_matched=%d large_passed=%d max_ms=%d bytes=%d", smallMatch, largePass, maxTimeMS, totalBytes), started)
+	st.addStage(nodeS4Verify, "ok", fmt.Sprintf("small_matched=%d large_passed=%d dual_verified=%v max_ms=%d bytes=%d", smallMatch, largePass, st.DualModeVerified, maxTimeMS, totalBytes), started)
 	return st, nil
 }
 
@@ -621,6 +704,9 @@ func (p *Pipeline) runPrepareRepair(ctx context.Context, st *PipelineState) (*Pi
 
 // chooseRepairTarget 按失败阶段与原因决定最小回退起点，避免单点出错重跑全链路。
 func chooseRepairTarget(st *PipelineState) string {
+	if st.GenerationMode == "oneshot" {
+		return nodeOneShot
+	}
 	if st.Contract == nil {
 		return nodeS1Contract
 	}
@@ -636,7 +722,7 @@ func chooseRepairTarget(st *PipelineState) string {
 		return nodeS3Cases
 	case nodeS4Verify:
 		detail := st.LastFailureDetail
-		if strings.Contains(detail, "合并用例总大小") ||
+		if strings.Contains(detail, "合并用例总大小") || strings.Contains(detail, "60 KiB OLE") ||
 			(strings.Contains(detail, "Python 暴力解") && (strings.Contains(detail, "verdict=TLE") || strings.Contains(detail, "verdict=MLE"))) {
 			return nodeS3Cases
 		}
@@ -648,6 +734,8 @@ func chooseRepairTarget(st *PipelineState) string {
 
 func (p *Pipeline) runFinalize(_ context.Context, st *PipelineState) (*PipelineState, error) {
 	switch {
+	case st.GenerationMode == "oneshot" && st.S4Passed:
+		st.FinalStatus = "ready_for_review"
 	case st.S4Passed && st.S6BlindPassed:
 		st.FinalStatus = "ready_for_review"
 	case st.S4Passed && !st.S6BlindPassed:

@@ -24,18 +24,21 @@ const (
 type ErrorReason int32
 
 const (
-	ErrorReason_ERROR_REASON_UNSPECIFIED                   ErrorReason = 0
-	ErrorReason_ERROR_REASON_AGENT_SUBMISSION_NOT_WA       ErrorReason = 1
-	ErrorReason_ERROR_REASON_AGENT_PROBLEM_UNSUPPORTED     ErrorReason = 2
-	ErrorReason_ERROR_REASON_AGENT_REFERENCE_NOT_FOUND     ErrorReason = 3
-	ErrorReason_ERROR_REASON_AGENT_QUOTA_EXCEEDED          ErrorReason = 4
-	ErrorReason_ERROR_REASON_AGENT_UNAVAILABLE             ErrorReason = 5
-	ErrorReason_ERROR_REASON_AGENT_INVALID_ARGUMENT        ErrorReason = 6
-	ErrorReason_ERROR_REASON_AGENT_NOT_CONFIGURED          ErrorReason = 7
-	ErrorReason_ERROR_REASON_AGENT_ADMIN_REQUIRED          ErrorReason = 8
-	ErrorReason_ERROR_REASON_AGENT_AUTHORING_NOT_FOUND     ErrorReason = 9
-	ErrorReason_ERROR_REASON_AGENT_AUTHORING_INVALID_STATE ErrorReason = 10
-	ErrorReason_ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT ErrorReason = 11
+	ErrorReason_ERROR_REASON_UNSPECIFIED                        ErrorReason = 0
+	ErrorReason_ERROR_REASON_AGENT_SUBMISSION_NOT_WA            ErrorReason = 1
+	ErrorReason_ERROR_REASON_AGENT_PROBLEM_UNSUPPORTED          ErrorReason = 2
+	ErrorReason_ERROR_REASON_AGENT_REFERENCE_NOT_FOUND          ErrorReason = 3
+	ErrorReason_ERROR_REASON_AGENT_QUOTA_EXCEEDED               ErrorReason = 4
+	ErrorReason_ERROR_REASON_AGENT_UNAVAILABLE                  ErrorReason = 5
+	ErrorReason_ERROR_REASON_AGENT_INVALID_ARGUMENT             ErrorReason = 6
+	ErrorReason_ERROR_REASON_AGENT_NOT_CONFIGURED               ErrorReason = 7
+	ErrorReason_ERROR_REASON_AGENT_ADMIN_REQUIRED               ErrorReason = 8
+	ErrorReason_ERROR_REASON_AGENT_AUTHORING_NOT_FOUND          ErrorReason = 9
+	ErrorReason_ERROR_REASON_AGENT_AUTHORING_INVALID_STATE      ErrorReason = 10
+	ErrorReason_ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT      ErrorReason = 11
+	ErrorReason_ERROR_REASON_AGENT_SUBMISSION_NOT_AC            ErrorReason = 12
+	ErrorReason_ERROR_REASON_AGENT_HACK_CANDIDATE_NOT_FOUND     ErrorReason = 13
+	ErrorReason_ERROR_REASON_AGENT_HACK_CANDIDATE_INVALID_STATE ErrorReason = 14
 )
 
 // Enum value maps for ErrorReason.
@@ -53,20 +56,26 @@ var (
 		9:  "ERROR_REASON_AGENT_AUTHORING_NOT_FOUND",
 		10: "ERROR_REASON_AGENT_AUTHORING_INVALID_STATE",
 		11: "ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT",
+		12: "ERROR_REASON_AGENT_SUBMISSION_NOT_AC",
+		13: "ERROR_REASON_AGENT_HACK_CANDIDATE_NOT_FOUND",
+		14: "ERROR_REASON_AGENT_HACK_CANDIDATE_INVALID_STATE",
 	}
 	ErrorReason_value = map[string]int32{
-		"ERROR_REASON_UNSPECIFIED":                   0,
-		"ERROR_REASON_AGENT_SUBMISSION_NOT_WA":       1,
-		"ERROR_REASON_AGENT_PROBLEM_UNSUPPORTED":     2,
-		"ERROR_REASON_AGENT_REFERENCE_NOT_FOUND":     3,
-		"ERROR_REASON_AGENT_QUOTA_EXCEEDED":          4,
-		"ERROR_REASON_AGENT_UNAVAILABLE":             5,
-		"ERROR_REASON_AGENT_INVALID_ARGUMENT":        6,
-		"ERROR_REASON_AGENT_NOT_CONFIGURED":          7,
-		"ERROR_REASON_AGENT_ADMIN_REQUIRED":          8,
-		"ERROR_REASON_AGENT_AUTHORING_NOT_FOUND":     9,
-		"ERROR_REASON_AGENT_AUTHORING_INVALID_STATE": 10,
-		"ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT": 11,
+		"ERROR_REASON_UNSPECIFIED":                        0,
+		"ERROR_REASON_AGENT_SUBMISSION_NOT_WA":            1,
+		"ERROR_REASON_AGENT_PROBLEM_UNSUPPORTED":          2,
+		"ERROR_REASON_AGENT_REFERENCE_NOT_FOUND":          3,
+		"ERROR_REASON_AGENT_QUOTA_EXCEEDED":               4,
+		"ERROR_REASON_AGENT_UNAVAILABLE":                  5,
+		"ERROR_REASON_AGENT_INVALID_ARGUMENT":             6,
+		"ERROR_REASON_AGENT_NOT_CONFIGURED":               7,
+		"ERROR_REASON_AGENT_ADMIN_REQUIRED":               8,
+		"ERROR_REASON_AGENT_AUTHORING_NOT_FOUND":          9,
+		"ERROR_REASON_AGENT_AUTHORING_INVALID_STATE":      10,
+		"ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT":      11,
+		"ERROR_REASON_AGENT_SUBMISSION_NOT_AC":            12,
+		"ERROR_REASON_AGENT_HACK_CANDIDATE_NOT_FOUND":     13,
+		"ERROR_REASON_AGENT_HACK_CANDIDATE_INVALID_STATE": 14,
 	}
 )
 
@@ -101,7 +110,7 @@ var File_agent_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_agent_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1bagent/v1/error_reason.proto\x12\bagent.v1*\xfb\x03\n" +
+	"\x1bagent/v1/error_reason.proto\x12\bagent.v1*\x8b\x05\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12(\n" +
 	"$ERROR_REASON_AGENT_SUBMISSION_NOT_WA\x10\x01\x12*\n" +
@@ -115,7 +124,10 @@ const file_agent_v1_error_reason_proto_rawDesc = "" +
 	"&ERROR_REASON_AGENT_AUTHORING_NOT_FOUND\x10\t\x12.\n" +
 	"*ERROR_REASON_AGENT_AUTHORING_INVALID_STATE\x10\n" +
 	"\x12.\n" +
-	"*ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT\x10\vB,Z*github.com/hualinli/leetgo/api/agent/v1;v1b\x06proto3"
+	"*ERROR_REASON_AGENT_AUTHORING_INVALID_INPUT\x10\v\x12(\n" +
+	"$ERROR_REASON_AGENT_SUBMISSION_NOT_AC\x10\f\x12/\n" +
+	"+ERROR_REASON_AGENT_HACK_CANDIDATE_NOT_FOUND\x10\r\x123\n" +
+	"/ERROR_REASON_AGENT_HACK_CANDIDATE_INVALID_STATE\x10\x0eB,Z*github.com/hualinli/leetgo/api/agent/v1;v1b\x06proto3"
 
 var (
 	file_agent_v1_error_reason_proto_rawDescOnce sync.Once

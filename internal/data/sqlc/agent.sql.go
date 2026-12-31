@@ -7,10 +7,29 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const copyProblemVersionHints = `-- name: CopyProblemVersionHints :exec
+INSERT INTO problem_hint (problem_version_id, level, content)
+SELECT $1, src.level, src.content
+FROM problem_hint src
+WHERE src.problem_version_id = $2
+ON CONFLICT (problem_version_id, level) DO NOTHING
+`
+
+type CopyProblemVersionHintsParams struct {
+	TargetVersionID string `db:"target_version_id" json:"target_version_id"`
+	SourceVersionID string `db:"source_version_id" json:"source_version_id"`
+}
+
+func (q *Queries) CopyProblemVersionHints(ctx context.Context, arg CopyProblemVersionHintsParams) error {
+	_, err := q.db.Exec(ctx, copyProblemVersionHints, arg.TargetVersionID, arg.SourceVersionID)
+	return err
+}
 
 const getApprovedReferenceSolution = `-- name: GetApprovedReferenceSolution :one
 SELECT id, problem_version_id, kind, lang, code
@@ -90,6 +109,33 @@ func (q *Queries) GetLatestFailedSubmissionForVersion(ctx context.Context, arg G
 		&i.FailedCase,
 	)
 	return i, err
+}
+
+const getMaxEdgeOrdinal = `-- name: GetMaxEdgeOrdinal :one
+SELECT COALESCE(MAX(ordinal), 0)::integer
+FROM test_case
+WHERE problem_version_id = $1
+  AND kind = 'edge'
+`
+
+func (q *Queries) GetMaxEdgeOrdinal(ctx context.Context, problemVersionID string) (int32, error) {
+	row := q.db.QueryRow(ctx, getMaxEdgeOrdinal, problemVersionID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const getProblemVersionNumber = `-- name: GetProblemVersionNumber :one
+SELECT ver
+FROM problem_version
+WHERE id = $1
+`
+
+func (q *Queries) GetProblemVersionNumber(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, getProblemVersionNumber, id)
+	var ver int32
+	err := row.Scan(&ver)
+	return ver, err
 }
 
 const getPublishedProblemHintMeta = `-- name: GetPublishedProblemHintMeta :one
@@ -200,6 +246,76 @@ func (q *Queries) GetSubmissionDiagnosisContext(ctx context.Context, arg GetSubm
 		&i.State,
 		&i.Verdict,
 		&i.FailedCase,
+	)
+	return i, err
+}
+
+const insertHackCandidate = `-- name: InsertHackCandidate :one
+INSERT INTO hack_candidate (
+    id,
+    problem_id,
+    problem_version_id,
+    submission_id,
+    submitted_by,
+    input,
+    expected_output,
+    actual_output,
+    user_verdict,
+    analysis
+)
+SELECT $1,
+       s.problem_id,
+       s.problem_version_id,
+       s.id,
+       s.user_id,
+       $2,
+       $3,
+       $4,
+       $5,
+       $6
+FROM submission s
+WHERE s.id = $7
+  AND s.user_id = $8
+RETURNING id, problem_id, problem_version_id, submission_id, submitted_by, input, expected_output, actual_output, user_verdict, analysis, status, created_at, reviewed_at
+`
+
+type InsertHackCandidateParams struct {
+	ID             string    `db:"id" json:"id"`
+	Input          string    `db:"input" json:"input"`
+	ExpectedOutput string    `db:"expected_output" json:"expected_output"`
+	ActualOutput   string    `db:"actual_output" json:"actual_output"`
+	UserVerdict    string    `db:"user_verdict" json:"user_verdict"`
+	Analysis       string    `db:"analysis" json:"analysis"`
+	SubmissionID   string    `db:"submission_id" json:"submission_id"`
+	SubmittedBy    uuid.UUID `db:"submitted_by" json:"submitted_by"`
+}
+
+func (q *Queries) InsertHackCandidate(ctx context.Context, arg InsertHackCandidateParams) (HackCandidate, error) {
+	row := q.db.QueryRow(ctx, insertHackCandidate,
+		arg.ID,
+		arg.Input,
+		arg.ExpectedOutput,
+		arg.ActualOutput,
+		arg.UserVerdict,
+		arg.Analysis,
+		arg.SubmissionID,
+		arg.SubmittedBy,
+	)
+	var i HackCandidate
+	err := row.Scan(
+		&i.ID,
+		&i.ProblemID,
+		&i.ProblemVersionID,
+		&i.SubmissionID,
+		&i.SubmittedBy,
+		&i.Input,
+		&i.ExpectedOutput,
+		&i.ActualOutput,
+		&i.UserVerdict,
+		&i.Analysis,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ReviewedAt,
 	)
 	return i, err
 }
@@ -332,6 +448,88 @@ func (q *Queries) InsertReferenceSolution(ctx context.Context, arg InsertReferen
 	return i, err
 }
 
+const listHackCandidates = `-- name: ListHackCandidates :many
+SELECT hc.id,
+       hc.problem_id,
+       p.slug,
+       p.title,
+       hc.problem_version_id,
+       hc.submission_id,
+       hc.submitted_by,
+       hc.input,
+       hc.expected_output,
+       hc.actual_output,
+       hc.user_verdict,
+       hc.analysis,
+       hc.status,
+       hc.created_at,
+       hc.reviewed_at
+FROM hack_candidate hc
+JOIN problem p ON p.id = hc.problem_id
+WHERE ($1::text = '' OR hc.status = $1::text)
+ORDER BY hc.created_at DESC, hc.id DESC
+LIMIT $2::integer
+`
+
+type ListHackCandidatesParams struct {
+	Status    string `db:"status" json:"status"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListHackCandidatesRow struct {
+	ID               string             `db:"id" json:"id"`
+	ProblemID        string             `db:"problem_id" json:"problem_id"`
+	Slug             string             `db:"slug" json:"slug"`
+	Title            string             `db:"title" json:"title"`
+	ProblemVersionID string             `db:"problem_version_id" json:"problem_version_id"`
+	SubmissionID     string             `db:"submission_id" json:"submission_id"`
+	SubmittedBy      uuid.UUID          `db:"submitted_by" json:"submitted_by"`
+	Input            string             `db:"input" json:"input"`
+	ExpectedOutput   string             `db:"expected_output" json:"expected_output"`
+	ActualOutput     string             `db:"actual_output" json:"actual_output"`
+	UserVerdict      string             `db:"user_verdict" json:"user_verdict"`
+	Analysis         string             `db:"analysis" json:"analysis"`
+	Status           string             `db:"status" json:"status"`
+	CreatedAt        time.Time          `db:"created_at" json:"created_at"`
+	ReviewedAt       pgtype.Timestamptz `db:"reviewed_at" json:"reviewed_at"`
+}
+
+func (q *Queries) ListHackCandidates(ctx context.Context, arg ListHackCandidatesParams) ([]ListHackCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listHackCandidates, arg.Status, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHackCandidatesRow
+	for rows.Next() {
+		var i ListHackCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProblemID,
+			&i.Slug,
+			&i.Title,
+			&i.ProblemVersionID,
+			&i.SubmissionID,
+			&i.SubmittedBy,
+			&i.Input,
+			&i.ExpectedOutput,
+			&i.ActualOutput,
+			&i.UserVerdict,
+			&i.Analysis,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ReviewedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProblemVersionHints = `-- name: ListProblemVersionHints :many
 SELECT level, content
 FROM problem_hint
@@ -362,4 +560,161 @@ func (q *Queries) ListProblemVersionHints(ctx context.Context, problemVersionID 
 		return nil, err
 	}
 	return items, nil
+}
+
+const listProblemVersionReferences = `-- name: ListProblemVersionReferences :many
+SELECT kind, lang, code, approved
+FROM reference_solution
+WHERE problem_version_id = $1
+`
+
+type ListProblemVersionReferencesRow struct {
+	Kind     string `db:"kind" json:"kind"`
+	Lang     string `db:"lang" json:"lang"`
+	Code     string `db:"code" json:"code"`
+	Approved bool   `db:"approved" json:"approved"`
+}
+
+func (q *Queries) ListProblemVersionReferences(ctx context.Context, problemVersionID string) ([]ListProblemVersionReferencesRow, error) {
+	rows, err := q.db.Query(ctx, listProblemVersionReferences, problemVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProblemVersionReferencesRow
+	for rows.Next() {
+		var i ListProblemVersionReferencesRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Lang,
+			&i.Code,
+			&i.Approved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockHackCandidateForReview = `-- name: LockHackCandidateForReview :one
+SELECT hc.id,
+       hc.problem_id,
+       p.slug,
+       p.title,
+       p.current_version_id,
+       hc.problem_version_id,
+       hc.submission_id,
+       hc.submitted_by,
+       hc.input,
+       hc.expected_output,
+       hc.actual_output,
+       hc.user_verdict,
+       hc.analysis,
+       hc.status,
+       hc.created_at,
+       hc.reviewed_at
+FROM hack_candidate hc
+JOIN problem p ON p.id = hc.problem_id
+WHERE hc.id = $1
+FOR UPDATE OF hc, p
+`
+
+type LockHackCandidateForReviewRow struct {
+	ID               string             `db:"id" json:"id"`
+	ProblemID        string             `db:"problem_id" json:"problem_id"`
+	Slug             string             `db:"slug" json:"slug"`
+	Title            string             `db:"title" json:"title"`
+	CurrentVersionID pgtype.Text        `db:"current_version_id" json:"current_version_id"`
+	ProblemVersionID string             `db:"problem_version_id" json:"problem_version_id"`
+	SubmissionID     string             `db:"submission_id" json:"submission_id"`
+	SubmittedBy      uuid.UUID          `db:"submitted_by" json:"submitted_by"`
+	Input            string             `db:"input" json:"input"`
+	ExpectedOutput   string             `db:"expected_output" json:"expected_output"`
+	ActualOutput     string             `db:"actual_output" json:"actual_output"`
+	UserVerdict      string             `db:"user_verdict" json:"user_verdict"`
+	Analysis         string             `db:"analysis" json:"analysis"`
+	Status           string             `db:"status" json:"status"`
+	CreatedAt        time.Time          `db:"created_at" json:"created_at"`
+	ReviewedAt       pgtype.Timestamptz `db:"reviewed_at" json:"reviewed_at"`
+}
+
+func (q *Queries) LockHackCandidateForReview(ctx context.Context, id string) (LockHackCandidateForReviewRow, error) {
+	row := q.db.QueryRow(ctx, lockHackCandidateForReview, id)
+	var i LockHackCandidateForReviewRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProblemID,
+		&i.Slug,
+		&i.Title,
+		&i.CurrentVersionID,
+		&i.ProblemVersionID,
+		&i.SubmissionID,
+		&i.SubmittedBy,
+		&i.Input,
+		&i.ExpectedOutput,
+		&i.ActualOutput,
+		&i.UserVerdict,
+		&i.Analysis,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ReviewedAt,
+	)
+	return i, err
+}
+
+const updateHackCandidateStatus = `-- name: UpdateHackCandidateStatus :one
+UPDATE hack_candidate
+SET status = $1,
+    reviewed_at = clock_timestamp()
+WHERE id = $2
+  AND status = 'pending'
+RETURNING id, problem_id, problem_version_id, submission_id, submitted_by, input, expected_output, actual_output, user_verdict, analysis, status, created_at, reviewed_at
+`
+
+type UpdateHackCandidateStatusParams struct {
+	Status string `db:"status" json:"status"`
+	ID     string `db:"id" json:"id"`
+}
+
+func (q *Queries) UpdateHackCandidateStatus(ctx context.Context, arg UpdateHackCandidateStatusParams) (HackCandidate, error) {
+	row := q.db.QueryRow(ctx, updateHackCandidateStatus, arg.Status, arg.ID)
+	var i HackCandidate
+	err := row.Scan(
+		&i.ID,
+		&i.ProblemID,
+		&i.ProblemVersionID,
+		&i.SubmissionID,
+		&i.SubmittedBy,
+		&i.Input,
+		&i.ExpectedOutput,
+		&i.ActualOutput,
+		&i.UserVerdict,
+		&i.Analysis,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ReviewedAt,
+	)
+	return i, err
+}
+
+const upsertProblemHint = `-- name: UpsertProblemHint :exec
+INSERT INTO problem_hint (problem_version_id, level, content)
+VALUES ($1, $2, $3)
+ON CONFLICT (problem_version_id, level) DO UPDATE
+SET content = EXCLUDED.content
+`
+
+type UpsertProblemHintParams struct {
+	ProblemVersionID string `db:"problem_version_id" json:"problem_version_id"`
+	Level            int16  `db:"level" json:"level"`
+	Content          string `db:"content" json:"content"`
+}
+
+func (q *Queries) UpsertProblemHint(ctx context.Context, arg UpsertProblemHintParams) error {
+	_, err := q.db.Exec(ctx, upsertProblemHint, arg.ProblemVersionID, arg.Level, arg.Content)
+	return err
 }

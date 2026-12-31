@@ -17,22 +17,29 @@ var (
 )
 
 type AuthoringDraft struct {
-	Slug            string          `json:"slug"`
-	Title           string          `json:"title"`
-	Difficulty      int16           `json:"difficulty"`
-	Tags            []string        `json:"tags"`
-	StatementMD     string          `json:"statement_md"`
-	TimeLimitMS     int32           `json:"time_limit_ms"`
-	MemoryLimitKB   int32           `json:"memory_limit_kb"`
-	Samples         []ProblemSample `json:"samples"`
-	HiddenCases     []ProblemSample `json:"hidden_cases"`
-	EdgeCases       []ProblemSample `json:"edge_cases"`
-	OptimalLanguage string          `json:"optimal_language"`
-	OptimalSource   string          `json:"optimal_source"`
-	BruteLanguage   string          `json:"brute_language"`
-	BruteSource     string          `json:"brute_source"`
-	GeneratorSource string          `json:"generator_source"`
-	ContractJSON    string          `json:"contract_json"`
+	Slug                 string            `json:"slug"`
+	Title                string            `json:"title"`
+	Difficulty           int16             `json:"difficulty"`
+	Tags                 []string          `json:"tags"`
+	StatementMD          string            `json:"statement_md"`
+	TimeLimitMS          int32             `json:"time_limit_ms"`
+	MemoryLimitKB        int32             `json:"memory_limit_kb"`
+	Samples              []ProblemSample   `json:"samples"`
+	HiddenCases          []ProblemSample   `json:"hidden_cases"`
+	EdgeCases            []ProblemSample   `json:"edge_cases"`
+	OptimalLanguage      string            `json:"optimal_language"`
+	OptimalSource        string            `json:"optimal_source"`
+	BruteLanguage        string            `json:"brute_language"`
+	BruteSource          string            `json:"brute_source"`
+	GeneratorSource      string            `json:"generator_source"`
+	ContractJSON         string            `json:"contract_json"`
+	Modes                []string          `json:"modes,omitempty"`
+	Templates            map[string]string `json:"templates,omitempty"`
+	Drivers              map[string]string `json:"drivers,omitempty"`
+	OptimalPythonSource  string            `json:"optimal_python_source,omitempty"`
+	FunctionPythonSource string            `json:"function_python_source,omitempty"`
+	FunctionGoSource     string            `json:"function_go_source,omitempty"`
+	Hints                map[int32]string  `json:"hints,omitempty"`
 }
 
 type AuthoringStageLog struct {
@@ -56,6 +63,11 @@ type AuthoringReport struct {
 	TotalTokens       int32               `json:"total_tokens"`
 	TotalDurationMS   int32               `json:"total_duration_ms"`
 	Stages            []AuthoringStageLog `json:"stages"`
+	GenerationMode    string              `json:"generation_mode,omitempty"`
+	DualModeVerified  bool                `json:"dual_mode_verified,omitempty"`
+	MutationTotal     int32               `json:"mutation_total,omitempty"`
+	MutationKilled    int32               `json:"mutation_killed,omitempty"`
+	MutationDetail    string              `json:"mutation_detail,omitempty"`
 }
 
 type AuthoringJob struct {
@@ -79,11 +91,14 @@ type AuthoringJob struct {
 }
 
 type CreateAuthoringJobInput struct {
-	CreatedBy  uuid.UUID
-	Prompt     string
-	Difficulty int16
-	Tags       []string
-	ExtraNotes string
+	CreatedBy          uuid.UUID
+	Prompt             string
+	Difficulty         int16
+	Tags               []string
+	ExtraNotes         string
+	GenerationMode     string
+	DualMode           bool
+	EnableMutationTest bool
 }
 
 type CompleteAuthoringJobInput struct {
@@ -97,12 +112,15 @@ type CompleteAuthoringJobInput struct {
 }
 
 type CreatePresetBatchInput struct {
-	CreatedBy       uuid.UUID
-	Slugs           []string
-	Category        string
-	All             bool
-	IncludeExisting bool
-	RetryFailedOnly bool
+	CreatedBy          uuid.UUID
+	Slugs              []string
+	Category           string
+	All                bool
+	IncludeExisting    bool
+	RetryFailedOnly    bool
+	GenerationMode     string
+	DualMode           bool
+	EnableMutationTest bool
 }
 
 type CreatePresetBatchResult struct {
@@ -150,6 +168,13 @@ func (uc *AuthoringUsecase) CreateJob(ctx context.Context, input CreateAuthoring
 	if len([]rune(input.ExtraNotes)) > 2000 {
 		return nil, ErrAuthoringInvalidInput
 	}
+	mode := strings.ToLower(strings.TrimSpace(input.GenerationMode))
+	switch mode {
+	case "", "oneshot", "thorough":
+	default:
+		return nil, ErrAuthoringInvalidInput
+	}
+	input.ExtraNotes = appendAuthoringOptions(input.ExtraNotes, mode, input.DualMode, input.EnableMutationTest)
 	if input.Difficulty < 1 || input.Difficulty > 3 {
 		input.Difficulty = 2
 	}
@@ -314,12 +339,20 @@ func (uc *AuthoringUsecase) CreatePresetBatch(ctx context.Context, input CreateP
 			}
 		}
 
+		batchMode := strings.ToLower(strings.TrimSpace(input.GenerationMode))
+		if batchMode == "" {
+			// Hot 100 预设题默认走 One-Shot 经典题模式，省 Token 且自带沙箱兜底。
+			batchMode = "oneshot"
+		}
 		created, createErr := uc.CreateJob(ctx, CreateAuthoringJobInput{
-			CreatedBy:  input.CreatedBy,
-			Prompt:     p.Prompt,
-			Difficulty: p.Difficulty,
-			Tags:       p.Tags,
-			ExtraNotes: p.ExtraNotes,
+			CreatedBy:          input.CreatedBy,
+			Prompt:             p.Prompt,
+			Difficulty:         p.Difficulty,
+			Tags:               p.Tags,
+			ExtraNotes:         p.ExtraNotes,
+			GenerationMode:     batchMode,
+			DualMode:           input.DualMode,
+			EnableMutationTest: input.EnableMutationTest,
 		})
 		if createErr != nil {
 			return nil, createErr
@@ -327,4 +360,26 @@ func (uc *AuthoringUsecase) CreatePresetBatch(ctx context.Context, input CreateP
 		res.CreatedJobs = append(res.CreatedJobs, *created)
 	}
 	return res, nil
+}
+
+// appendAuthoringOptions 将出题模式与验证开关以规范指令行写入 extra_notes，供 agent 流水线无状态读取。
+func appendAuthoringOptions(extraNotes, mode string, dualMode, enableMutation bool) string {
+	var directives []string
+	if mode != "" {
+		directives = append(directives, "generation_mode: "+mode)
+	}
+	if dualMode {
+		directives = append(directives, "dual_mode: true")
+	}
+	if enableMutation {
+		directives = append(directives, "mutation_test: true")
+	}
+	if len(directives) == 0 {
+		return extraNotes
+	}
+	prefix := strings.Join(directives, "\n")
+	if strings.TrimSpace(extraNotes) == "" {
+		return prefix
+	}
+	return prefix + "\n" + extraNotes
 }

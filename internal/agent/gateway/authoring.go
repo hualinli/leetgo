@@ -31,11 +31,14 @@ func (g *Authoring) CreateAuthoringJob(ctx context.Context, req *agentv1.CreateA
 		return nil, err
 	}
 	resp, err := g.client.CreateAdminAuthoringJob(ctx, &agentv1.CreateAdminAuthoringJobRequest{
-		CreatedBy:  subject,
-		Prompt:     req.GetPrompt(),
-		Difficulty: req.GetDifficulty(),
-		Tags:       req.GetTags(),
-		ExtraNotes: req.GetExtraNotes(),
+		CreatedBy:          subject,
+		Prompt:             req.GetPrompt(),
+		Difficulty:         req.GetDifficulty(),
+		Tags:               req.GetTags(),
+		ExtraNotes:         req.GetExtraNotes(),
+		GenerationMode:     req.GetGenerationMode(),
+		DualMode:           req.GetDualMode(),
+		EnableMutationTest: req.GetEnableMutationTest(),
 	})
 	if err != nil {
 		return nil, err
@@ -122,12 +125,15 @@ func (g *Authoring) CreateAuthoringPresetBatch(ctx context.Context, req *agentv1
 		return nil, err
 	}
 	resp, err := g.client.CreateAdminAuthoringPresetBatch(ctx, &agentv1.CreateAdminAuthoringPresetBatchRequest{
-		CreatedBy:       subject,
-		Slugs:           req.GetSlugs(),
-		Category:        req.GetCategory(),
-		All:             req.GetAll(),
-		IncludeExisting: req.GetIncludeExisting(),
-		RetryFailedOnly: req.GetRetryFailedOnly(),
+		CreatedBy:          subject,
+		Slugs:              req.GetSlugs(),
+		Category:           req.GetCategory(),
+		All:                req.GetAll(),
+		IncludeExisting:    req.GetIncludeExisting(),
+		RetryFailedOnly:    req.GetRetryFailedOnly(),
+		GenerationMode:     req.GetGenerationMode(),
+		DualMode:           req.GetDualMode(),
+		EnableMutationTest: req.GetEnableMutationTest(),
 	})
 	if err != nil {
 		return nil, err

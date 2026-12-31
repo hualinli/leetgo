@@ -74,6 +74,102 @@ func (x *GetDiagnosisContextRequest) GetSubmissionId() string {
 	return ""
 }
 
+type GetHackReviewContextRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	SubmissionId  string                 `protobuf:"bytes,2,opt,name=submission_id,json=submissionId,proto3" json:"submission_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetHackReviewContextRequest) Reset() {
+	*x = GetHackReviewContextRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHackReviewContextRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHackReviewContextRequest) ProtoMessage() {}
+
+func (x *GetHackReviewContextRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHackReviewContextRequest.ProtoReflect.Descriptor instead.
+func (*GetHackReviewContextRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *GetHackReviewContextRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *GetHackReviewContextRequest) GetSubmissionId() string {
+	if x != nil {
+		return x.SubmissionId
+	}
+	return ""
+}
+
+type GetHackReviewContextResponse struct {
+	state         protoimpl.MessageState       `protogen:"open.v1"`
+	Context       *GetDiagnosisContextResponse `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetHackReviewContextResponse) Reset() {
+	*x = GetHackReviewContextResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHackReviewContextResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHackReviewContextResponse) ProtoMessage() {}
+
+func (x *GetHackReviewContextResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHackReviewContextResponse.ProtoReflect.Descriptor instead.
+func (*GetHackReviewContextResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GetHackReviewContextResponse) GetContext() *GetDiagnosisContextResponse {
+	if x != nil {
+		return x.Context
+	}
+	return nil
+}
+
 type ReferenceSolution struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -86,7 +182,7 @@ type ReferenceSolution struct {
 
 func (x *ReferenceSolution) Reset() {
 	*x = ReferenceSolution{}
-	mi := &file_agent_v1_agent_proto_msgTypes[1]
+	mi := &file_agent_v1_agent_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -98,7 +194,7 @@ func (x *ReferenceSolution) String() string {
 func (*ReferenceSolution) ProtoMessage() {}
 
 func (x *ReferenceSolution) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[1]
+	mi := &file_agent_v1_agent_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -111,7 +207,7 @@ func (x *ReferenceSolution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReferenceSolution.ProtoReflect.Descriptor instead.
 func (*ReferenceSolution) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{1}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ReferenceSolution) GetId() string {
@@ -166,7 +262,7 @@ type GetDiagnosisContextResponse struct {
 
 func (x *GetDiagnosisContextResponse) Reset() {
 	*x = GetDiagnosisContextResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -178,7 +274,7 @@ func (x *GetDiagnosisContextResponse) String() string {
 func (*GetDiagnosisContextResponse) ProtoMessage() {}
 
 func (x *GetDiagnosisContextResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -191,7 +287,7 @@ func (x *GetDiagnosisContextResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDiagnosisContextResponse.ProtoReflect.Descriptor instead.
 func (*GetDiagnosisContextResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetDiagnosisContextResponse) GetSubmissionId() string {
@@ -319,7 +415,7 @@ type RecordLlmCallRequest struct {
 
 func (x *RecordLlmCallRequest) Reset() {
 	*x = RecordLlmCallRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[3]
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -331,7 +427,7 @@ func (x *RecordLlmCallRequest) String() string {
 func (*RecordLlmCallRequest) ProtoMessage() {}
 
 func (x *RecordLlmCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[3]
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -344,7 +440,7 @@ func (x *RecordLlmCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordLlmCallRequest.ProtoReflect.Descriptor instead.
 func (*RecordLlmCallRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RecordLlmCallRequest) GetUserId() string {
@@ -433,7 +529,7 @@ type RecordLlmCallResponse struct {
 
 func (x *RecordLlmCallResponse) Reset() {
 	*x = RecordLlmCallResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -445,7 +541,7 @@ func (x *RecordLlmCallResponse) String() string {
 func (*RecordLlmCallResponse) ProtoMessage() {}
 
 func (x *RecordLlmCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -458,7 +554,7 @@ func (x *RecordLlmCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordLlmCallResponse.ProtoReflect.Descriptor instead.
 func (*RecordLlmCallResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RecordLlmCallResponse) GetId() string {
@@ -478,7 +574,7 @@ type DiagnoseWaRequest struct {
 
 func (x *DiagnoseWaRequest) Reset() {
 	*x = DiagnoseWaRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -490,7 +586,7 @@ func (x *DiagnoseWaRequest) String() string {
 func (*DiagnoseWaRequest) ProtoMessage() {}
 
 func (x *DiagnoseWaRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -503,7 +599,7 @@ func (x *DiagnoseWaRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseWaRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseWaRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DiagnoseWaRequest) GetUserId() string {
@@ -537,7 +633,7 @@ type DiagnoseProgress struct {
 
 func (x *DiagnoseProgress) Reset() {
 	*x = DiagnoseProgress{}
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -549,7 +645,7 @@ func (x *DiagnoseProgress) String() string {
 func (*DiagnoseProgress) ProtoMessage() {}
 
 func (x *DiagnoseProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -562,7 +658,7 @@ func (x *DiagnoseProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseProgress.ProtoReflect.Descriptor instead.
 func (*DiagnoseProgress) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DiagnoseProgress) GetStage() string {
@@ -636,7 +732,7 @@ type VerifyFixTrial struct {
 
 func (x *VerifyFixTrial) Reset() {
 	*x = VerifyFixTrial{}
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -648,7 +744,7 @@ func (x *VerifyFixTrial) String() string {
 func (*VerifyFixTrial) ProtoMessage() {}
 
 func (x *VerifyFixTrial) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -661,7 +757,7 @@ func (x *VerifyFixTrial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyFixTrial.ProtoReflect.Descriptor instead.
 func (*VerifyFixTrial) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *VerifyFixTrial) GetOrdinal() int32 {
@@ -733,7 +829,7 @@ type CompareCaseTrial struct {
 
 func (x *CompareCaseTrial) Reset() {
 	*x = CompareCaseTrial{}
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -745,7 +841,7 @@ func (x *CompareCaseTrial) String() string {
 func (*CompareCaseTrial) ProtoMessage() {}
 
 func (x *CompareCaseTrial) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -758,7 +854,7 @@ func (x *CompareCaseTrial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareCaseTrial.ProtoReflect.Descriptor instead.
 func (*CompareCaseTrial) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CompareCaseTrial) GetOrdinal() int32 {
@@ -858,7 +954,7 @@ type VerifiedCounterexample struct {
 
 func (x *VerifiedCounterexample) Reset() {
 	*x = VerifiedCounterexample{}
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -870,7 +966,7 @@ func (x *VerifiedCounterexample) String() string {
 func (*VerifiedCounterexample) ProtoMessage() {}
 
 func (x *VerifiedCounterexample) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -883,7 +979,7 @@ func (x *VerifiedCounterexample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifiedCounterexample.ProtoReflect.Descriptor instead.
 func (*VerifiedCounterexample) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *VerifiedCounterexample) GetInput() string {
@@ -953,7 +1049,7 @@ type DiagnoseResult struct {
 
 func (x *DiagnoseResult) Reset() {
 	*x = DiagnoseResult{}
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -965,7 +1061,7 @@ func (x *DiagnoseResult) String() string {
 func (*DiagnoseResult) ProtoMessage() {}
 
 func (x *DiagnoseResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -978,7 +1074,7 @@ func (x *DiagnoseResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseResult.ProtoReflect.Descriptor instead.
 func (*DiagnoseResult) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DiagnoseResult) GetSubmissionId() string {
@@ -1136,7 +1232,7 @@ type DiagnoseWaResponse struct {
 
 func (x *DiagnoseWaResponse) Reset() {
 	*x = DiagnoseWaResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1148,7 +1244,7 @@ func (x *DiagnoseWaResponse) String() string {
 func (*DiagnoseWaResponse) ProtoMessage() {}
 
 func (x *DiagnoseWaResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1161,7 +1257,7 @@ func (x *DiagnoseWaResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseWaResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseWaResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DiagnoseWaResponse) GetEvent() isDiagnoseWaResponse_Event {
@@ -1239,10 +1335,15 @@ var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x14agent/v1/agent.proto\x12\bagent.v1\x1a\x13agent/v1/hint.proto\x1a\x1esubmission/v1/submission.proto\"Z\n" +
+	"\x14agent/v1/agent.proto\x12\bagent.v1\x1a\x13agent/v1/hack.proto\x1a\x13agent/v1/hint.proto\x1a\x1esubmission/v1/submission.proto\"Z\n" +
 	"\x1aGetDiagnosisContextRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12#\n" +
-	"\rsubmission_id\x18\x02 \x01(\tR\fsubmissionId\"k\n" +
+	"\rsubmission_id\x18\x02 \x01(\tR\fsubmissionId\"[\n" +
+	"\x1bGetHackReviewContextRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12#\n" +
+	"\rsubmission_id\x18\x02 \x01(\tR\fsubmissionId\"_\n" +
+	"\x1cGetHackReviewContextResponse\x12?\n" +
+	"\acontext\x18\x01 \x01(\v2%.agent.v1.GetDiagnosisContextResponseR\acontext\"k\n" +
 	"\x11ReferenceSolution\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
@@ -1361,16 +1462,22 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"case_trial\x18\x02 \x01(\v2\x1a.agent.v1.CompareCaseTrialH\x00R\tcaseTrial\x122\n" +
 	"\x06result\x18\x03 \x01(\v2\x18.agent.v1.DiagnoseResultH\x00R\x06result\x12=\n" +
 	"\fverify_trial\x18\x04 \x01(\v2\x18.agent.v1.VerifyFixTrialH\x00R\vverifyTrialB\a\n" +
-	"\x05event2\xa5\x02\n" +
+	"\x05event2\xc6\x06\n" +
 	"\x18InternalAgentCoreService\x12b\n" +
 	"\x13GetDiagnosisContext\x12$.agent.v1.GetDiagnosisContextRequest\x1a%.agent.v1.GetDiagnosisContextResponse\x12P\n" +
 	"\rRecordLlmCall\x12\x1e.agent.v1.RecordLlmCallRequest\x1a\x1f.agent.v1.RecordLlmCallResponse\x12S\n" +
-	"\x0eGetHintContext\x12\x1f.agent.v1.GetHintContextRequest\x1a .agent.v1.GetHintContextResponse2\x89\x02\n" +
+	"\x0eGetHintContext\x12\x1f.agent.v1.GetHintContextRequest\x1a .agent.v1.GetHintContextResponse\x12e\n" +
+	"\x14GetHackReviewContext\x12%.agent.v1.GetHackReviewContextRequest\x1a&.agent.v1.GetHackReviewContextResponse\x12b\n" +
+	"\x13CreateHackCandidate\x12$.agent.v1.CreateHackCandidateRequest\x1a%.agent.v1.CreateHackCandidateResponse\x12n\n" +
+	"\x17ListAdminHackCandidates\x12(.agent.v1.ListAdminHackCandidatesRequest\x1a).agent.v1.ListAdminHackCandidatesResponse\x12n\n" +
+	"\x17AdoptAdminHackCandidate\x12(.agent.v1.AdoptAdminHackCandidateRequest\x1a).agent.v1.AdoptAdminHackCandidateResponse\x12t\n" +
+	"\x19DismissAdminHackCandidate\x12*.agent.v1.DismissAdminHackCandidateRequest\x1a+.agent.v1.DismissAdminHackCandidateResponse2\xf0\x02\n" +
 	"\fAgentService\x12I\n" +
 	"\n" +
 	"DiagnoseWa\x12\x1b.agent.v1.DiagnoseWaRequest\x1a\x1c.agent.v1.DiagnoseWaResponse0\x01\x12Y\n" +
 	"\x10GetUserHintState\x12!.agent.v1.GetUserHintStateRequest\x1a\".agent.v1.GetUserHintStateResponse\x12S\n" +
-	"\x0eUnlockUserHint\x12\x1f.agent.v1.UnlockUserHintRequest\x1a .agent.v1.UnlockUserHintResponseB,Z*github.com/hualinli/leetgo/api/agent/v1;v1b\x06proto3"
+	"\x0eUnlockUserHint\x12\x1f.agent.v1.UnlockUserHintRequest\x1a .agent.v1.UnlockUserHintResponse\x12e\n" +
+	"\x14HackReviewSubmission\x12%.agent.v1.HackReviewSubmissionRequest\x1a&.agent.v1.HackReviewSubmissionResponseB,Z*github.com/hualinli/leetgo/api/agent/v1;v1b\x06proto3"
 
 var (
 	file_agent_v1_agent_proto_rawDescOnce sync.Once
@@ -1384,53 +1491,78 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_agent_v1_agent_proto_goTypes = []any{
-	(*GetDiagnosisContextRequest)(nil),  // 0: agent.v1.GetDiagnosisContextRequest
-	(*ReferenceSolution)(nil),           // 1: agent.v1.ReferenceSolution
-	(*GetDiagnosisContextResponse)(nil), // 2: agent.v1.GetDiagnosisContextResponse
-	(*RecordLlmCallRequest)(nil),        // 3: agent.v1.RecordLlmCallRequest
-	(*RecordLlmCallResponse)(nil),       // 4: agent.v1.RecordLlmCallResponse
-	(*DiagnoseWaRequest)(nil),           // 5: agent.v1.DiagnoseWaRequest
-	(*DiagnoseProgress)(nil),            // 6: agent.v1.DiagnoseProgress
-	(*VerifyFixTrial)(nil),              // 7: agent.v1.VerifyFixTrial
-	(*CompareCaseTrial)(nil),            // 8: agent.v1.CompareCaseTrial
-	(*VerifiedCounterexample)(nil),      // 9: agent.v1.VerifiedCounterexample
-	(*DiagnoseResult)(nil),              // 10: agent.v1.DiagnoseResult
-	(*DiagnoseWaResponse)(nil),          // 11: agent.v1.DiagnoseWaResponse
-	(*v1.FailedCase)(nil),               // 12: submission.v1.FailedCase
-	(*GetHintContextRequest)(nil),       // 13: agent.v1.GetHintContextRequest
-	(*GetUserHintStateRequest)(nil),     // 14: agent.v1.GetUserHintStateRequest
-	(*UnlockUserHintRequest)(nil),       // 15: agent.v1.UnlockUserHintRequest
-	(*GetHintContextResponse)(nil),      // 16: agent.v1.GetHintContextResponse
-	(*GetUserHintStateResponse)(nil),    // 17: agent.v1.GetUserHintStateResponse
-	(*UnlockUserHintResponse)(nil),      // 18: agent.v1.UnlockUserHintResponse
+	(*GetDiagnosisContextRequest)(nil),        // 0: agent.v1.GetDiagnosisContextRequest
+	(*GetHackReviewContextRequest)(nil),       // 1: agent.v1.GetHackReviewContextRequest
+	(*GetHackReviewContextResponse)(nil),      // 2: agent.v1.GetHackReviewContextResponse
+	(*ReferenceSolution)(nil),                 // 3: agent.v1.ReferenceSolution
+	(*GetDiagnosisContextResponse)(nil),       // 4: agent.v1.GetDiagnosisContextResponse
+	(*RecordLlmCallRequest)(nil),              // 5: agent.v1.RecordLlmCallRequest
+	(*RecordLlmCallResponse)(nil),             // 6: agent.v1.RecordLlmCallResponse
+	(*DiagnoseWaRequest)(nil),                 // 7: agent.v1.DiagnoseWaRequest
+	(*DiagnoseProgress)(nil),                  // 8: agent.v1.DiagnoseProgress
+	(*VerifyFixTrial)(nil),                    // 9: agent.v1.VerifyFixTrial
+	(*CompareCaseTrial)(nil),                  // 10: agent.v1.CompareCaseTrial
+	(*VerifiedCounterexample)(nil),            // 11: agent.v1.VerifiedCounterexample
+	(*DiagnoseResult)(nil),                    // 12: agent.v1.DiagnoseResult
+	(*DiagnoseWaResponse)(nil),                // 13: agent.v1.DiagnoseWaResponse
+	(*v1.FailedCase)(nil),                     // 14: submission.v1.FailedCase
+	(*GetHintContextRequest)(nil),             // 15: agent.v1.GetHintContextRequest
+	(*CreateHackCandidateRequest)(nil),        // 16: agent.v1.CreateHackCandidateRequest
+	(*ListAdminHackCandidatesRequest)(nil),    // 17: agent.v1.ListAdminHackCandidatesRequest
+	(*AdoptAdminHackCandidateRequest)(nil),    // 18: agent.v1.AdoptAdminHackCandidateRequest
+	(*DismissAdminHackCandidateRequest)(nil),  // 19: agent.v1.DismissAdminHackCandidateRequest
+	(*GetUserHintStateRequest)(nil),           // 20: agent.v1.GetUserHintStateRequest
+	(*UnlockUserHintRequest)(nil),             // 21: agent.v1.UnlockUserHintRequest
+	(*HackReviewSubmissionRequest)(nil),       // 22: agent.v1.HackReviewSubmissionRequest
+	(*GetHintContextResponse)(nil),            // 23: agent.v1.GetHintContextResponse
+	(*CreateHackCandidateResponse)(nil),       // 24: agent.v1.CreateHackCandidateResponse
+	(*ListAdminHackCandidatesResponse)(nil),   // 25: agent.v1.ListAdminHackCandidatesResponse
+	(*AdoptAdminHackCandidateResponse)(nil),   // 26: agent.v1.AdoptAdminHackCandidateResponse
+	(*DismissAdminHackCandidateResponse)(nil), // 27: agent.v1.DismissAdminHackCandidateResponse
+	(*GetUserHintStateResponse)(nil),          // 28: agent.v1.GetUserHintStateResponse
+	(*UnlockUserHintResponse)(nil),            // 29: agent.v1.UnlockUserHintResponse
+	(*HackReviewSubmissionResponse)(nil),      // 30: agent.v1.HackReviewSubmissionResponse
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
-	12, // 0: agent.v1.GetDiagnosisContextResponse.failed_case:type_name -> submission.v1.FailedCase
-	1,  // 1: agent.v1.GetDiagnosisContextResponse.reference_solution:type_name -> agent.v1.ReferenceSolution
-	9,  // 2: agent.v1.DiagnoseResult.verified_counterexample:type_name -> agent.v1.VerifiedCounterexample
-	6,  // 3: agent.v1.DiagnoseWaResponse.progress:type_name -> agent.v1.DiagnoseProgress
-	8,  // 4: agent.v1.DiagnoseWaResponse.case_trial:type_name -> agent.v1.CompareCaseTrial
-	10, // 5: agent.v1.DiagnoseWaResponse.result:type_name -> agent.v1.DiagnoseResult
-	7,  // 6: agent.v1.DiagnoseWaResponse.verify_trial:type_name -> agent.v1.VerifyFixTrial
-	0,  // 7: agent.v1.InternalAgentCoreService.GetDiagnosisContext:input_type -> agent.v1.GetDiagnosisContextRequest
-	3,  // 8: agent.v1.InternalAgentCoreService.RecordLlmCall:input_type -> agent.v1.RecordLlmCallRequest
-	13, // 9: agent.v1.InternalAgentCoreService.GetHintContext:input_type -> agent.v1.GetHintContextRequest
-	5,  // 10: agent.v1.AgentService.DiagnoseWa:input_type -> agent.v1.DiagnoseWaRequest
-	14, // 11: agent.v1.AgentService.GetUserHintState:input_type -> agent.v1.GetUserHintStateRequest
-	15, // 12: agent.v1.AgentService.UnlockUserHint:input_type -> agent.v1.UnlockUserHintRequest
-	2,  // 13: agent.v1.InternalAgentCoreService.GetDiagnosisContext:output_type -> agent.v1.GetDiagnosisContextResponse
-	4,  // 14: agent.v1.InternalAgentCoreService.RecordLlmCall:output_type -> agent.v1.RecordLlmCallResponse
-	16, // 15: agent.v1.InternalAgentCoreService.GetHintContext:output_type -> agent.v1.GetHintContextResponse
-	11, // 16: agent.v1.AgentService.DiagnoseWa:output_type -> agent.v1.DiagnoseWaResponse
-	17, // 17: agent.v1.AgentService.GetUserHintState:output_type -> agent.v1.GetUserHintStateResponse
-	18, // 18: agent.v1.AgentService.UnlockUserHint:output_type -> agent.v1.UnlockUserHintResponse
-	13, // [13:19] is the sub-list for method output_type
-	7,  // [7:13] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	4,  // 0: agent.v1.GetHackReviewContextResponse.context:type_name -> agent.v1.GetDiagnosisContextResponse
+	14, // 1: agent.v1.GetDiagnosisContextResponse.failed_case:type_name -> submission.v1.FailedCase
+	3,  // 2: agent.v1.GetDiagnosisContextResponse.reference_solution:type_name -> agent.v1.ReferenceSolution
+	11, // 3: agent.v1.DiagnoseResult.verified_counterexample:type_name -> agent.v1.VerifiedCounterexample
+	8,  // 4: agent.v1.DiagnoseWaResponse.progress:type_name -> agent.v1.DiagnoseProgress
+	10, // 5: agent.v1.DiagnoseWaResponse.case_trial:type_name -> agent.v1.CompareCaseTrial
+	12, // 6: agent.v1.DiagnoseWaResponse.result:type_name -> agent.v1.DiagnoseResult
+	9,  // 7: agent.v1.DiagnoseWaResponse.verify_trial:type_name -> agent.v1.VerifyFixTrial
+	0,  // 8: agent.v1.InternalAgentCoreService.GetDiagnosisContext:input_type -> agent.v1.GetDiagnosisContextRequest
+	5,  // 9: agent.v1.InternalAgentCoreService.RecordLlmCall:input_type -> agent.v1.RecordLlmCallRequest
+	15, // 10: agent.v1.InternalAgentCoreService.GetHintContext:input_type -> agent.v1.GetHintContextRequest
+	1,  // 11: agent.v1.InternalAgentCoreService.GetHackReviewContext:input_type -> agent.v1.GetHackReviewContextRequest
+	16, // 12: agent.v1.InternalAgentCoreService.CreateHackCandidate:input_type -> agent.v1.CreateHackCandidateRequest
+	17, // 13: agent.v1.InternalAgentCoreService.ListAdminHackCandidates:input_type -> agent.v1.ListAdminHackCandidatesRequest
+	18, // 14: agent.v1.InternalAgentCoreService.AdoptAdminHackCandidate:input_type -> agent.v1.AdoptAdminHackCandidateRequest
+	19, // 15: agent.v1.InternalAgentCoreService.DismissAdminHackCandidate:input_type -> agent.v1.DismissAdminHackCandidateRequest
+	7,  // 16: agent.v1.AgentService.DiagnoseWa:input_type -> agent.v1.DiagnoseWaRequest
+	20, // 17: agent.v1.AgentService.GetUserHintState:input_type -> agent.v1.GetUserHintStateRequest
+	21, // 18: agent.v1.AgentService.UnlockUserHint:input_type -> agent.v1.UnlockUserHintRequest
+	22, // 19: agent.v1.AgentService.HackReviewSubmission:input_type -> agent.v1.HackReviewSubmissionRequest
+	4,  // 20: agent.v1.InternalAgentCoreService.GetDiagnosisContext:output_type -> agent.v1.GetDiagnosisContextResponse
+	6,  // 21: agent.v1.InternalAgentCoreService.RecordLlmCall:output_type -> agent.v1.RecordLlmCallResponse
+	23, // 22: agent.v1.InternalAgentCoreService.GetHintContext:output_type -> agent.v1.GetHintContextResponse
+	2,  // 23: agent.v1.InternalAgentCoreService.GetHackReviewContext:output_type -> agent.v1.GetHackReviewContextResponse
+	24, // 24: agent.v1.InternalAgentCoreService.CreateHackCandidate:output_type -> agent.v1.CreateHackCandidateResponse
+	25, // 25: agent.v1.InternalAgentCoreService.ListAdminHackCandidates:output_type -> agent.v1.ListAdminHackCandidatesResponse
+	26, // 26: agent.v1.InternalAgentCoreService.AdoptAdminHackCandidate:output_type -> agent.v1.AdoptAdminHackCandidateResponse
+	27, // 27: agent.v1.InternalAgentCoreService.DismissAdminHackCandidate:output_type -> agent.v1.DismissAdminHackCandidateResponse
+	13, // 28: agent.v1.AgentService.DiagnoseWa:output_type -> agent.v1.DiagnoseWaResponse
+	28, // 29: agent.v1.AgentService.GetUserHintState:output_type -> agent.v1.GetUserHintStateResponse
+	29, // 30: agent.v1.AgentService.UnlockUserHint:output_type -> agent.v1.UnlockUserHintResponse
+	30, // 31: agent.v1.AgentService.HackReviewSubmission:output_type -> agent.v1.HackReviewSubmissionResponse
+	20, // [20:32] is the sub-list for method output_type
+	8,  // [8:20] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -1438,8 +1570,9 @@ func file_agent_v1_agent_proto_init() {
 	if File_agent_v1_agent_proto != nil {
 		return
 	}
+	file_agent_v1_hack_proto_init()
 	file_agent_v1_hint_proto_init()
-	file_agent_v1_agent_proto_msgTypes[11].OneofWrappers = []any{
+	file_agent_v1_agent_proto_msgTypes[13].OneofWrappers = []any{
 		(*DiagnoseWaResponse_Progress)(nil),
 		(*DiagnoseWaResponse_CaseTrial)(nil),
 		(*DiagnoseWaResponse_Result)(nil),
@@ -1451,7 +1584,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
