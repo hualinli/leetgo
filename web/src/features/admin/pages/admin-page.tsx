@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
-import { ArrowUpRight, BookOpen, Plus, Sparkles } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Plus, ShieldAlert, Sparkles } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { AppHeader } from '../../../components/app-header'
 import { Button } from '../../../components/ui/button'
 import { FormAlert } from '../../../components/ui/field'
 import { authorizedRequest, currentSessionSubject, subscribeToCrossTabAuth } from '../../auth/session'
 import { AuthoringPanel } from '../components/authoring-panel'
+import { HackCandidatesPanel } from '../components/hack-candidates-panel'
 import { ProblemEditPanel } from '../components/problem-edit-panel'
 import { ProblemEditor } from '../components/problem-editor'
 import { AdminStatusFilterTabs } from '../components/problem-status-tabs'
@@ -44,7 +45,7 @@ export function AdminPage() {
   const userId = useSyncExternalStore(subscribeToCrossTabAuth, currentSessionSubject)
   const queryClient = useQueryClient()
   const router = useRouter()
-  const [tab, setTab] = useState<'problems' | 'authoring'>('problems')
+  const [tab, setTab] = useState<'problems' | 'authoring' | 'hack'>('problems')
   const [importedDraft, setImportedDraft] = useState<{ version: number; draft: ProblemDraft }>()
 
   function handleLoadIntoEditor(draft: ProblemDraft) {
@@ -94,6 +95,18 @@ export function AdminPage() {
           >
             <Sparkles className="size-4" aria-hidden="true" /> AI 自动出题
           </button>
+          <button
+            type="button"
+            aria-current={tab === 'hack' ? 'page' : undefined}
+            onClick={() => setTab('hack')}
+            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3 pb-3 pt-2 text-sm font-semibold transition ${
+              tab === 'hack'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            <ShieldAlert className="size-4" aria-hidden="true" /> Hack 候选用例
+          </button>
         </nav>
 
         <div className="mt-6">
@@ -103,12 +116,18 @@ export function AdminPage() {
               userId={userId}
               initialDraftOverride={importedDraft?.draft}
             />
-          ) : (
+          ) : tab === 'authoring' ? (
             <AuthoringPanel
               key={userId}
               userId={userId}
               onLoadIntoEditor={handleLoadIntoEditor}
               onPublished={handleAuthoringPublished}
+            />
+          ) : (
+            <HackCandidatesPanel
+              key={userId}
+              userId={userId}
+              onAdopted={handleAuthoringPublished}
             />
           )}
         </div>

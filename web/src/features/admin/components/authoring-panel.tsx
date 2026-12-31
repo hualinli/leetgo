@@ -51,6 +51,9 @@ export function AuthoringPanel({
   const [difficulty, setDifficulty] = useState<ProblemDifficulty>('DIFFICULTY_MEDIUM')
   const [tagsText, setTagsText] = useState('')
   const [extraNotes, setExtraNotes] = useState('')
+  const [generationMode, setGenerationMode] = useState<'oneshot' | 'thorough'>('oneshot')
+  const [dualMode, setDualMode] = useState(true)
+  const [enableMutationTest, setEnableMutationTest] = useState(true)
   const [formError, setFormError] = useState<string>()
 
   const [createMode, setCreateMode] = useState<'single' | 'hot100'>('single')
@@ -98,6 +101,9 @@ export function AuthoringPanel({
         difficulty,
         tags,
         extraNotes: extraNotes.trim(),
+        generationMode,
+        dualMode,
+        enableMutationTest,
       })
     },
     onSuccess: (res) => {
@@ -249,6 +255,39 @@ export function AuthoringPanel({
                 maxLength={2000}
               />
             </Field>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-canvas/60 px-3.5 py-2.5 text-xs">
+            <label className="inline-flex items-center gap-2 text-ink">
+              <span className="font-medium text-muted">生成模式</span>
+              <select
+                aria-label="生成模式"
+                value={generationMode}
+                onChange={(e) => setGenerationMode(e.target.value as 'oneshot' | 'thorough')}
+                className="rounded-md border border-line-strong bg-panel px-2 py-1 text-xs text-ink"
+              >
+                <option value="oneshot">One-Shot 经典题（1 次 LLM + 沙箱兜底）</option>
+                <option value="thorough">深度多阶段（S1~S6 暴力对拍 + 盲解）</option>
+              </select>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-ink">
+              <input
+                type="checkbox"
+                checked={dualMode}
+                onChange={(e) => setDualMode(e.target.checked)}
+                className="size-3.5 accent-accent"
+              />
+              <span>ACM + 核心代码双模式（4 路沙箱验证）</span>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-ink">
+              <input
+                type="checkbox"
+                checked={enableMutationTest}
+                onChange={(e) => setEnableMutationTest(e.target.checked)}
+                className="size-3.5 accent-accent"
+              />
+              <span>启用错解反测（Mutation Testing）</span>
+            </label>
           </div>
 
           {formError && <FormAlert>{formError}</FormAlert>}

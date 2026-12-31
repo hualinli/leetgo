@@ -37,6 +37,11 @@ export type AuthoringReport = {
   totalTokens?: number
   totalDurationMs?: number
   stages?: AuthoringStageLog[]
+  generationMode?: string
+  dualModeVerified?: boolean
+  mutationTotal?: number
+  mutationKilled?: number
+  mutationDetail?: string
 }
 
 export type AuthoringDraft = {
@@ -56,6 +61,11 @@ export type AuthoringDraft = {
   bruteSource?: string
   generatorSource?: string
   contractJson?: string
+  modes?: string[]
+  templates?: Record<string, string>
+  drivers?: Record<string, string>
+  optimalPythonSource?: string
+  hints?: Record<string, string>
 }
 
 export type AuthoringJobSummary = {
@@ -102,6 +112,9 @@ export type CreateAuthoringJobInput = {
   difficulty: ProblemDifficulty
   tags: string[]
   extraNotes: string
+  generationMode?: 'oneshot' | 'thorough'
+  dualMode?: boolean
+  enableMutationTest?: boolean
 }
 
 export type PublishAuthoringJobResponse = {
@@ -130,6 +143,9 @@ export type CreateAuthoringPresetBatchInput = {
   all?: boolean
   includeExisting?: boolean
   retryFailedOnly?: boolean
+  generationMode?: 'oneshot' | 'thorough'
+  dualMode?: boolean
+  enableMutationTest?: boolean
 }
 
 export type CreateAuthoringPresetBatchResponse = {
@@ -158,10 +174,12 @@ export const authoringStatusMeta: Record<AuthoringJobStatus, { label: string; ba
 
 export const authoringStageLabels: Record<string, string> = {
   queued: '等待调度',
+  s0_oneshot: 'One-Shot 一次性出题',
   s1_contract: 'S1 题面与契约',
   s2_solutions: 'S2 暴力 + 最优双解',
   s3_cases: 'S3 混合测试数据',
-  s4_verify: 'S4 沙箱双解对拍',
+  s4_verify: 'S4 沙箱对拍与模板验证',
+  s5_mutation: 'S5 错解反测（Mutation）',
   s6_blind_solve: 'S6 独立盲解验证',
   prepare_repair: '触发回环修复',
   repairing: '回环修复中',
@@ -258,4 +276,43 @@ export function describeAuthoringError(error: unknown, action: string): string {
     if (error.status === 400) return error.message || `${action}参数无效，请检查后重试。`
   }
   return error instanceof Error ? error.message : `${action}失败，请重试。`
+}
+
+export type HackCandidateStatus = 'pending' | 'adopted' | 'dismissed'
+
+export type HackCandidate = {
+  id: string
+  problemSlug: string
+  problemTitle: string
+  problemVersionId: string
+  submissionId: string
+  input: string
+  expectedOutput: string
+  actualOutput: string
+  userVerdict: string
+  analysis?: string
+  status: HackCandidateStatus
+  createdAt?: string
+  reviewedAt?: string
+}
+
+export function listHackCandidates(status?: string, signal?: AbortSignal) {
+  const params = new URLSearchParams()
+  if (status && status !== 'all') params.set('status', status)
+  params.set('limit', '30')
+  return authorizedRequest<{ candidates?: HackCandidate[] }>(`/v1/admin/hack-candidates?${params}`, { signal })
+}
+
+export function adoptHackCandidate(id: string) {
+  return authorizedRequest<{ candidate: HackCandidate; newProblemVersion: number }>(
+    `/v1/admin/hack-candidates/${encodeURIComponent(id)}/adopt`,
+    { method: 'POST', body: {} },
+  )
+}
+
+export function dismissHackCandidate(id: string) {
+  return authorizedRequest<{ candidate: HackCandidate }>(
+    `/v1/admin/hack-candidates/${encodeURIComponent(id)}/dismiss`,
+    { method: 'POST', body: {} },
+  )
 }

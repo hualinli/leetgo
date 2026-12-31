@@ -9,6 +9,7 @@ import {
   type SubmissionReceipt,
   type VerdictTone,
 } from '../submission'
+import { HackReviewPanel } from './hack-review-panel'
 import { WADiagnosisPanel } from './wa-diagnosis-panel'
 
 export function OutputBlock({ label, value }: { label: string; value?: string }) {
@@ -88,6 +89,10 @@ export function SubmissionDiagnostics({ receipt, onRerunFailedCase }: {
 
       {!pending && receipt.state === 'judged' && receipt.verdict === 'WA' && receipt.id && (
         <WADiagnosisPanel submissionId={receipt.id} onRerunFailedCase={onRerunFailedCase} />
+      )}
+
+      {!pending && receipt.state === 'judged' && receipt.verdict === 'AC' && receipt.id && (
+        <HackReviewPanel submissionId={receipt.id} onRerunFailedCase={onRerunFailedCase} />
       )}
     </>
   )
