@@ -1,5 +1,5 @@
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
-import { ArrowRight, Clock, Search, Star, X } from 'lucide-react'
+import { ArrowRight, Clock, Flame, Search, Shuffle, Star, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { AppHeader } from '../../../components/app-header'
 import { Button } from '../../../components/ui/button'
@@ -7,10 +7,18 @@ import { buttonVariants } from '../../../components/ui/button-variants'
 import { TabButton } from '../../../components/ui/tabs'
 import { cn, formatDateTime } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
-import type { FavoriteProblemSummary, ProblemList, RecentPracticedProblem } from '../api'
+import {
+  pickRandomProblem,
+  type FavoriteProblemSummary,
+  type ProblemDifficultyFilter,
+  type ProblemList,
+  type RecentPracticedProblem,
+} from '../api'
 import { DifficultyBadge } from '../components/difficulty-badge'
+import { Hot100Panel } from '../components/hot100-panel'
 import { PracticeStatsStrip } from '../components/practice-stats-strip'
 import { ProblemStatusIcon } from '../components/problem-status-badge'
+import { difficultyLabels } from '../difficulty'
 import { useAllProblemStatuses, type UserProblemStatusItem } from '../problem-status'
 import { submissionLanguageLabels, submissionModeLabels, submissionVerdictLabels } from '../submission'
 import {
@@ -25,13 +33,29 @@ const solvedColumns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-3 px-3.
 const favoriteColumns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] gap-x-3 px-3.5 sm:px-6 md:grid-cols-[3rem_minmax(0,1.45fr)_minmax(0,1fr)_5rem_2.25rem] md:gap-x-4'
 const recentColumns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-3 px-3.5 sm:px-6 md:grid-cols-[3rem_minmax(0,1.4fr)_minmax(0,1fr)_9.5rem_5.5rem] md:gap-x-4'
 
-type ListTab = 'all' | 'solved' | 'favorites' | 'recent'
+type ListTab = 'all' | 'hot100' | 'solved' | 'favorites' | 'recent'
+
+const difficultyFilterOptions: { value?: ProblemDifficultyFilter; label: string }[] = [
+  { value: undefined, label: '全部难度' },
+  { value: 'DIFFICULTY_EASY', label: difficultyLabels.DIFFICULTY_EASY },
+  { value: 'DIFFICULTY_MEDIUM', label: difficultyLabels.DIFFICULTY_MEDIUM },
+  { value: 'DIFFICULTY_HARD', label: difficultyLabels.DIFFICULTY_HARD },
+]
 
 const listRouteApi = getRouteApi('/')
 
 export function ProblemListRoute() {
-  const { afterNo, tag, q } = listRouteApi.useSearch()
-  return <ProblemListPage page={listRouteApi.useLoaderData()} afterNo={afterNo} tag={tag} query={q} />
+  const { afterNo, tag, q, difficulty, tab } = listRouteApi.useSearch()
+  return (
+    <ProblemListPage
+      page={listRouteApi.useLoaderData()}
+      afterNo={afterNo}
+      tag={tag}
+      query={q}
+      difficulty={difficulty}
+      initialTab={tab}
+    />
+  )
 }
 
 export function ProblemListPage({
@@ -39,21 +63,36 @@ export function ProblemListPage({
   afterNo,
   tag,
   query,
+  difficulty,
+  initialTab,
 }: {
   page: ProblemList
   afterNo?: string | number
   tag?: string
   query?: string
+  difficulty?: ProblemDifficultyFilter
+  initialTab?: ListTab
 }) {
   const session = useSession()
   const navigate = useNavigate()
   const accountId = session.data?.id
   const signedIn = Boolean(accountId)
-  const [viewState, setViewState] = useState<{ accountId?: string; tab: ListTab }>({ accountId, tab: 'all' })
+  const [viewState, setViewState] = useState<{ accountId?: string; tab: ListTab }>({
+    accountId,
+    tab: initialTab ?? 'all',
+  })
   if (viewState.accountId !== accountId) {
-    setViewState({ accountId, tab: 'all' })
+    const nextTab: ListTab = viewState.tab === 'hot100' ? 'hot100' : 'all'
+    setViewState({ accountId, tab: nextTab })
   }
-  const activeTab: ListTab = signedIn ? viewState.tab : 'all'
+  const activeTab: ListTab = signedIn
+    ? viewState.tab
+    : viewState.tab === 'hot100'
+      ? 'hot100'
+      : 'all'
+
+  const [randomBusy, setRandomBusy] = useState(false)
+  const [randomError, setRandomError] = useState<string | null>(null)
 
   const [searchInput, setSearchInput] = useState(query ?? '')
   const [syncedQuery, setSyncedQuery] = useState(query)
@@ -87,16 +126,30 @@ export function ProblemListPage({
     setViewState({ accountId, tab })
   }
 
+  function buildSearchParams(overrides: {
+    afterNo?: string | number
+    tag?: string
+    q?: string
+    difficulty?: ProblemDifficultyFilter
+  } = {}) {
+    const nextTag = 'tag' in overrides ? overrides.tag : tag
+    const nextQ = 'q' in overrides ? overrides.q : query
+    const nextDiff = 'difficulty' in overrides ? overrides.difficulty : difficulty
+    return {
+      ...(overrides.afterNo !== undefined ? { afterNo: overrides.afterNo } : {}),
+      ...(nextTag ? { tag: nextTag } : {}),
+      ...(nextQ ? { q: nextQ } : {}),
+      ...(nextDiff ? { difficulty: nextDiff } : {}),
+    }
+  }
+
   function handleSearchSubmit(event: FormEvent) {
     event.preventDefault()
     const trimmed = searchInput.trim()
     selectTab('all')
     void navigate({
       to: '/',
-      search: {
-        ...(tag ? { tag } : {}),
-        ...(trimmed ? { q: trimmed } : {}),
-      },
+      search: buildSearchParams({ q: trimmed || undefined }),
     })
   }
 
@@ -104,10 +157,34 @@ export function ProblemListPage({
     setSearchInput('')
     void navigate({
       to: '/',
-      search: {
-        ...(tag ? { tag } : {}),
-      },
+      search: buildSearchParams({ q: undefined }),
     })
+  }
+
+  function handleDifficultySelect(nextDifficulty?: ProblemDifficultyFilter) {
+    selectTab('all')
+    void navigate({
+      to: '/',
+      search: buildSearchParams({ difficulty: nextDifficulty }),
+    })
+  }
+
+  async function handleRandomPick() {
+    setRandomBusy(true)
+    setRandomError(null)
+    try {
+      const picked = await pickRandomProblem({
+        difficulty,
+        tag,
+        excludeSolved: signedIn,
+        signedIn,
+      })
+      void navigate({ to: '/problems/$slug', params: { slug: picked.slug } })
+    } catch {
+      setRandomError('当前筛选条件下暂无可抽取的题目。')
+    } finally {
+      setRandomBusy(false)
+    }
   }
 
   return (
@@ -117,85 +194,114 @@ export function ProblemListPage({
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-12 sm:px-8 sm:pt-10">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">题库</h1>
-          <p className="flex items-baseline gap-1.5 text-sm text-muted">
-            {activeTab === 'solved' ? (
-              <>
-                共通过 <strong className="font-mono font-medium text-ink tabular-nums">{solvedProblems.length}</strong> 题
-              </>
-            ) : activeTab === 'favorites' ? (
-              <>
-                共收藏 <strong className="font-mono font-medium text-ink tabular-nums">{favoriteProblems.length}</strong> 题
-              </>
-            ) : activeTab === 'recent' ? (
-              <>
-                最近练习 <strong className="font-mono font-medium text-ink tabular-nums">{recentProblems.length}</strong> 题
-              </>
-            ) : (
-              <>
-                {signedIn && statusQuery.isSuccess && (
-                  <>
-                    已通过 <strong className="font-mono font-medium text-ink tabular-nums">{solvedProblems.length}</strong> 题
-                    <span aria-hidden="true" className="px-0.5 text-line-strong">·</span>
-                  </>
-                )}
-                本页 <strong className="font-mono font-medium text-ink tabular-nums">{problems.length}</strong> 题
-              </>
-            )}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="flex items-baseline gap-1.5 text-sm text-muted">
+              {activeTab === 'hot100' ? (
+                <>Hot 100 经典算法专题</>
+              ) : activeTab === 'solved' ? (
+                <>
+                  共通过 <strong className="font-mono font-medium text-ink tabular-nums">{solvedProblems.length}</strong> 题
+                </>
+              ) : activeTab === 'favorites' ? (
+                <>
+                  共收藏 <strong className="font-mono font-medium text-ink tabular-nums">{favoriteProblems.length}</strong> 题
+                </>
+              ) : activeTab === 'recent' ? (
+                <>
+                  最近练习 <strong className="font-mono font-medium text-ink tabular-nums">{recentProblems.length}</strong> 题
+                </>
+              ) : (
+                <>
+                  {signedIn && statusQuery.isSuccess && (
+                    <>
+                      已通过 <strong className="font-mono font-medium text-ink tabular-nums">{solvedProblems.length}</strong> 题
+                      <span aria-hidden="true" className="px-0.5 text-line-strong">·</span>
+                    </>
+                  )}
+                  本页 <strong className="font-mono font-medium text-ink tabular-nums">{problems.length}</strong> 题
+                </>
+              )}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={randomBusy}
+              onClick={() => { void handleRandomPick() }}
+            >
+              <Shuffle className="size-3.5" aria-hidden="true" />
+              {randomBusy ? '抽取中…' : '随机一题'}
+            </Button>
+          </div>
         </header>
+
+        {randomError && (
+          <p role="alert" className="mt-3 rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2 text-xs text-danger">
+            {randomError}
+          </p>
+        )}
 
         <PracticeStatsStrip accountId={accountId} />
 
         <section aria-label="题目列表" className="mt-5 overflow-hidden rounded-2xl border border-line bg-panel sm:mt-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-panel px-3.5 py-2.5 sm:px-6">
-            {signedIn ? (
-              <div role="tablist" aria-label="题库视图" className="flex flex-wrap items-center gap-1">
-                <TabButton
-                  id="problem-tab-all"
-                  panelId="problem-panel-all"
-                  selected={activeTab === 'all'}
-                  onClick={() => selectTab('all')}
-                >
-                  全部题目
-                </TabButton>
-                <TabButton
-                  id="problem-tab-solved"
-                  panelId="problem-panel-solved"
-                  selected={activeTab === 'solved'}
-                  onClick={() => selectTab('solved')}
-                >
-                  <span>已通过</span>
-                  {statusQuery.isSuccess && (
-                    <span className="rounded-full bg-elevated px-1.5 py-0.5 font-mono text-xs leading-none text-muted tabular-nums">
-                      {solvedProblems.length}
-                    </span>
-                  )}
-                </TabButton>
-                <TabButton
-                  id="problem-tab-favorites"
-                  panelId="problem-panel-favorites"
-                  selected={activeTab === 'favorites'}
-                  onClick={() => selectTab('favorites')}
-                >
-                  <span>收藏</span>
-                  {favoritesQuery.isSuccess && (
-                    <span className="rounded-full bg-elevated px-1.5 py-0.5 font-mono text-xs leading-none text-muted tabular-nums">
-                      {favoriteProblems.length}
-                    </span>
-                  )}
-                </TabButton>
-                <TabButton
-                  id="problem-tab-recent"
-                  panelId="problem-panel-recent"
-                  selected={activeTab === 'recent'}
-                  onClick={() => selectTab('recent')}
-                >
-                  最近练习
-                </TabButton>
-              </div>
-            ) : (
-              <div />
-            )}
+            <div role="tablist" aria-label="题库视图" className="flex flex-wrap items-center gap-1">
+              <TabButton
+                id="problem-tab-all"
+                panelId="problem-panel-all"
+                selected={activeTab === 'all'}
+                onClick={() => selectTab('all')}
+              >
+                全部题目
+              </TabButton>
+              <TabButton
+                id="problem-tab-hot100"
+                panelId="problem-panel-hot100"
+                selected={activeTab === 'hot100'}
+                onClick={() => selectTab('hot100')}
+              >
+                <Flame className="size-3.5 text-accent" aria-hidden="true" />
+                <span>Hot 100</span>
+              </TabButton>
+              {signedIn && (
+                <>
+                  <TabButton
+                    id="problem-tab-solved"
+                    panelId="problem-panel-solved"
+                    selected={activeTab === 'solved'}
+                    onClick={() => selectTab('solved')}
+                  >
+                    <span>已通过</span>
+                    {statusQuery.isSuccess && (
+                      <span className="rounded-full bg-elevated px-1.5 py-0.5 font-mono text-xs leading-none text-muted tabular-nums">
+                        {solvedProblems.length}
+                      </span>
+                    )}
+                  </TabButton>
+                  <TabButton
+                    id="problem-tab-favorites"
+                    panelId="problem-panel-favorites"
+                    selected={activeTab === 'favorites'}
+                    onClick={() => selectTab('favorites')}
+                  >
+                    <span>收藏</span>
+                    {favoritesQuery.isSuccess && (
+                      <span className="rounded-full bg-elevated px-1.5 py-0.5 font-mono text-xs leading-none text-muted tabular-nums">
+                        {favoriteProblems.length}
+                      </span>
+                    )}
+                  </TabButton>
+                  <TabButton
+                    id="problem-tab-recent"
+                    panelId="problem-panel-recent"
+                    selected={activeTab === 'recent'}
+                    onClick={() => selectTab('recent')}
+                  >
+                    最近练习
+                  </TabButton>
+                </>
+              )}
+            </div>
 
             <form onSubmit={handleSearchSubmit} role="search" aria-label="题库搜索" className="flex w-full items-center gap-2 sm:w-auto">
               <div className="relative flex-1 sm:w-64">
@@ -224,7 +330,17 @@ export function ProblemListPage({
             </form>
           </div>
 
-          {activeTab === 'solved' ? (
+          {activeTab === 'hot100' ? (
+            <div role="tabpanel" id="problem-panel-hot100" aria-labelledby="problem-tab-hot100">
+              <Hot100Panel
+                signedIn={signedIn}
+                statusBySlug={statusBySlug}
+                favoriteSlugs={favoriteSlugs}
+                pendingFavoriteSlug={toggleFavorite.isPending ? toggleFavorite.variables?.slug : undefined}
+                onToggleFavorite={(slug, favorited) => toggleFavorite.mutate({ slug, favorited })}
+              />
+            </div>
+          ) : activeTab === 'solved' ? (
             <div role="tabpanel" id="problem-panel-solved" aria-labelledby="problem-tab-solved">
               <SolvedProblemsPanel
                 items={solvedProblems}
@@ -255,23 +371,44 @@ export function ProblemListPage({
             </div>
           ) : (
             <div
-              role={signedIn ? 'tabpanel' : undefined}
-              id={signedIn ? 'problem-panel-all' : undefined}
-              aria-labelledby={signedIn ? 'problem-tab-all' : undefined}
+              role="tabpanel"
+              id="problem-panel-all"
+              aria-labelledby="problem-tab-all"
             >
-              {(tag || query) && (
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3.5 py-3 text-sm sm:px-6">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3.5 py-2.5 text-sm sm:px-6">
+                <div role="group" aria-label="按难度筛选" className="flex flex-wrap items-center gap-1.5">
+                  {difficultyFilterOptions.map((opt) => {
+                    const selected = difficulty === opt.value
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => handleDifficultySelect(opt.value)}
+                        className={cn(
+                          'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                          selected
+                            ? 'border-accent-line bg-accent-soft text-accent'
+                            : 'border-line-strong bg-canvas text-muted hover:text-ink',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {(tag || query || difficulty) && (
                   <div className="flex flex-wrap items-center gap-2">
                     {tag && (
-                      <span className="min-w-0 rounded-md bg-accent-soft px-2.5 py-1 text-accent wrap-anywhere">标签：{tag}</span>
+                      <span className="min-w-0 rounded-md bg-accent-soft px-2.5 py-1 text-xs text-accent wrap-anywhere">标签：{tag}</span>
                     )}
                     {query && (
-                      <span className="min-w-0 rounded-md bg-elevated px-2.5 py-1 text-ink wrap-anywhere">搜索：{query}</span>
+                      <span className="min-w-0 rounded-md bg-elevated px-2.5 py-1 text-xs text-ink wrap-anywhere">搜索：{query}</span>
                     )}
+                    <Link to="/" search={{}} className="shrink-0 text-xs text-muted underline underline-offset-4 hover:text-accent">重置筛选</Link>
                   </div>
-                  <Link to="/" search={{}} className="shrink-0 text-sm text-muted underline underline-offset-4 hover:text-accent">查看全部</Link>
-                </div>
-              )}
+                )}
+              </div>
               {problems.length > 0 ? (
                 <>
                   <div aria-hidden="true" className={cn(columns, 'hidden border-b border-line bg-elevated py-3 text-xs font-medium text-muted md:grid')}>
@@ -315,7 +452,7 @@ export function ProblemListPage({
                                 <Link
                                   key={item}
                                   to="/"
-                                  search={{ tag: item, ...(query ? { q: query } : {}) }}
+                                  search={buildSearchParams({ tag: item })}
                                   aria-current={tag === item ? 'true' : undefined}
                                   onClick={() => selectTab('all')}
                                   className={cn(
@@ -361,8 +498,8 @@ export function ProblemListPage({
                     ? '这一页没有题目。'
                     : query
                       ? `未找到标题包含「${query}」的已发布题目。`
-                      : tag
-                        ? '此标签下暂无已发布的题目。'
+                      : difficulty || tag
+                        ? '当前筛选条件下暂无已发布的题目。'
                         : '暂无已发布题目。'}
                 </p>
               )}
@@ -371,7 +508,7 @@ export function ProblemListPage({
                   {afterNo && (
                     <Link
                       to="/"
-                      search={{ ...(tag ? { tag } : {}), ...(query ? { q: query } : {}) }}
+                      search={buildSearchParams()}
                       className={buttonVariants({ variant: 'ghost', size: 'sm' })}
                     >
                       回到第一页
@@ -380,7 +517,7 @@ export function ProblemListPage({
                   {page.nextAfterNo ? (
                     <Link
                       to="/"
-                      search={{ afterNo: page.nextAfterNo, ...(tag ? { tag } : {}), ...(query ? { q: query } : {}) }}
+                      search={buildSearchParams({ afterNo: page.nextAfterNo })}
                       className={buttonVariants({ variant: 'secondary', size: 'sm' })}
                     >
                       下一页 <span aria-hidden="true">→</span>

@@ -10,7 +10,7 @@ import {
 } from '@tanstack/react-router'
 import { sessionQueryOptions } from './features/auth/queries'
 import { authorizedRequest, clearSessionIfCurrent, getStoredSession } from './features/auth/session'
-import { fetchProblem, fetchProblemList } from './features/problem/api'
+import { fetchProblem, fetchProblemList, type ProblemDifficultyFilter } from './features/problem/api'
 import { ProblemListSkeleton } from './features/problem/components/problem-list-skeleton'
 import { ApiError } from './lib/http'
 import { queryClient } from './lib/query-client'
@@ -84,12 +84,35 @@ const adminRoute = createRoute({
   component: lazyRouteComponent(() => import('./features/admin/pages/admin-page'), 'AdminPage'),
 })
 
+const validDifficulties = new Set<ProblemDifficultyFilter>([
+  'DIFFICULTY_EASY',
+  'DIFFICULTY_MEDIUM',
+  'DIFFICULTY_HARD',
+])
+
+export type ProblemListTabParam = 'all' | 'hot100' | 'solved' | 'favorites' | 'recent'
+const validListTabs = new Set<ProblemListTabParam>(['all', 'hot100', 'solved', 'favorites', 'recent'])
+
 // TanStack 默认用 JSON 序列化 search，纯数字会还原为 number。
-function validateProblemListSearch(search: Record<string, unknown>): { afterNo?: string | number; tag?: string; q?: string } {
+function validateProblemListSearch(search: Record<string, unknown>): {
+  afterNo?: string | number
+  tag?: string
+  q?: string
+  difficulty?: ProblemDifficultyFilter
+  tab?: ProblemListTabParam
+} {
+  const rawDifficulty = typeof search.difficulty === 'string' ? search.difficulty.trim() : ''
+  const rawTab = typeof search.tab === 'string' ? search.tab.trim() : ''
   return {
     afterNo: typeof search.afterNo === 'string' || typeof search.afterNo === 'number' ? search.afterNo : undefined,
     tag: typeof search.tag === 'string' ? search.tag.trim() || undefined : undefined,
     q: typeof search.q === 'string' ? search.q.trim() || undefined : undefined,
+    difficulty: validDifficulties.has(rawDifficulty as ProblemDifficultyFilter)
+      ? (rawDifficulty as ProblemDifficultyFilter)
+      : undefined,
+    tab: validListTabs.has(rawTab as ProblemListTabParam)
+      ? (rawTab as ProblemListTabParam)
+      : undefined,
   }
 }
 
@@ -97,9 +120,9 @@ const problemListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: validateProblemListSearch,
-  loaderDeps: ({ search: { afterNo, tag, q } }) => ({ afterNo, tag, q }),
-  loader: ({ deps: { afterNo, tag, q }, abortController }) =>
-    fetchProblemList({ afterNo, tag, query: q }, abortController.signal),
+  loaderDeps: ({ search: { afterNo, tag, q, difficulty } }) => ({ afterNo, tag, q, difficulty }),
+  loader: ({ deps: { afterNo, tag, q, difficulty }, abortController }) =>
+    fetchProblemList({ afterNo, tag, query: q, difficulty }, abortController.signal),
   pendingComponent: ProblemListSkeleton,
   component: lazyRouteComponent(
     () => import('./features/problem/pages/problem-list-page'),

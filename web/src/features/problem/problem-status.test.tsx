@@ -70,7 +70,7 @@ describe('problem solve status UI', () => {
     renderApp('/')
 
     expect(await screen.findByRole('heading', { name: '题库' })).toBeInTheDocument()
-    expect(screen.queryByRole('tablist', { name: '题库视图' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Hot 100/ })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /已通过/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('img', { name: '已通过' })).not.toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/v1/problems', expect.anything())

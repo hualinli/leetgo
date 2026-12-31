@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { History, Star } from 'lucide-react'
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
+import { ChevronLeft, ChevronRight, History, Shuffle, Star } from 'lucide-react'
 import { lazy, Suspense, useCallback, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { AppHeader } from '../../../components/app-header'
 import { Button } from '../../../components/ui/button'
@@ -9,10 +9,11 @@ import { TabButton } from '../../../components/ui/tabs'
 import { cn } from '../../../lib/utils'
 import { useSession } from '../../auth/queries'
 import { authorizedRequest } from '../../auth/session'
-import type { Problem } from '../api'
+import { pickRandomProblem, type Problem } from '../api'
 import { hasAnyCodeDraft } from '../code-draft'
 import type { CodeRerunRequest, CodeRestoreRequest, EditorSlot } from '../components/code-editor'
 import { ProblemMarkdown } from '../components/markdown'
+import { ProblemNotePanel } from '../components/problem-note-panel'
 import { ProblemStatusBadge } from '../components/problem-status-badge'
 import { ProgressiveHintsPanel } from '../components/progressive-hints-panel'
 import type { Language } from '../components/source-editor'
@@ -26,7 +27,7 @@ import { invalidateRecentProblems, useFavoriteProblems, useToggleFavoriteProblem
 
 const CodeEditor = lazy(() => import('../components/code-editor').then(({ CodeEditor }) => ({ default: CodeEditor })))
 
-type ProblemTab = 'statement' | 'hints' | 'submissions'
+type ProblemTab = 'statement' | 'hints' | 'submissions' | 'notes'
 
 const SPLIT_STORAGE_KEY = 'leetgo:problem-split'
 const DEFAULT_SPLIT = 40
@@ -155,8 +156,23 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   const modeLabel = supportedModes.includes('function') ? '核心代码 / ACM' : '标准输入输出'
   const [split, setSplit] = useState(readStoredSplit)
   const [dragging, setDragging] = useState(false)
+  const [randomBusy, setRandomBusy] = useState(false)
   const splitContainerRef = useRef<HTMLDivElement>(null)
   const dragLatestRef = useRef(split)
+
+  async function handleRandomNext() {
+    setRandomBusy(true)
+    try {
+      const picked = await pickRandomProblem({
+        excludeSolved: Boolean(accountId),
+        excludeSlug: problem.slug,
+        signedIn: Boolean(accountId),
+      })
+      void navigate({ to: '/problems/$slug', params: { slug: picked.slug } })
+    } finally {
+      setRandomBusy(false)
+    }
+  }
 
   function openLogin() {
     void navigate({ to: '.', search: (previous) => ({ ...previous, login: true }), replace: true, resetScroll: false })
@@ -217,9 +233,60 @@ export function ProblemPage({ problem }: { problem: Problem }) {
       <AppHeader
         compact
         actions={(
-          <a href="#problem-editor" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'lg:hidden' })}>
-            写代码
-          </a>
+          <div className="flex items-center gap-1">
+            {problem.prevSlug ? (
+              <Link
+                to="/problems/$slug"
+                params={{ slug: problem.prevSlug }}
+                aria-label="上一题"
+                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+              >
+                <ChevronLeft className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">上一题</span>
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'pointer-events-none opacity-40')}
+              >
+                <ChevronLeft className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">上一题</span>
+              </span>
+            )}
+            {problem.nextSlug ? (
+              <Link
+                to="/problems/$slug"
+                params={{ slug: problem.nextSlug }}
+                aria-label="下一题"
+                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+              >
+                <span className="hidden sm:inline">下一题</span>
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'pointer-events-none opacity-40')}
+              >
+                <span className="hidden sm:inline">下一题</span>
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="随机一题"
+              disabled={randomBusy}
+              onClick={() => { void handleRandomNext() }}
+            >
+              <Shuffle className="size-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">随机</span>
+            </Button>
+            <a href="#problem-editor" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'lg:hidden' })}>
+              写代码
+            </a>
+          </div>
         )}
       />
       <main className="mx-auto flex min-h-0 w-full max-w-[96rem] flex-1 flex-col px-4 py-4 sm:px-6 lg:px-8 lg:py-4">
@@ -294,7 +361,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             )}
           </header>
 
-          <div role="tablist" aria-label="题目面板" className="flex items-center gap-1 border-b border-line bg-panel px-5 py-2.5 sm:px-7">
+          <div role="tablist" aria-label="题目面板" className="flex flex-wrap items-center gap-1 border-b border-line bg-panel px-5 py-2.5 sm:px-7">
             <TabButton
               id="problem-view-statement"
               panelId="problem-panel-statement"
@@ -319,6 +386,14 @@ export function ProblemPage({ problem }: { problem: Problem }) {
             >
               提交记录
             </TabButton>
+            <TabButton
+              id="problem-view-notes"
+              panelId="problem-panel-notes"
+              selected={activeTab === 'notes'}
+              onClick={() => selectTab('notes')}
+            >
+              个人笔记
+            </TabButton>
           </div>
 
           {activeTab === 'hints' ? (
@@ -341,6 +416,15 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 dirtySlots={dirtySlots}
                 onRestoreSubmission={handleRestoreSubmission}
                 onRerunFailedCase={handleRerunFailedCase}
+                onLoginRequired={openLogin}
+              />
+            </div>
+          ) : activeTab === 'notes' ? (
+            <div role="tabpanel" id="problem-panel-notes" aria-labelledby="problem-view-notes">
+              <ProblemNotePanel
+                key={tabKey}
+                slug={problem.slug}
+                accountId={accountId}
                 onLoginRequired={openLogin}
               />
             </div>
