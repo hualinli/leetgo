@@ -17,8 +17,9 @@ docker compose --profile app up -d --build --wait
 docker compose --profile app ps -a
 curl -fsS -i http://127.0.0.1:5173/healthz
 
-# 可选，向本地数据库导入 28 道种子题
+# 可选：向本地数据库导入 29 道基础种子题，或导入 100 道 Hot 100 双模式预置题库（含标程与 L1/L2/L4 提示，可共存且幂等）
 docker compose exec -T postgres psql -U postgres -d leetgo -v ON_ERROR_STOP=1 < db/seed/problems.sql
+docker compose exec -T postgres psql -U postgres -d leetgo -v ON_ERROR_STOP=1 < db/seed/hot100.sql
 
 # 打开前端页面
 open http://localhost:5173
@@ -27,10 +28,11 @@ open http://localhost:5173
 docker compose --profile app logs -f mail-worker
 ```
 
-* 默认 profile 启动 PostgreSQL、Redis、RabbitMQ（均仅绑定 `127.0.0.1`）。`--profile judge` 加入执行器。`--profile app` 包含上述四项、一次性迁移、四个后端进程及 Nginx 前端容器 `web`。只在可信本地环境运行，go-judge 使用特权容器。
-* `migrate` 等待 PostgreSQL 就绪，成功后退出（`Exited (0)` 属正常情况）。Core 等待迁移完成、Redis 和 RabbitMQ 就绪。API 和 judge-worker 等待 Core 与 go-judge 就绪，mail-worker 只依赖 RabbitMQ，web 等待 API 健康就绪。排查迁移失败用 `docker compose --profile app logs migrate`。
-* Nginx 前端监听宿主机 `127.0.0.1:5173`（可用 `WEB_PORT` 调整），将 `/v1/` 反代至 `api:8000` 并为 `/v1/submissions/{id}/events` 关闭响应缓冲与缓存。API 同时在宿主机回环地址提供 HTTP 8000、gRPC 9000。Core 和两个 Worker 不发布宿主机端口。API 与 Core 共享 `REDIS_ADDR=redis:6379`。
-* API 探针检查 HTTP `/healthz` 和 gRPC Health，Core 检查 gRPC Health。`judge-worker` 与 `mail-worker` 通过容器内回环端口 `HEALTH_ADDR`（`127.0.0.1:8081` / `8082`）汇报 RabbitMQ 消费就绪状态。`go-judge` 检查 TCP 5051 并开启 `-auth-token`（默认 `leetgo-dev-judge-token`，可通过 `GO_JUDGE_TOKEN` 覆盖）与 `-tmp-fs-param=size=64m,nr_inodes=4096`。`web` 检查 `http://127.0.0.1/healthz`。
+* 默认 profile 启动 PostgreSQL、Redis、RabbitMQ（均仅绑定 `127.0.0.1`）。`--profile judge` 加入执行器。`--profile app` 包含上述四项、一次性迁移、五个后端进程（含 `agent`）及 Nginx 前端容器 `web`。只在可信本地环境运行，go-judge 使用特权容器。
+* `migrate` 等待 PostgreSQL 就绪，成功后退出（`Exited (0)` 属正常情况）。Core 等待迁移完成、Redis 和 RabbitMQ 就绪。API 和 judge-worker 等待 Core 与 go-judge 就绪，agent 等待 Core、Redis、RabbitMQ 与 go-judge 就绪，mail-worker 只依赖 RabbitMQ，web 等待 API 健康就绪。排查迁移失败用 `docker compose --profile app logs migrate`。
+* Nginx 前端监听宿主机 `127.0.0.1:5173`（可用 `WEB_PORT` 调整），将 `/v1/` 反代至 `api:8000` 并为 `/v1/submissions/{id}/(events|diagnose)` 关闭响应缓冲与缓存。API 同时在宿主机回环地址提供 HTTP 8000、gRPC 9000。Core、Agent 和两个 Worker 不发布宿主机端口。API 与 Core 共享 `REDIS_ADDR=redis:6379`。
+* API 探针检查 HTTP `/healthz` 和 gRPC Health，Core 检查 gRPC Health，`agent` 检查 gRPC `127.0.0.1:9002` 与 HTTP `127.0.0.1:8083/healthz`。`judge-worker` 与 `mail-worker` 通过容器内回环端口 `HEALTH_ADDR`（`127.0.0.1:8081` / `8082`）汇报 RabbitMQ 消费就绪状态。`go-judge` 检查 TCP 5051 并开启 `-auth-token`（默认 `leetgo-dev-judge-token`，可通过 `GO_JUDGE_TOKEN` 覆盖）与 `-tmp-fs-param=size=64m,nr_inodes=4096`。`web` 检查 `http://127.0.0.1/healthz`。
+* `agent` 的外部模型环境变量（`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`）均为可选：留空时服务正常启动，L1/L2/L4/L5 渐进式提示完全离线可用，WA 诊断、L3 实时提示、自动出题与 AC Hack 复核会返回明确的未配置提示，不影响正常刷题与判题。
 * `.env.example` 列出本地参数（含 `JWT_SECRET`、`JUDGE_CONCURRENCY`、`GO_JUDGE_TOKEN`、`WEB_PORT`）。仓库与 Docker 构建上下文均忽略 `.env`。仅启动基础设施时无需 JWT 密钥。
 * 停止用 `docker compose --profile app down`，保留 PostgreSQL 数据卷。切换到宿主机开发前先停止容器版后端，避免端口冲突和重复消费者。
 
@@ -76,17 +78,19 @@ export JWT_SECRET="$(openssl rand -hex 32)"
 
 ### 1.3 启动后端进程
 
-在各自终端中启动四个后端进程（`CORE_AUTO_MIGRATE=true` 仅用于本地开发自动执行迁移）：
+在各自终端中启动五个后端进程（`CORE_AUTO_MIGRATE=true` 仅用于本地开发自动执行迁移）：
 
 ```bash
 CORE_AUTO_MIGRATE=true go run ./cmd/core -conf configs/core/config.yaml
-go run ./cmd/api -conf configs/api/config.yaml
+AGENT_ADDR=127.0.0.1:9002 go run ./cmd/api -conf configs/api/config.yaml
 go run ./cmd/judge-worker
 go run ./cmd/mail-worker
+go run ./cmd/agent
 ```
 
 * `core` 默认监听 `127.0.0.1:9001`（内部 gRPC，唯一连 PostgreSQL）；
 * `api` 默认监听 HTTP `:8000` / gRPC `:9000`；
+* `agent` 默认监听内部 gRPC `127.0.0.1:9002` 与健康探针 `:8083`，按需配置 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`（不配置也可启动，静态提示可用）；
 * `judge-worker` 仅读取 `RABBITMQ_URL` 等环境变量（不连 PostgreSQL），消费 `judge.submit.normal` 与死信队列 `judge.dead`，并通过内部 gRPC 向 `core` 拉取任务与回写结果。早期队列升级见 [判题队列升级](#判题队列升级)；
 * `mail-worker` 本地使用模拟发送器，等待约 10 秒后将验证码 JSON 打印到**自身标准输出**，不会发送真实邮件：
 
@@ -116,9 +120,12 @@ WHERE s.id = j.submission_id
 ### 1.4 导入示例题库（可选，可重复执行）
 
 ```bash
-# 初始化 28 道种子题及用例。重复导入仅补新题，已有题目须通过管理后台改版。
+# 基础示例题库（29 题）或完整 Hot 100 双模式预置题库（100 题，含标程与 L1/L2/L4 提示）。
+# 两者可共存且可重复执行，重复导入仅补新题，已有题目须通过管理后台改版。
 psql "${DATABASE_SOURCE:-postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}" \
   -v ON_ERROR_STOP=1 -f db/seed/problems.sql
+psql "${DATABASE_SOURCE:-postgres://postgres:postgres@127.0.0.1:5432/leetgo?sslmode=disable}" \
+  -v ON_ERROR_STOP=1 -f db/seed/hot100.sql
 ```
 
 ### 1.5 启动前端
@@ -207,7 +214,7 @@ pnpm lint
 
 ## 4. Docker 镜像构建与运行
 
-根目录 [`Dockerfile`](../../Dockerfile) 使用 `make build` 构建四个进程和短时运行的 `healthcheck` 探针。Compose 用 `migrate` 构建本地共享镜像，其他进程复用该镜像。单独构建镜像可运行 `docker build -t leetgo-backend:local .`。
+根目录 [`Dockerfile`](../../Dockerfile) 使用 `make build` 构建五个进程（`api`、`core`、`judge-worker`、`mail-worker`、`agent`）和短时运行的 `healthcheck` 探针。Compose 用 `migrate` 构建本地共享镜像，其他进程复用该镜像。单独构建镜像可运行 `docker build -t leetgo-backend:local .`。
 
 ### 独立迁移
 
