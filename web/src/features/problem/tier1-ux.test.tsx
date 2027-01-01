@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../lib/query-client'
@@ -145,7 +145,7 @@ describe('Tier 1 UX: difficulty filter, Hot 100 tab, random pick, prev/next nav,
     expect(seenUrls.some((u) => u.includes('/v1/problem-sets/random'))).toBe(true)
   })
 
-  it('shows prev/next navigation and supports reading, previewing, saving, and clearing personal notes', async () => {
+  function renderNotesPage(saveGate?: Promise<void>) {
     window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(tokens))
     let savedContent = '## 初始笔记\n双指针维护左右最大高度。'
 
@@ -179,6 +179,7 @@ describe('Tier 1 UX: difficulty filter, Hot 100 tab, random pick, prev/next nav,
         })
       }
       if (url === '/v1/users/me/notes/three-sum' && init?.method === 'PUT') {
+        await saveGate
         const body = JSON.parse(String(init.body ?? '{}')) as { content?: string }
         savedContent = (body.content ?? '').trim() ? (body.content ?? '') : ''
         return json({
@@ -195,6 +196,39 @@ describe('Tier 1 UX: difficulty filter, Hot 100 tab, random pick, prev/next nav,
     const user = userEvent.setup()
     renderApp('/problems/three-sum')
 
+    return { user, saved: () => savedContent }
+  }
+
+  it('keeps the note draft and autosaves while reading the statement', async () => {
+    const { user, saved } = renderNotesPage()
+    await user.click(await screen.findByRole('tab', { name: '个人笔记' }, { timeout: 10000 }))
+    const textarea = await screen.findByLabelText('个人笔记正文')
+    fireEvent.change(textarea, { target: { value: '切换前的笔记' } })
+    await user.click(screen.getByRole('tab', { name: '题目描述' }))
+    expect(screen.queryByRole('textbox', { name: '个人笔记正文' })).toBeNull()
+    await waitFor(() => expect(saved()).toBe('切换前的笔记'), { timeout: 2500 })
+    await user.click(screen.getByRole('tab', { name: '个人笔记' }))
+    expect(await screen.findByLabelText('个人笔记正文')).toHaveValue('切换前的笔记')
+  })
+
+  it.each(['保存', '清空'])('keeps edits made while %s is pending', async (action) => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const { user, saved } = renderNotesPage(gate)
+    await user.click(await screen.findByRole('tab', { name: '个人笔记' }, { timeout: 10000 }))
+    const textarea = await screen.findByLabelText('个人笔记正文')
+    fireEvent.change(textarea, { target: { value: '第一版' } })
+    await user.click(screen.getByRole('button', { name: action }))
+    await screen.findByText('正在保存…')
+    fireEvent.change(textarea, { target: { value: '第二版' } })
+    release()
+    await waitFor(() => expect(screen.queryByText('正在保存…')).toBeNull())
+    expect(textarea).toHaveValue('第二版')
+    await waitFor(() => expect(saved()).toBe('第二版'), { timeout: 2500 })
+  })
+
+  it('shows prev/next navigation and supports reading, previewing, saving, and clearing personal notes', async () => {
+    const { user, saved } = renderNotesPage()
     expect(await screen.findByRole('heading', { name: '三数之和' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '上一题' })).toHaveAttribute('href', '/problems/two-sum')
     expect(screen.getByRole('link', { name: '下一题' })).toHaveAttribute('href', '/problems/trapping-rain-water')
@@ -207,13 +241,13 @@ describe('Tier 1 UX: difficulty filter, Hot 100 tab, random pick, prev/next nav,
     fireEvent.change(textarea, { target: { value: '## 复盘\n排序后去重，避免重复三元组。' } })
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByText(/已保存/)).toBeInTheDocument()
-    expect(savedContent).toBe('## 复盘\n排序后去重，避免重复三元组。')
+    expect(saved()).toBe('## 复盘\n排序后去重，避免重复三元组。')
 
     await user.click(screen.getByRole('button', { name: '预览' }))
     expect(await screen.findByText('排序后去重，避免重复三元组。')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '清空' }))
     expect(await screen.findByText('尚未保存笔记')).toBeInTheDocument()
-    expect(savedContent).toBe('')
+    expect(saved()).toBe('')
   })
 })

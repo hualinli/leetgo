@@ -118,7 +118,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
     setRerunRequest({ token: rerunCounterRef.current, failedCase })
   }
   const tabKey = `${problem.slug}:${accountId ?? ''}`
-  const [selectedTabState, setSelectedTabState] = useState<{ key: string; tab: ProblemTab }>({
+  const [selectedTabState, setSelectedTabState] = useState<{ key: string; tab: ProblemTab; notesOpened?: boolean }>({
     key: tabKey,
     tab: 'statement',
   })
@@ -179,7 +179,11 @@ export function ProblemPage({ problem }: { problem: Problem }) {
   }
 
   function selectTab(tab: ProblemTab) {
-    setSelectedTabState({ key: tabKey, tab })
+    setSelectedTabState({
+      key: tabKey,
+      tab,
+      notesOpened: tab === 'notes' || (selectedTabState.key === tabKey && selectedTabState.notesOpened),
+    })
   }
 
   function updateSplit(next: number, persist: boolean) {
@@ -419,16 +423,7 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                 onLoginRequired={openLogin}
               />
             </div>
-          ) : activeTab === 'notes' ? (
-            <div role="tabpanel" id="problem-panel-notes" aria-labelledby="problem-view-notes">
-              <ProblemNotePanel
-                key={tabKey}
-                slug={problem.slug}
-                accountId={accountId}
-                onLoginRequired={openLogin}
-              />
-            </div>
-          ) : (
+          ) : activeTab === 'statement' ? (
             <div
               role="tabpanel"
               id="problem-panel-statement"
@@ -445,6 +440,17 @@ export function ProblemPage({ problem }: { problem: Problem }) {
                   </div>
                 </section>
               ))}
+            </div>
+          ) : null}
+          {/* 首次打开后保留笔记面板，切换标签时继续自动保存。 */}
+          {selectedTabState.key === tabKey && selectedTabState.notesOpened && (
+            <div hidden={activeTab !== 'notes'} role="tabpanel" id="problem-panel-notes" aria-labelledby="problem-view-notes">
+              <ProblemNotePanel
+                key={tabKey}
+                slug={problem.slug}
+                accountId={accountId}
+                onLoginRequired={openLogin}
+              />
             </div>
           )}
         </article>

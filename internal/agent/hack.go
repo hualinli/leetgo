@@ -122,7 +122,7 @@ type hackLLMOutput struct {
 
 func hackCacheKey(versionID, mode, lang, source string) string {
 	sum := sha256.Sum256([]byte(source))
-	return fmt.Sprintf("agent:hack:v1:%s:%s:%s:%s", versionID, mode, lang, hex.EncodeToString(sum[:12]))
+	return fmt.Sprintf("agent:hack:v2:%s:%s:%s:%s", versionID, mode, lang, hex.EncodeToString(sum[:12]))
 }
 
 func (h *Hacker) ReviewAcceptedSubmission(ctx context.Context, userID, submissionID string) (*agentv1.HackReviewResult, error) {
@@ -173,7 +173,7 @@ func (h *Hacker) ReviewAcceptedSubmission(ctx context.Context, userID, submissio
 
 	var parsed hackLLMOutput
 	if obj := extractJSONObject(resp.Content); obj == "" || json.Unmarshal([]byte(obj), &parsed) != nil {
-		parsed.Summary = "已完成边界与复杂度审查，未构造出有效反例。"
+		return nil, ErrAgentUnavailable
 	}
 	summary := strings.TrimSpace(parsed.Summary)
 	if summary == "" {
@@ -224,12 +224,12 @@ func (h *Hacker) ReviewAcceptedSubmission(ctx context.Context, userID, submissio
 					if err != nil || refRes.Verdict != "OK" || len(refRes.Stdout) > hackMaxRefOutBytes {
 						continue
 					}
-					result.TrialsRun++
 
 					userRes, err := userProg.Run(reviewCtx, rawIn, cpu, mem)
 					if err != nil {
 						continue
 					}
+					result.TrialsRun++
 					hackedVerdict := ""
 					if userRes.Verdict != "OK" {
 						hackedVerdict = userRes.Verdict
@@ -274,6 +274,10 @@ func (h *Hacker) ReviewAcceptedSubmission(ctx context.Context, userID, submissio
 		}
 	}
 
+	// 模型或沙箱故障不能算作通过复核，也不能缓存为通过。
+	if result.TrialsRun == 0 {
+		return nil, ErrAgentUnavailable
+	}
 	result.DurationMs = int32(time.Since(started).Milliseconds())
 	if h.cache != nil {
 		if err := h.cache.Save(context.WithoutCancel(ctx), cacheKey, result); err != nil {

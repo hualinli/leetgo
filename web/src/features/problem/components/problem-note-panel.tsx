@@ -1,5 +1,5 @@
 import { Eye, NotebookPen, Pencil, Save, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '../../../components/ui/button'
 import { cn, formatDateTime } from '../../../lib/utils'
 import { useProblemNote, useSaveProblemNote } from '../user-practice'
@@ -44,36 +44,32 @@ export function ProblemNotePanel({
   const overLimit = bytes > MAX_NOTE_BYTES
   const hasUnsavedChanges = draftState.dirty && content !== serverContent
 
-  const latestMutateRef = useRef(saveNote.mutate)
-  useEffect(() => {
-    latestMutateRef.current = saveNote.mutate
-  }, [saveNote.mutate])
+  const { mutate, isPending, isError, variables } = saveNote
+  const save = useCallback((target: string) => {
+    mutate(target, {
+      onSuccess: (res) => {
+        const persisted = res.note?.content ?? ''
+        // 保存或清空期间仍可输入，旧响应只能确认发起请求时的草稿。
+        setDraftState((prev) => (
+          prev.value === content
+            ? { base: persisted, value: persisted, dirty: false }
+            : { ...prev, base: persisted }
+        ))
+      },
+    })
+  }, [content, mutate])
 
   useEffect(() => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
-    }
-    if (!accountId || !hasUnsavedChanges || overLimit) return
-    saveTimerRef.current = window.setTimeout(() => {
-      latestMutateRef.current(content, {
-        onSuccess: (res) => {
-          const persisted = res.note?.content ?? ''
-          setDraftState((prev) => (
-            prev.value === content
-              ? { base: persisted, value: persisted, dirty: false }
-              : { ...prev, base: persisted }
-          ))
-        },
-      })
-    }, AUTOSAVE_DELAY_MS)
+    if (!accountId || !hasUnsavedChanges || overLimit || isPending) return
+    if (isError && variables === content) return
+    saveTimerRef.current = window.setTimeout(() => save(content), AUTOSAVE_DELAY_MS)
     return () => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current)
         saveTimerRef.current = null
       }
     }
-  }, [accountId, content, hasUnsavedChanges, overLimit])
+  }, [accountId, content, hasUnsavedChanges, overLimit, isPending, isError, variables, save])
 
   if (!accountId) {
     return (
@@ -103,17 +99,12 @@ export function ProblemNotePanel({
   }
 
   function handleSaveNow(targetContent = content) {
-    if (utf8ByteLength(targetContent) > MAX_NOTE_BYTES) return
+    if (isPending || utf8ByteLength(targetContent) > MAX_NOTE_BYTES) return
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
-    saveNote.mutate(targetContent, {
-      onSuccess: (res) => {
-        const persisted = res.note?.content ?? ''
-        setDraftState({ base: persisted, value: persisted, dirty: false })
-      },
-    })
+    save(targetContent)
   }
 
   function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
